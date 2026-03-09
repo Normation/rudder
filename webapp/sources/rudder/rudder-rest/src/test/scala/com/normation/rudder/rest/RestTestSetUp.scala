@@ -1115,6 +1115,16 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
     override def reset(userId:           UserId): IOResult[Unit] = ???
     override def verify(userId:          UserId, code: String): ZIO[Any, TotpError | VerifyError, Unit]     = ???
   }
+  val otpService = new TotpService {
+    override def getAllUserStatus(): IOResult[Map[UserId, TotpUserStatus]] = Map.empty.succeed
+    override def getUserStatus(userId: UserId): IOResult[TotpUserStatus] = TotpUserStatus.EnrollmentNotNeeded.succeed
+    override def getGlobalStatus(): IOResult[Boolean] = false.succeed
+
+    override def generateUserSecret(userId: UserId): IOResult[TotpSecretData] = ???
+    override def verifyGenerated(userId:    UserId, code: String): IOResult[Totp] = ???
+    override def reset(userId:              UserId): IOResult[Unit] = ???
+    override def verify(userId:             UserId, code: String): IOResult[Unit] = ???
+  }
 
   val apiModules: List[LiftApiModuleProvider[? <: EndpointSchema & SortIndex]] = List(
     systemApi,

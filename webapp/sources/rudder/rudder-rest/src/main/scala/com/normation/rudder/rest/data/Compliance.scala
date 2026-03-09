@@ -825,6 +825,46 @@ object CsvCompliance {
         }
     }
   }
+
+  case class NodeGroupComplianceByRuleCsv(
+      rule:      RuleField,
+      directive: DirectiveField,
+      block:     BlockField,
+      component: ComponentField,
+      node:      NodeField,
+      value:     ValueField,
+      status:    StatusField,
+      message:   MessageField
+  ) derives Csv
+
+  object NodeGroupComplianceByRuleCsv {
+
+    given (using
+        rule:      RuleField,
+        directive: DirectiveField
+    ): Transformer[RuleComponentResult, NodeGroupComplianceByRuleCsv] = {
+      Transformer
+        .define[RuleComponentResult, NodeGroupComplianceByRuleCsv]
+        .withFieldConst(_.rule, rule)
+        .withFieldConst(_.directive, directive)
+        .buildTransformer
+    }
+
+    given Transformer[Seq[ByNodeGroupRuleCompliance], Seq[NodeGroupComplianceByRuleCsv]] = {
+      (rules: Seq[ByNodeGroupRuleCompliance]) =>
+        rules.flatMap(rule => {
+          rule.directives.flatMap(directive => {
+            directive.components.flatMap(component => {
+              given RuleField      = RuleField(rule.name)
+              given DirectiveField = DirectiveField(directive.name)
+              val components       = recurseComponent(component, Nil)
+
+              components.map(_.transformInto[NodeGroupComplianceByRuleCsv])
+            })
+          })
+        })
+    }
+  }
 }
 
 sealed trait ComplianceFormat extends EnumEntry {

@@ -236,6 +236,95 @@ class LdapRepositoryTenantTest extends Specification with SetupLdapRepositories 
     }
   }
 
+  // read-time filtering on the other read APIs (filtering depends only on the access grant,
+  // not on the plugin status, so these are independent of the tenant feature being enabled)
+  "[Groups] Reading groups" should {
+    "have admin (tenant=*) see the zoneA group in getAll" in {
+      given qc: QueryContext = QueryContext.systemQC
+      roGroupRepo.getAll().runNow.map(_.id).contains(groupWithTenantId) must beTrue
+    }
+    "have a zoneA user see the zoneA group in getAll" in {
+      given qc: QueryContext = zoneA
+      roGroupRepo.getAll().runNow.map(_.id).contains(groupWithTenantId) must beTrue
+    }
+    "have a zoneB user NOT see the zoneA group in getAll" in {
+      given qc: QueryContext = zoneB
+      roGroupRepo.getAll().runNow.map(_.id).contains(groupWithTenantId) must beFalse
+    }
+    "have a zoneA user see the zoneA group as a single read (getNodeGroupOpt)" in {
+      given qc: QueryContext = zoneA
+      roGroupRepo.getNodeGroupOpt(groupWithTenantId).runNow.map(_._1.id) must beSome(groupWithTenantId)
+    }
+    "have a zoneB user NOT see the zoneA group as a single read (getNodeGroupOpt)" in {
+      given qc: QueryContext = zoneB
+      roGroupRepo.getNodeGroupOpt(groupWithTenantId).runNow must beNone
+    }
+    "have a zoneA user see the zoneA group in getAllNodeIds" in {
+      given qc: QueryContext = zoneA
+      roGroupRepo.getAllNodeIds().runNow.keySet.contains(groupWithTenantId) must beTrue
+    }
+    "have a zoneB user NOT see the zoneA group in getAllNodeIds" in {
+      given qc: QueryContext = zoneB
+      roGroupRepo.getAllNodeIds().runNow.keySet.contains(groupWithTenantId) must beFalse
+    }
+    "have a zoneB user NOT see the zoneA group in findGroupWithAnyMember" in {
+      given qc: QueryContext = zoneB
+      // the zoneA group's members, if any, must not leak to a zoneB user
+      val membersOfZoneA =
+        roGroupRepo.getNodeGroupOpt(groupWithTenantId)(using QueryContext.systemQC).runNow.map(_._1.serverList).getOrElse(Set())
+      roGroupRepo.findGroupWithAnyMember(membersOfZoneA.toSeq).runNow.contains(groupWithTenantId) must beFalse
+    }
+  }
+
+  // write operations on a group must be refused for a user that can't see it, whatever the plugin status
+  "[Groups] Writing a group a user can't see" should {
+    "refuse to delete it" in {
+      given cc: ChangeContext = zoneB.newCC()
+      woGroupRepo.delete(groupWithTenantId).either.runNow must beLeft
+    }
+    "refuse to move it" in {
+      given cc: ChangeContext = zoneB.newCC()
+      woGroupRepo.move(groupWithTenantId, rootCat).either.runNow must beLeft
+    }
+    "refuse to update its node list" in {
+      given cc: ChangeContext = zoneB.newCC()
+      woGroupRepo.updateDiffNodes(groupWithTenantId, Nil, Nil).either.runNow must beLeft
+    }
+    "still be visible to admin afterwards (it was not modified)" in {
+      given qc: QueryContext = QueryContext.systemQC
+      roGroupRepo.getNodeGroupOpt(groupWithTenantId).runNow.map(_._1.id) must beSome(groupWithTenantId)
+    }
+  }
+
+  // a `r` (read-only) tenant access grants read but not write on that tenant's objects
+  "[Groups] A read-only (r) tenant access" should {
+    "allow to read the tenant's group (getNodeGroupOpt)" in {
+      given qc: QueryContext = zoneAro
+      roGroupRepo.getNodeGroupOpt(groupWithTenantId).runNow.map(_._1.id) must beSome(groupWithTenantId)
+    }
+    "allow to read the tenant's group (getAll)" in {
+      given qc: QueryContext = zoneAro
+      roGroupRepo.getAll().runNow.map(_.id).contains(groupWithTenantId) must beTrue
+    }
+    "refuse to delete the tenant's group" in {
+      given cc: ChangeContext = zoneAro.newCC()
+      woGroupRepo.delete(groupWithTenantId).either.runNow must beLeft
+    }
+    "refuse to move the tenant's group" in {
+      given cc: ChangeContext = zoneAro.newCC()
+      woGroupRepo.move(groupWithTenantId, rootCat).either.runNow must beLeft
+    }
+    "refuse to update the tenant's group node list" in {
+      given cc: ChangeContext = zoneAro.newCC()
+      woGroupRepo.updateDiffNodes(groupWithTenantId, Nil, Nil).either.runNow must beLeft
+    }
+    "refuse to create a group (no writable tenant)" in {
+      given cc: ChangeContext = zoneAro.newCC()
+      val group = newGroup("group-created-by-readonly", None)
+      woGroupRepo.create(group, rootCat).either.runNow must beLeft
+    }
+  }
+
   def newGroup(id: String, tenant: Option[SecurityTag]): NodeGroup =
     NodeGroup(NodeGroupId(NodeGroupUid(id)), id, id, Nil, None, serverList = Set(), _isEnabled = true, security = tenant)
 

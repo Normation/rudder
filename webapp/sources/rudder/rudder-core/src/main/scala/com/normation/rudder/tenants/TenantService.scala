@@ -401,6 +401,133 @@ trait TenantCheckLogic {
    */
   def checkChangeRequestModify(cr: ChangeRequest, cc: ChangeContext): IOResult[Unit]
 
+  /*
+   * Update the existing object with `updated`.
+   * - the actor must be able to write the existing object,
+   * - the tenants may only evolve as the object's `TenantTagLifecycle` allows (a non-admin can not change it at all).
+   *
+   * `ifAbsent` says what happens when the object does not exist.
+   */
+  def manageUpdate[A: HasSecurityTag, B: HasSecurityTag, R](
+      updated:  B,
+      existing: Lookup[A],
+      ifAbsent: IfAbsent[R]
+  )(using cc: ChangeContext)(
+      action:   ChangeContext ?=> B => IOResult[R]
+  ): IOResult[R]
+
+  /*
+   * Put an object back in a state it had in the past: event-log rollback, restore from an archive.
+   * It is a deliberate, named exception to the write law: in that case, a tenant list
+   * may be non monotonic and so old logs can be visible by a tenant that
+   * currently can't see the object anymore.
+   *
+   * Like a save, it also covers the object being absent, because reverting a deletion is a restore too: it
+   * is then created back under `into`, with the tag a creation gets.
+   */
+  def manageRestore[A: HasSecurityTag, B: HasSecurityTag, C: HasSecurityTag, R](
+      restored: B,
+      existing: Lookup[A],
+      into:     Container[C]
+  )(using cc: ChangeContext)(
+      action:   ChangeContext ?=> B => IOResult[R]
+  ): IOResult[R]
+
+  /*
+   * Save (upsert) `saved`: create it under `into` if it does not exist yet, update it otherwise.
+   * - the create/update decision is taken here based on lookup result
+   * - based on the case (new or update), the object tenants may not be the same
+   * - the container is only checked on the creation path
+   */
+  def manageSave[A: HasSecurityTag, B: HasSecurityTag, C: HasSecurityTag, R](
+      saved:    B,
+      existing: Lookup[A],
+      into:     Container[C]
+  )(using cc: ChangeContext)(
+      action:   ChangeContext ?=> B => IOResult[R]
+  ): IOResult[R]
+
+  /*
+   * Modify an existing object without submitting a new version of it (enable/disable, accept a technique
+   * version, update a group's node list...).
+   * Same authorization as `manageUpdate`, but tenant are not changed, we use the ones from `Lookup`
+   */
+  def manageModify[A: HasSecurityTag, R](
+      existing: Lookup[A],
+      ifAbsent: IfAbsent[R]
+  )(using cc: ChangeContext)(
+      action:   ChangeContext ?=> A => IOResult[R]
+  ): IOResult[R]
+
+  /*
+   * Update an existing object AND (re)place it under `into` in the same operation: both the update and the
+   * destination container are authorized.
+   */
+  def manageUpdateAndMove[A: HasSecurityTag, B: HasSecurityTag, C: HasSecurityTag, R](
+      updated:  B,
+      existing: Lookup[A],
+      into:     Container[C],
+      ifAbsent: IfAbsent[R]
+  )(using cc: ChangeContext)(
+      action:   ChangeContext ?=> B => IOResult[R]
+  ): IOResult[R]
+
+  /*
+   * Move an existing object into container `into`: the actor must be able to modify the object (as for an
+   * update) AND to write into the destination container (as for a creation).
+   */
+  def manageMove[A: HasSecurityTag, C: HasSecurityTag, R](
+      moved:    Lookup[A],
+      into:     Container[C],
+      ifAbsent: IfAbsent[R]
+  )(using cc: ChangeContext)(
+      action:   ChangeContext ?=> A => IOResult[R]
+  ): IOResult[R]
+
+  /*
+   * Delete an existing object.
+   * A delete is like a modify (with simpler logic).
+   */
+  def manageDelete[A: HasSecurityTag, R](
+      existing: Lookup[A],
+      ifAbsent: IfAbsent[R]
+  )(using cc: ChangeContext)(
+      action:   ChangeContext ?=> A => IOResult[R]
+  ): IOResult[R]
+
+  /*
+   * The effect-less version of `manageDelete`, for the object caches which decide under a `Ref.modify`
+   * (see `CoreNodeFactRepository`). The object is already at hand, so there is no lookup to do.
+   */
+  def manageDeletePure[A: HasSecurityTag, R](
+      existing: A
+  )(using cc: ChangeContext)(
+      action:   A => PureResult[R]
+  ): PureResult[R]
+
+  /*
+   * Check that the actor may perform an admin-only operation.
+   * Used for system operations that have no `HasSecurityTag` object to check (e.g. policy server targets).
+   * Fails unless the grant is all-tenants.
+   */
+  def checkAdmin(using cc: ChangeContext): IOResult[Unit]
+
+  /*
+   * A change request is, tenant-wise, a compound MODIFY over every configuration object it touches: seeing
+   * (or acting on) the whole request implies seeing (or acting on) each of those objects. Its visibility and
+   * writability are therefore the AND / fail-closed combination over those objects (see
+   * `ChangeRequest.securityTags`): a request that touches an object the actor can not see/modify is entirely
+   * invisible / not actionable to them. Objects with no tenant (and rollback / empty requests) are admin-only.
+   */
+  def isChangeRequestVisible(cr: ChangeRequest)(implicit qc: QueryContext): Boolean
+
+  /*
+   * Authorize a write action on a whole change request (submit / validate / deploy / decline / rename): fails
+   * unless the actor may modify every object it touches. This is enforced on top of the role check and is
+   * fail-closed; the per-object write is still checked again at commit time by the repositories.
+   */
+  def checkChangeRequestModify(cr: ChangeRequest, cc: ChangeContext): IOResult[Unit]
+
 }
 
 /*

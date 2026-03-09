@@ -8,7 +8,7 @@ use rudder_module_type::encoding::unicode_file_to_string;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
 use shlex::try_quote;
-use std::{ffi::OsStr, path::Path};
+use std::{ffi::OsStr, fs::read_to_string, path::Path};
 use urlencoding::decode;
 
 pub fn b64encode(plain: String) -> String {

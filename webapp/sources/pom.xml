@@ -575,6 +575,10 @@ limitations under the License.
         <version>${lift-version}</version>
         <exclusions>
           <exclusion>
+            <artifactId>scala3-compiler_3</artifactId>
+            <groupId>org.scala-lang</groupId>
+          </exclusion>
+          <exclusion>
             <artifactId>mail</artifactId>
             <groupId>javax.mail</groupId>
           </exclusion>
