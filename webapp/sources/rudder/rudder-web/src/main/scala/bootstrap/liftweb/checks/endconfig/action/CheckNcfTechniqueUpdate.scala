@@ -43,7 +43,7 @@ import bootstrap.liftweb.BootstrapLogger
 import com.normation.cfclerk.services.UpdateTechniqueLibrary
 import com.normation.errors.RudderError
 import com.normation.eventlog.EventActor
-import com.normation.rudder.api.ApiAccount
+import com.normation.rudder.api.ApiAccountWithToken
 import com.normation.rudder.ncf.EditorTechniqueReader
 import com.normation.rudder.ncf.ResourceFileService
 import com.normation.rudder.ncf.ResourceFileState
@@ -78,7 +78,7 @@ object NcfTechniqueUpgradeError {
  */
 class CheckNcfTechniqueUpdate(
     techniqueWrite:      TechniqueWriter,
-    systemApiToken:      ApiAccount,
+    systemApiToken:      ApiAccountWithToken,
     uuidGen:             StringUuidGenerator,
     techLibUpdate:       UpdateTechniqueLibrary,
     techniqueReader:     EditorTechniqueReader,

@@ -55,6 +55,7 @@ import com.normation.rudder.repository.ldap.LDAPEntityMapper
 import com.normation.rudder.services.user.PersonIdentService
 import com.normation.rudder.tenants.TenantAccessGrant
 import com.normation.zio.*
+import io.scalaland.chimney.syntax.*
 import java.time.Instant
 import zio.*
 import zio.syntax.*
@@ -75,6 +76,8 @@ trait RoApiAccountRepository {
 
   def getById(id: ApiAccountId): IOResult[Option[ApiAccount]]
 
+  def getByIdWithToken(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]]
+
   def getSystemAccount: ApiAccount
 
   def isSystemToken(apiTokenHash: ApiTokenHash): Boolean
@@ -92,7 +95,7 @@ trait WoApiAccountRepository {
    * action won't be performed.
    *
    */
-  def save(principal: ApiAccount, modId: ModificationId, actor: EventActor): IOResult[ApiAccount]
+  def save(principal: ApiAccountWithToken, modId: ModificationId, actor: EventActor): IOResult[ApiAccountWithToken]
 
   def delete(id: ApiAccountId, modId: ModificationId, actor: EventActor): IOResult[ApiAccountId]
 
@@ -107,8 +110,8 @@ final class RoLDAPApiAccountRepository(
     val systemToken:   SystemToken
 ) extends RoApiAccountRepository {
 
-  val systemAPIAccount: ApiAccount = {
-    ApiAccount(
+  val systemAPIAccount: ApiAccountWithToken = {
+    ApiAccountWithToken(
       ApiAccountRepository.systemAccountId,
       ApiAccountKind.System,
       ApiAccountName("Rudder system account"),
@@ -124,7 +127,7 @@ final class RoLDAPApiAccountRepository(
 
   override def isSystemToken(apiTokenHash: ApiTokenHash): Boolean = systemToken.value.equalsToken(apiTokenHash)
 
-  override def getSystemAccount: ApiAccount = systemAPIAccount
+  override def getSystemAccount: ApiAccount = systemAPIAccount.transformInto[ApiAccount]
 
   override def getAllStandardAccounts: IOResult[Seq[ApiAccount]] = {
     for {
@@ -144,7 +147,7 @@ final class RoLDAPApiAccountRepository(
             }
         }
       })
-      accounts
+      accounts.map(_.transformInto[ApiAccount])
     }
   }
 
@@ -165,12 +168,29 @@ final class RoLDAPApiAccountRepository(
                     case Some(e) => mapper.entry2ApiAccount(e).map(Some(_)).toIO
                   }
     } yield {
-      optRes
+      optRes.map(_.transformInto[ApiAccount])
 
     }
   }
 
   override def getById(id: ApiAccountId): IOResult[Option[ApiAccount]] = {
+    if (id == systemAPIAccount.id) {
+      Some(systemAPIAccount.transformInto[ApiAccount]).succeed
+    } else {
+      for {
+        ldap     <- ldapConnexion
+        optEntry <- ldap.get(rudderDit.API_ACCOUNTS.API_ACCOUNT.dn(id))
+        optRes   <- optEntry match {
+                      case None    => None.succeed
+                      case Some(e) => mapper.entry2ApiAccount(e).map(Some(_)).toIO
+                    }
+      } yield {
+        optRes.map(_.transformInto[ApiAccount])
+      }
+    }
+  }
+
+  override def getByIdWithToken(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]] = {
     if (id == systemAPIAccount.id) {
       Some(systemAPIAccount).succeed
     } else {
@@ -204,10 +224,10 @@ final class WoLDAPApiAccountRepository(
   val semaphore: Semaphore = Semaphore.make(1).runNow
 
   override def save(
-      principal: ApiAccount,
+      principal: ApiAccountWithToken,
       modId:     ModificationId,
       actor:     EventActor
-  ): IOResult[ApiAccount] = {
+  ): IOResult[ApiAccountWithToken] = {
     semaphore.withPermit(
       for {
         ldap        <- ldapConnexion
@@ -290,7 +310,7 @@ final class WoLDAPApiAccountRepository(
                       }
       oldAccount   <- mapper.entry2ApiAccount(entry).toIO
       deleted      <- ldap.delete(rudderDit.API_ACCOUNTS.API_ACCOUNT.dn(id))
-      diff          = DeleteApiAccountDiff(oldAccount)
+      diff          = DeleteApiAccountDiff(oldAccount.transformInto[ApiAccount])
       loggedAction <- actionLogger.saveDeleteApiAccount(modId, principal = actor, deleteDiff = diff, None)
     } yield {
       id
