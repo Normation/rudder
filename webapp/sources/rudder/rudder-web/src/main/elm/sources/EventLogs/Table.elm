@@ -8,7 +8,7 @@ import Json.Encode exposing (Value, bool, encode, int, list, object)
 import List.Nonempty as NonEmptyList
 import Ordering
 import Rudder.Table exposing (ColumnName(..), SortOrder(..), buildConfig, buildCustomizations, buildOptions)
-import Time exposing (Zone)
+import Time exposing (Posix, Zone)
 import Utils.DateUtils exposing (posixToString)
 
 
