@@ -38,10 +38,14 @@
 package com.normation.rudder.ncf
 
 import better.files.File
+import com.normation.cfclerk.domain.ResourceName
+import com.normation.cfclerk.domain.TechniqueResourceIdByName
+import com.normation.cfclerk.services.TechniqueRepository
 import com.normation.errors.*
 import com.normation.rudder.domain.logger.TechniqueWriterLoggerPure
 import com.normation.rudder.repository.xml.TechniqueArchiver
 import com.normation.rudder.tenants.ChangeContext
+import com.normation.utils.FileUtils
 
 /*
  * Delete a resource file of a technique, and commit the deletion.
