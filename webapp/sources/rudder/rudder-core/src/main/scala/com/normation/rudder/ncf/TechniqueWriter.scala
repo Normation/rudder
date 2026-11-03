@@ -45,6 +45,7 @@ import com.normation.cfclerk.domain.TechniqueResourceIdByName
 import com.normation.cfclerk.domain.TechniqueVersion
 import com.normation.cfclerk.services.UpdateTechniqueLibrary
 import com.normation.errors.*
+import com.normation.rudder.domain.logger.DeleteEditorTechniqueLoggerPure
 import com.normation.rudder.domain.logger.TechniqueWriterLoggerPure
 import com.normation.rudder.domain.logger.TimingDebugLoggerPure
 import com.normation.rudder.ncf.eventlogs.AddEditorTechniqueDiff
@@ -77,6 +78,16 @@ trait TechniqueWriter {
 
   def deleteResource(
       resourceId: TechniqueResourceIdByName
+  )(implicit cc: ChangeContext): IOResult[Unit]
+
+  def deleteResource(
+      resourceId: TechniqueResourceIdByName
+  )(implicit cc: ChangeContext): IOResult[Unit]
+
+  def deleteResource(
+      techniqueName:    String,
+      techniqueVersion: String,
+      resourceName:     String
   )(implicit cc: ChangeContext): IOResult[Unit]
 
   def writeTechniqueAndUpdateLib(
@@ -227,6 +238,7 @@ class TechniqueWriterImpl(
       (techniqueWithResourceUpdated, compilationResult)
     }
   }
+
 }
 
 object TechniqueWriterImpl {

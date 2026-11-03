@@ -436,15 +436,14 @@ class TechniqueArchiverImpl(
       ident        <- personIdentservice.getPersonIdentOrDefault(committer.name)
       // construct the path to the technique. Root category is "/", so we filter out all / to be sure
       categoryPath <- categories.filter(_ != "/").mkString("/").succeed
-
-      commit <-
+      commit       <-
         gitRepo.semaphore.withPermit(for {
           rm     <-
             IOResult.attempt(gitRepo.git.rm.addFilepattern(s"${relativePath}/${categoryPath}/${path}").call())
           rev    <- IOResult.attempt(gitRepo.git.commit.setCommitter(ident).setMessage(msg).call())
           commit <- IOResult.attempt(GitCommitId(rev.getName))
         } yield commit)
-      _      <- gitModificationRepository.addCommit(commit, modId)
+      _            <- gitModificationRepository.addCommit(commit, modId)
     } yield {
       s"${relativePath}/${categoryPath}/${path}"
     }).chainError(s"error when deleting and committing '${path}").unit

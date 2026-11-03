@@ -920,7 +920,8 @@ object TechniqueApi extends Enum[TechniqueApi] with ApiModuleProvider[TechniqueA
     val (action, path) = GET / "techniques" / "{techniqueId}" / "{techniqueVersion}" / "resources"
     val authz: List[AuthorizationType] = AuthorizationType.Technique.Read :: Nil
 
-    override def name:          String         = "techniqueResources"
+    override def name: String = "techniqueResources"
+
     override def dataContainer: Option[String] = Some("resources")
   }
 
