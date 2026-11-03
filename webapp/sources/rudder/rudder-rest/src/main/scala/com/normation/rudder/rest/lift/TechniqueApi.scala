@@ -53,17 +53,15 @@ import com.normation.rudder.ncf.yaml.YamlTechniqueSerializer
 import com.normation.rudder.repository.RoDirectiveRepository
 import com.normation.rudder.repository.xml.TechniqueRevisionRepository
 import com.normation.rudder.rest.{TechniqueApi as API, *}
-import com.normation.rudder.rest.lift.TechniqueApi.JsonDeletedTechniqueCategory
-import com.normation.rudder.rest.lift.TechniqueApi.JsonTechniqueCategory
-import com.normation.rudder.rest.lift.TechniqueApi.JsonTechniqueCategoryAction
-import com.normation.rudder.rest.lift.TechniqueApi.JsonTechniqueCategoryTree
-import com.normation.rudder.rest.lift.TechniqueApi.QueryFormat
+import com.normation.rudder.rest.RudderJsonResponse.ResponseSchema
+import com.normation.rudder.rest.lift.TechniqueApi.*
 import com.normation.rudder.rest.syntax.*
 import com.normation.rudder.tenants.ChangeContext
 import com.normation.utils.FileUtils
 import com.normation.utils.ParseVersion
 import com.normation.utils.StringUuidGenerator
 import com.normation.utils.Version
+import com.softwaremill.quicklens.*
 import net.liftweb.common.*
 import net.liftweb.http.LiftResponse
 import net.liftweb.http.Req
@@ -201,6 +199,7 @@ class TechniqueApi(
       case API.GetResources              => new GetResources[API.GetResources.type](newTechnique = false, schema = API.GetResources)
       case API.GetNewResources           =>
         new GetResources[API.GetNewResources.type](newTechnique = true, schema = API.GetNewResources)
+      case API.DeleteResource            => DeleteResource
       case API.DeleteTechnique           => DeleteTechnique
       case API.GetMethods                => GetMethods
       case API.UpdateMethods             => UpdateMethods
@@ -283,6 +282,82 @@ class TechniqueApi(
       } yield {
         "ok"
       }).toLiftResponseOne(params, schema, _ => Some(draftInfo._1))
+    }
+  }
+
+  case class ResourceInformation(
+      techniqueName:    TechniqueName,
+      techniqueVersion: TechniqueVersion,
+      resourceName:     ResourceName
+  ) derives JsonEncoder
+  object ResourceInformation {
+    def from(id: TechniqueResourceIdByName): ResourceInformation = {
+      ResourceInformation(techniqueName = id.techniqueId.name, techniqueVersion = id.techniqueId.version, resourceName = id.name)
+    }
+  }
+
+  object DeleteResource extends LiftApiModule {
+
+    val schema: TwoParam = API.DeleteResource
+
+    override def process(
+        version:      ApiVersion,
+        path:         ApiPath,
+        resourceInfo: (String, String),
+        req:          Req,
+        params:       DefaultParams,
+        authzToken:   AuthzToken
+    ): LiftResponse = {
+      val cc               = authzToken.qc.newCC()
+      val techniqueName    = resourceInfo._1
+      val versionPathParam = resourceInfo._2
+      import zio.json.*
+      val content          = {
+        for {
+          rawResourceName  <-
+            ZIO
+              .fromOption(req.param("resourceName").toOption)
+              .orElseFail(Unexpected("Missing 'resourceName' parameter"))
+              .map(ResourceName(_))
+          techniqueVersion <- ZIO
+                                .fromEither(TechniqueVersion.parse(versionPathParam))
+                                .mapError(s => Unexpected(s))
+          techniqueId       = TechniqueId(TechniqueName(techniqueName), techniqueVersion)
+          // fail before touching any file if the technique is not known by the technique editor
+          editorTechnique  <-
+            techniqueReader
+              .getTechnique(BundleName(techniqueId.name.value), techniqueId.version.version.toVersionString)
+              .notOptional("could not find technique associated to the resource to delete")
+          resourcesDir     <-
+            FileUtils.sanitizePath(File(configRepoPath), List(editorTechnique.path.toString, "resources"))
+          // sanitize resourceName
+          resourceName     <- ResourceName.sanitize(resourcesDir, rawResourceName)
+          resourceId        = TechniqueResourceIdByName(techniqueId, resourceName)
+          // Delete the resource on the file system
+          _                <- techniqueWriter.deleteResource(resourceId)(using cc)
+          // Update technique :
+          // - compile the technique to generate a new metadata without the deleted resource
+          // - commit
+          // - generate a ModifyEditorTechnique event log
+          // - update the technique lib
+          // The technique was read before the deletion: its resources still list the deleted one.
+          _                <- techniqueWriter.writeTechniqueAndUpdateLib(
+                                editorTechnique.modify(_.resources).using(_.filterNot(_.path == resourceName.value))
+                              )(using cc)
+          json             <- ResourceInformation.from(resourceId).toJsonAST.toIO
+        } yield {
+          (resourceName.value, Json.Obj(("resources", Json.Arr(Chunk(json)))))
+        }
+      }
+      content.toLiftResponseOneMap(
+        params,
+        ResponseSchema.fromSchema(schema),
+        {
+          case (resourceName, json) =>
+            (ResponseSchema.fromSchema(schema), json, Some(s"${resourceInfo._1}/${resourceInfo._2}/${resourceName}"))
+        }
+      )
+
     }
   }
 
@@ -841,8 +916,8 @@ class TechniqueAPIService14(
   }
 
   def getTechniqueJson(editorTechnique: EditorTechnique): IOResult[Json] = {
-    import zio.json.*
     import com.normation.rudder.ncf.TechniqueCompilationIO.codecTechniqueCompilationOutput
+    import zio.json.*
 
     techniqueCompiler
       .getCompilationOutput(editorTechnique)
@@ -933,5 +1008,4 @@ class TechniqueAPIService14(
       json ++ parsingErrors
     }
   }
-
 }

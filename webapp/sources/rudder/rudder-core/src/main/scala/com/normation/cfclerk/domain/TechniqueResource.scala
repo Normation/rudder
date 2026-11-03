@@ -37,7 +37,14 @@
 
 package com.normation.cfclerk.domain
 
+import better.files.File
 import com.normation.GitVersion.Revision
+import com.normation.errors.Inconsistency
+import com.normation.errors.IOResult
+import com.normation.utils.FileUtils
+import zio.ZIO
+import zio.json.JsonCodec
+import zio.json.JsonEncoder
 
 /**
  * Representation of a technique resource id.
@@ -53,7 +60,7 @@ import com.normation.GitVersion.Revision
  *   different.
  */
 sealed trait TechniqueResourceId {
-  def name:        String
+  def name:        ResourceName
   def displayPath: String
 }
 
@@ -62,8 +69,45 @@ sealed trait TechniqueResourceId {
  * It can be a path like "subdirectory/myTemplate"
  * The name must not contain the extension.
  */
-final case class TechniqueResourceIdByName(techniqueId: TechniqueId, name: String) extends TechniqueResourceId {
+final case class TechniqueResourceIdByName(techniqueId: TechniqueId, name: ResourceName) extends TechniqueResourceId
+    derives JsonEncoder {
   def displayPath: String = techniqueId.serialize + "/" + name
+
+  def fileSystemPath: String = techniqueId.serialize + "/resources/" + name
+}
+opaque type ResourceName = String
+object ResourceName     {
+
+  given jsonCodec: JsonCodec[ResourceName] = JsonCodec.string
+
+  extension (self: ResourceName) {
+    def value: String = self
+  }
+
+  /*
+   * No check: a name coming from a user must go through `sanitize` before the file is accessed.
+   */
+  def apply(name: String): ResourceName = name
+
+  /*
+   * A resource name designates a file strictly inside the technique `resources` directory.
+   * The check needs the file system (symlinks are resolved), so it can only be done once the
+   * `resources` directory of the technique is known.
+   * The returned name is normalized, relative to `resourcesDir` (e.g. "a/./b" gives "a/b").
+   * `attemptZIO`: building the path throws on an invalid character (e.g. NUL).
+   */
+  def sanitize(resourcesDir: File, name: ResourceName): IOResult[ResourceName] = {
+    for {
+      resource <- IOResult.attemptZIO(s"Resource name '${name.value}' is not a valid path")(
+                    FileUtils.sanitizePath(resourcesDir, name.value)
+                  )
+      _        <- ZIO.when(resource.path == resourcesDir.path)(
+                    ZIO.fail(Inconsistency(s"Resource name '${name.value}' does not designate a file of the technique"))
+                  )
+    } yield {
+      resourcesDir.relativize(resource).toString
+    }
+  }
 }
 
 /**
@@ -73,7 +117,7 @@ final case class TechniqueResourceIdByName(techniqueId: TechniqueId, name: Strin
  * For example, an empty list means that the template is in configuration-repository directory.
  * Name is an unix compliant file name, without the ".st" extension.
  */
-final case class TechniqueResourceIdByPath(parentDirectories: List[String], rev: Revision, name: String)
+final case class TechniqueResourceIdByPath(parentDirectories: List[String], rev: Revision, name: ResourceName)
     extends TechniqueResourceId {
   def displayPath: String = parentDirectories.mkString("", "/", "/") + name
 }

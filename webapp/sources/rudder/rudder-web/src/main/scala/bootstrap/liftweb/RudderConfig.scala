@@ -1965,6 +1965,11 @@ object RudderConfigInit {
         eventLogRepository,
         RUDDER_GIT_ROOT_CONFIG_REPO
       ),
+      new DeleteTechniqueResourceImpl(
+        techniqueArchiver,
+        techniqueRepository,
+        RUDDER_GIT_ROOT_CONFIG_REPO
+      ),
       techniqueCompiler,
       techniqueCompilationCache,
       ncfTechniqueReader,
