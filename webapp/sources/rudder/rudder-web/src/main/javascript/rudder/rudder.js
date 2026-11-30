@@ -1036,3 +1036,12 @@ function saveByteArray(downloadedFileName, contentType, byte) {
   link.download = fileName;
   link.click();
 }
+
+// Issue https://issues.rudder.io/issues/30271 => impossible to save large directives due to lift and jquery behaviors
+// jQuery 4 turns Lift's async "script" POSTs into <script> GETs (data in URL)
+$.ajaxPrefilter("script", function(s, orig) {
+  if (orig.type === "POST" && !s.crossDomain) {
+    s.type = "POST";
+    s.headers = $.extend({ "X-Requested-With": "XMLHttpRequest" }, s.headers);
+  }
+});
