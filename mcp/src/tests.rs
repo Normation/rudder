@@ -784,6 +784,12 @@ async fn connects_without_token_while_rudder_is_unreachable() {
     let (status, body) = mcp_request(&url, None, "server/discover", None, json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(body.contains(r#""tools":{"#), "{body}");
+    // As itself, not as rmcp
+    let server_info = format!(
+        r#"{{"name":"rudder-mcp","title":"Rudder","version":"{}"}}"#,
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(body.contains(&server_info), "{body}");
     let (status, body) = mcp_request(&url, None, "tools/list", None, json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let tools: Value = serde_json::from_str(&body).unwrap();
