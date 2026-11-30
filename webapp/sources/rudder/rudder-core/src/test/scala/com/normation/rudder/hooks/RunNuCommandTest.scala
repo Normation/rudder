@@ -82,6 +82,21 @@ class RunNuCommandTest() extends Specification {
       prog.runNow must beMatching("return code=0\nPATH=.*\nfoo=bar\n".r)
     }
 
+    "never has an empty environment" in {
+      val prog = {
+        for {
+          p <- RunNuCommand.run(Cmd("/usr/bin/env", Nil, Map(), None, WithoutSudo))
+          c <- p.await.timeout(500.millis).notOptional("oups, timed out")
+        } yield {
+          s"return code=${c.code}\n" ++
+          c.stdout ++
+          c.stderr
+        }
+      }
+
+      prog.runNow must beEqualTo("return code=0\nRUDDER_EMPTY_ENV=1\n")
+    }
+
     "has only the 3 stdin, stdout, stderr file descriptors" in {
       // we only keep the return code and the number of lines in the ls output
       // (we have one more line because last line ends with a "\n"
