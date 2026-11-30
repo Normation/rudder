@@ -374,12 +374,12 @@ class ReportsJdbcRepository(doobie: Doobie, nodeFactRepository: NodeFactReposito
       } else {
         val highest = all.iterator.map(_._4).max
         val byRules = all.groupBy(_._1).map {
-          case (id, seq) =>
+          case (id, ruleRows) =>
             (
               id,
-              seq.groupBy(_._2).map {
-                case (int, seq2) =>
-                  (int, seq.map(_._3).head) // seq == 1 by query
+              ruleRows.groupBy(_._2).map {
+                case (int, intervalRows) =>
+                  (int, intervalRows.map(_._3).head) // one row per (rule, interval) by query
               }
             )
         }
