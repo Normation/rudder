@@ -207,12 +207,15 @@ class NodeChangesServiceImpl(
   }
 
   override def countLatestChangesByRule(): IOResult[Option[LatestChanges]] = {
-    val now      = DateTime.now(DateTimeZone.UTC)
-    val interval = Interval(now.minusHours(latestChangesMaxAge), now)
-    reportsRepository
-      .countChangeReportsByBatch(interval :: Nil)
-      .map { case (_, byRule) => Some(LatestChanges(interval, byRule.map((id, counts) => (id, counts.values.sum)))) }
+    for {
+      now     <- DateTime.now(DateTimeZone.UTC).succeed
+      interval = Interval(now.minusHours(latestChangesMaxAge), now)
+      byRule  <- reportsRepository.countChangeReportsByBatch(interval :: Nil)
+    } yield {
+      Some(LatestChanges(interval, byRule._2.map((id, counts) => (id, counts.values.sum))))
+    }
   }
+
 }
 
 final case class LatestChanges(interval: Interval, changes: Map[RuleId, Int])
