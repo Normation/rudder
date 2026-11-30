@@ -24,8 +24,8 @@ use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     handler::server::{router::tool::ToolRouter, tool::ToolCallContext},
     model::{
-        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ServerCapabilities,
-        ServerConfig,
+        CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+        ServerCapabilities, ServerConfig,
     },
     prompt_handler,
     service::RequestContext,
@@ -64,6 +64,11 @@ impl ServerHandler for Rudder {
                 .enable_tools()
                 .enable_prompts()
                 .build(),
+        )
+        // Shown by clients. rmcp's default is its own crate, as it is built from its build env
+        .with_server_info(
+            Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"))
+                .with_title("Rudder"),
         )
     }
 
