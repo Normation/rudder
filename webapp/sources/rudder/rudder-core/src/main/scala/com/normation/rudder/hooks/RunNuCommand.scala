@@ -81,6 +81,11 @@ import zio.syntax.*
  * It corresponds to anything separated by a white space in an
  * unix command line.
  *
+ * environment is the exact environment of the command. When empty, a single placeholder variable
+ * is set instead (see `RunNuCommand.emptyEnvPlaceholder`): starting a process with no environment
+ * at all breaks some programs, for example sudo segfaults on Debian 13 (1.9.16p2-3+deb13u5,
+ * fixed upstream in https://github.com/sudo-project/sudo/pull/604).
+ *
  * cwd is the path for the current working directory for the command (ie for resolution of relative paths).
  * By default, it's the directory from which the application is started.
  */
@@ -148,6 +153,11 @@ object RunNuCommand {
   }
 
   val logger: NamedZioLogger = NamedZioLogger("command-runner")
+
+  /*
+   * Set as the only variable of a command run without environment
+   */
+  val emptyEnvPlaceholder: (String, String) = "RUDDER_EMPTY_ENV" -> "1"
 
   // we don't want NuCommand to log with its format which is totally broken along our, so we redefined it.
   // we don't really use that class but need that trick to be able to access protected fields.
@@ -249,7 +259,8 @@ object RunNuCommand {
                        }
       promise       <- Promise.make[Nothing, CmdResult]
       handler        = new CmdProcessHandler(promise)
-      processBuilder = new NuProcessBuilder(command.asJava, cmd.environment.asJava)
+      environment    = if (cmd.environment.isEmpty) Map(emptyEnvPlaceholder) else cmd.environment
+      processBuilder = new NuProcessBuilder(command.asJava, environment.asJava)
       _              = setCwd(processBuilder, cmd.cwdPath)
       _             <- IOResult.attempt(errorMsg)(processBuilder.setProcessListener(handler))
 
