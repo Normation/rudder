@@ -717,8 +717,9 @@ class PasswordField(
   def parseClient(s: String): Unit   = {
     import net.liftweb.json.*
     errors = Nil
-    val json = parse(s)
     (for {
+      // lift-json parse errors quote the input, which contains the cleartext password: drop them
+      json         <- Box(scala.util.Try(parse(s)).toOption) ?~ "Could not parse password input as JSON"
       action       <- json \ "action" match {
                         case JString(action) => Full(action)
                         case _               => Failure("Could not parse 'action' field in password input")
@@ -748,7 +749,8 @@ class PasswordField(
     }) match {
       case Full(newValue) => set(newValue)
       case eb: EmptyBox =>
-        val fail = eb ?~! s"Error while parsing password input, value received is: ${compactRender(json)}"
+        // never log or display the received value: it contains the cleartext password
+        val fail = eb ?~! s"Error while parsing password input for field '${id}'"
         logger.error(fail.messageChain)
         errors = errors ::: List(FieldError(this, fail.messageChain))
     }
