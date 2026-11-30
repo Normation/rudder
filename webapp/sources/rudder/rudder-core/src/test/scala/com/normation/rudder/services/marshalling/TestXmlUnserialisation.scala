@@ -20,7 +20,7 @@ import com.normation.rudder.api.AclPath
 import com.normation.rudder.api.ApiAccountId
 import com.normation.rudder.api.ApiAccountKind
 import com.normation.rudder.api.ApiAccountName
-import com.normation.rudder.api.ApiAccountNoToken
+import com.normation.rudder.api.ApiAccount
 import com.normation.rudder.api.ApiAclElement
 import com.normation.rudder.api.ApiAuthorization
 import com.normation.rudder.api.HttpAction
@@ -351,7 +351,7 @@ class TestXmlUnserialisation extends Specification with BoxSpecMatcher {
 
     actual must beEqualTo(
       Full(
-        ApiAccountNoToken(
+        ApiAccount(
           id = ApiAccountId("c331c718-db0e-429e-b800-20b055ca6a67"),
           kind = ApiAccountKind.PublicApi(
             authorizations = ApiAuthorization.RW,
@@ -396,7 +396,7 @@ class TestXmlUnserialisation extends Specification with BoxSpecMatcher {
 
     actual must beEqualTo(
       Full(
-        ApiAccountNoToken(
+        ApiAccount(
           id = ApiAccountId("c331c718-db0e-429e-b800-20b055ca6a67"),
           kind = ApiAccountKind.PublicApi(
             authorizations = ApiAuthorization.ACL(
@@ -451,7 +451,7 @@ class TestXmlUnserialisation extends Specification with BoxSpecMatcher {
 
     actual must beEqualTo(
       Full(
-        ApiAccountNoToken(
+        ApiAccount(
           id = ApiAccountId("c331c718-db0e-429e-b800-20b055ca6a67"),
           kind = ApiAccountKind.PublicApi(
             authorizations = ApiAuthorization.ACL(

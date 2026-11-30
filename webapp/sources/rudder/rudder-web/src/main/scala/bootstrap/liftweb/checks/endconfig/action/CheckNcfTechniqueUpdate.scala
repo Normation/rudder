@@ -43,7 +43,7 @@ import bootstrap.liftweb.BootstrapLogger
 import com.normation.cfclerk.services.UpdateTechniqueLibrary
 import com.normation.errors.RudderError
 import com.normation.eventlog.EventActor
-import com.normation.rudder.api.ApiAccount
+import com.normation.rudder.api.ApiAccountWithToken
 import com.normation.rudder.ncf.EditorTechniqueReader
 import com.normation.rudder.ncf.ResourceFileService
 import com.normation.rudder.ncf.ResourceFileState
@@ -77,12 +77,12 @@ object NcfTechniqueUpgradeError {
  * Controlled by presence of flag file /opt/rudder/etc/force_ncf_technique_update
  */
 class CheckNcfTechniqueUpdate(
-    techniqueWrite:      TechniqueWriter,
-    systemApiToken:      ApiAccount,
-    uuidGen:             StringUuidGenerator,
-    techLibUpdate:       UpdateTechniqueLibrary,
-    techniqueReader:     EditorTechniqueReader,
-    resourceFileService: ResourceFileService
+                               techniqueWrite:      TechniqueWriter,
+                               systemApiToken:      ApiAccountWithToken,
+                               uuidGen:             StringUuidGenerator,
+                               techLibUpdate:       UpdateTechniqueLibrary,
+                               techniqueReader:     EditorTechniqueReader,
+                               resourceFileService: ResourceFileService
 ) extends BootstrapChecks {
 
   override val description = "Regenerate all ncf techniques"

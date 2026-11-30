@@ -598,7 +598,7 @@ class LDAPDiffMapper(
           val e = LDAPEntry(add.toAddRequest().toEntry)
           for {
             param <- mapper.entry2ApiAccount(e)
-          } yield AddApiAccountDiff(param.transformInto[ApiAccountNoToken])
+          } yield AddApiAccountDiff(param.transformInto[ApiAccount])
         case _ => Left(Err.UnexpectedObject(s"Bad change record type for requested action 'Add Api Account': ${change}"))
       }
     } else {

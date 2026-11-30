@@ -612,7 +612,7 @@ object ApiAccountSchemaVersion {
 /**
  * An API principal
  */
-final case class ApiAccount(
+final case class ApiAccountWithToken(
     id:   ApiAccountId,
     kind: ApiAccountKind, // Authentication token. It is a mandatory value, and can't be ""
     // If a token should be revoked, use isEnabled = false.
@@ -640,10 +640,10 @@ final case class ApiAccount(
   }
 }
 
-object ApiAccount {
-  given transformer: Transformer[ApiAccount, ApiAccountNoToken] = {
+object ApiAccountWithToken {
+  given transformer: Transformer[ApiAccountWithToken, ApiAccount] = {
     Transformer
-      .define[ApiAccount, ApiAccountNoToken]
+      .define[ApiAccountWithToken, ApiAccount]
       .enableMethodAccessors
       .withFieldComputed(
         _.hasToken,
@@ -653,7 +653,7 @@ object ApiAccount {
   }
 }
 
-case class ApiAccountNoToken(
+case class ApiAccount(
     id:                  ApiAccountId,
     kind:                ApiAccountKind, // Authentication token. It is a mandatory value, and can't be ""
     // If a token should be revoked, use isEnabled = false.

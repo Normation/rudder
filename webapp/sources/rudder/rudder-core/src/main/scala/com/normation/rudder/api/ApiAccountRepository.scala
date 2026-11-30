@@ -70,13 +70,13 @@ trait RoApiAccountRepository {
    * not system, i.e account.kind == PublicApi)
    * AND (Rudder 8.3) with hashed token
    */
-  def getAllStandardAccounts: IOResult[Seq[ApiAccount]]
+  def getAllStandardAccounts: IOResult[Seq[ApiAccountWithToken]]
 
-  def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccount]]
+  def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccountWithToken]]
 
-  def getById(id: ApiAccountId): IOResult[Option[ApiAccount]]
+  def getById(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]]
 
-  def getSystemAccount: ApiAccount
+  def getSystemAccount: ApiAccountWithToken
 
   def isSystemToken(apiTokenHash: ApiTokenHash): Boolean
 
@@ -93,7 +93,7 @@ trait WoApiAccountRepository {
    * action won't be performed.
    *
    */
-  def save(principal: ApiAccount, modId: ModificationId, actor: EventActor): IOResult[ApiAccount]
+  def save(principal: ApiAccountWithToken, modId: ModificationId, actor: EventActor): IOResult[ApiAccountWithToken]
 
   def delete(id: ApiAccountId, modId: ModificationId, actor: EventActor): IOResult[ApiAccountId]
 
@@ -108,8 +108,8 @@ final class RoLDAPApiAccountRepository(
     val systemToken:   SystemToken
 ) extends RoApiAccountRepository {
 
-  val systemAPIAccount: ApiAccount = {
-    ApiAccount(
+  val systemAPIAccount: ApiAccountWithToken = {
+    ApiAccountWithToken(
       ApiAccountRepository.systemAccountId,
       ApiAccountKind.System,
       ApiAccountName("Rudder system account"),
@@ -125,9 +125,9 @@ final class RoLDAPApiAccountRepository(
 
   override def isSystemToken(apiTokenHash: ApiTokenHash): Boolean = systemToken.value.equalsToken(apiTokenHash)
 
-  override def getSystemAccount: ApiAccount = systemAPIAccount
+  override def getSystemAccount: ApiAccountWithToken = systemAPIAccount
 
-  override def getAllStandardAccounts: IOResult[Seq[ApiAccount]] = {
+  override def getAllStandardAccounts: IOResult[Seq[ApiAccountWithToken]] = {
     for {
       ldap    <- ldapConnexion
       entries <- ldap.searchOne(rudderDit.API_ACCOUNTS.dn, BuildFilter.IS(RudderLDAPConstants.OC_API_ACCOUNT))
@@ -152,7 +152,7 @@ final class RoLDAPApiAccountRepository(
   /*
   Look for a given token hash in the LDAP.
    */
-  override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccount]] = {
+  override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccountWithToken]] = {
     val hash = hashedToken.exposeHash()
     for {
       ldap     <- ldapConnexion
@@ -171,7 +171,7 @@ final class RoLDAPApiAccountRepository(
     }
   }
 
-  override def getById(id: ApiAccountId): IOResult[Option[ApiAccount]] = {
+  override def getById(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]] = {
     if (id == systemAPIAccount.id) {
       Some(systemAPIAccount).succeed
     } else {
@@ -205,10 +205,10 @@ final class WoLDAPApiAccountRepository(
   val semaphore: Semaphore = Semaphore.make(1).runNow
 
   override def save(
-      principal: ApiAccount,
-      modId:     ModificationId,
-      actor:     EventActor
-  ): IOResult[ApiAccount] = {
+                     principal: ApiAccountWithToken,
+                     modId:     ModificationId,
+                     actor:     EventActor
+  ): IOResult[ApiAccountWithToken] = {
     semaphore.withPermit(
       for {
         ldap        <- ldapConnexion
@@ -291,7 +291,7 @@ final class WoLDAPApiAccountRepository(
                       }
       oldAccount   <- mapper.entry2ApiAccount(entry).toIO
       deleted      <- ldap.delete(rudderDit.API_ACCOUNTS.API_ACCOUNT.dn(id))
-      diff          = DeleteApiAccountDiff(oldAccount.transformInto[ApiAccountNoToken])
+      diff          = DeleteApiAccountDiff(oldAccount.transformInto[ApiAccount])
       loggedAction <- actionLogger.saveDeleteApiAccount(modId, principal = actor, deleteDiff = diff, None)
     } yield {
       id

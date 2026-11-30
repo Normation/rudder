@@ -1365,7 +1365,7 @@ class EventLogDetailsGenerator(
       "#description" #> globalParameter.description
   )(xml)
 
-  private def apiAccountDetails(xml: NodeSeq, apiAccount: ApiAccountNoToken) = {
+  private def apiAccountDetails(xml: NodeSeq, apiAccount: ApiAccount) = {
     val (expiration, kind, authz) = apiAccount.kind match {
       case ApiAccountKind.System                                      => ("N/A", "system", Text("N/A"))
       case ApiAccountKind.User                                        => ("N/A", "user", Text("N/A"))

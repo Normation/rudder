@@ -218,7 +218,7 @@ class ApiAccountApiServiceV1(
   // we need to take care only for PublicApi account, and not of the system account in that API.
   // We don't want to do anything with it: don't get it, don't update it, don't delete it.
   // This will be better done once we have a clear topology of ApiAccount with subtypes
-  private[lift] def getOptPublicApiAccount(id: ApiAccountId): IOResult[Option[ApiAccount]] = {
+  private[lift] def getOptPublicApiAccount(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]] = {
     readApi.getById(id).flatMap {
       case None                                                             =>
         None.succeed
@@ -232,7 +232,7 @@ class ApiAccountApiServiceV1(
     }
   }
 
-  private[lift] def getPublicApiAccount(id: ApiAccountId): IOResult[ApiAccount] = {
+  private[lift] def getPublicApiAccount(id: ApiAccountId): IOResult[ApiAccountWithToken] = {
     getOptPublicApiAccount(id).notOptional(s"API account with ID '${id.value}' was not found")
   }
 

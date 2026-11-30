@@ -976,7 +976,7 @@ class EventLogDetailsServiceImpl(
   }
 
   // API Account
-  def getApiAccountFromXML(xml: NodeSeq, changeType: String): Box[ApiAccountNoToken] = {
+  def getApiAccountFromXML(xml: NodeSeq, changeType: String): Box[ApiAccount] = {
     for {
       entry           <- getEntryContent(xml)
       account         <- (entry \ XML_TAG_API_ACCOUNT).headOption ?~! (s"Entry type is not an API Account: ${entry}")

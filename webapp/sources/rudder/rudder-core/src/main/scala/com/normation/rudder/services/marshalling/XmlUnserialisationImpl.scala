@@ -844,7 +844,7 @@ class ApiAccountUnserialisationImpl extends ApiAccountUnserialisation {
     })
   }
 
-  def unserialise(entry: XNode): Box[ApiAccountNoToken] = {
+  def unserialise(entry: XNode): Box[ApiAccount] = {
     for {
       apiAccount         <- {
         if (entry.label == XML_TAG_API_ACCOUNT) Full(entry)
@@ -919,7 +919,7 @@ class ApiAccountUnserialisationImpl extends ApiAccountUnserialisation {
         case ApiAccountType.PublicApi => ApiAccountKind.PublicApi.apply(authz, expirationDate)
       }
 
-      ApiAccountNoToken(
+      ApiAccount(
         ApiAccountId(id),
         kind,
         ApiAccountName(name),
