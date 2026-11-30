@@ -43,6 +43,7 @@ import com.normation.errors.*
 import com.normation.eventlog.*
 import com.normation.eventlog.EventLogRequest.Direction.Asc
 import com.normation.eventlog.EventLogRequest.Direction.Desc
+import com.normation.rudder.api.ApiTokenHash
 import com.normation.rudder.db.Doobie
 import com.normation.rudder.db.Doobie.*
 import com.normation.rudder.domain.eventlog.*
@@ -107,7 +108,7 @@ class EventLogJdbcRepository(
   /*
    * How we transform data from DB into an eventlog.
    * We never fail, because we want to let the user be able to
-   * see unreconized event log (even if it means looking to XML,
+   * see unrecognized event log (even if it means looking to XML,
    * it's better than missing an important info)
    */
   private def toEventLog(pair: (String, EventLogDetails)): EventLog = {
@@ -279,7 +280,73 @@ class EventLogJdbcRepository(
       from eventlog where id = ?
     """).toQuery0(id)
     transactIOResult(s"Error when getting event log with id ${id}")(xa => q.unique.map(toEventLog).transact(xa))
+      .map(hideApiTokenHash)
   }
+
+  private def hideApiTokenHash(eventLog: EventLog): EventLog = {
+
+    /*
+    Create an XML node with the given label whose text will be "[REDACTED ApiTokenHash]"
+    if the given hash is non-empty, and no text otherwise.
+     */
+    def xmlApiTokenHash(label: String, tokenHash: String) = {
+      val children = {
+        if (tokenHash.isEmpty) Seq.empty
+        else Seq(Text(ApiTokenHash.fromHashValue(tokenHash).toString))
+      }
+      Elem(null, label, Null, TopScope, true, children*)
+    }
+
+    // hide API token hashes in CreateAPIAccount and DeleteAPIAccount change log XML data
+    def hideApiAccountTokenXml(details: Elem): Elem = {
+      details.copy(
+        child = details.child.find(_.label == "apiAccount") match {
+          case Some(apiAccount) =>
+            val index = apiAccount.child.indexWhere(_.label == "token")
+            if (index == -1) Seq(apiAccount)
+            else {
+              val tokenXml = xmlApiTokenHash("token", apiAccount.child(index).text)
+              val children = apiAccount.child.updated(index, tokenXml)
+              Seq(Elem(null, "apiAccount", apiAccount.attributes, apiAccount.scope, false, children*))
+            }
+          case None             => Seq.empty
+        }
+      )
+    }
+
+    // hide API token hashes in ModifyAPIAccount change log XML data
+    def hideApiAccountTokenXmlDiff(details: Elem): Elem = {
+      details.copy(
+        child = details.child.find(_.label == "apiAccount") match {
+          case Some(apiAccount) =>
+            val index = apiAccount.child.indexWhere(_.label == "token")
+            if (index == -1) Seq(apiAccount)
+            else {
+              val tokenFrom = apiAccount.child(index).child.find(_.label == "from")
+              val tokenTo   = apiAccount.child(index).child.find(_.label == "to")
+
+              (tokenFrom, tokenTo) match {
+                case (Some(from), Some(to)) =>
+                  val tokenXml = <token>{xmlApiTokenHash("from", from.text)}{xmlApiTokenHash("to", to.text)}</token>
+                  val children = apiAccount.child.updated(index, tokenXml)
+                  Seq(Elem(null, "apiAccount", apiAccount.attributes, apiAccount.scope, false, children*))
+                case _                      => Seq(apiAccount)
+              }
+            }
+          case None             => Seq.empty
+        }
+      )
+    }
+
+    eventLog match {
+      case x: CreateAPIAccountEventLog => x.copy(x.eventDetails.copy(details = hideApiAccountTokenXml(x.eventDetails.details)))
+      case x: DeleteAPIAccountEventLog => x.copy(x.eventDetails.copy(details = hideApiAccountTokenXml(x.eventDetails.details)))
+      case x: ModifyAPIAccountEventLog =>
+        x.copy(x.eventDetails.copy(details = hideApiAccountTokenXmlDiff(x.eventDetails.details)))
+      case _ => eventLog
+    }
+  }
+
 }
 
 object EventLogJdbcRepository {
