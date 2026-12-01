@@ -454,7 +454,8 @@ pipeline {
                         // The rationale here is:
                         // * all base test already run on the lowest supported (LTS) version
                         // * add specific compatibility tests for other supported LTS + latest release
-                        values '25', '27'
+                        // 27 not supported for now due to https://github.com/brettwooldridge/NuProcess/issues/164
+                        values '25', '26'
                     }
                 }
                 stages {
