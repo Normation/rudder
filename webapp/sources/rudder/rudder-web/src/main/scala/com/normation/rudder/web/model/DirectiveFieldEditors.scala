@@ -719,7 +719,8 @@ class PasswordField(
   def parseClient(s: String): Unit   = {
     errors = Nil
     (for {
-      parsed       <- s.fromJson[JsonAction].toBox
+      // JSON parse errors may quote the input, which contains the cleartext password: drop them
+      parsed       <- Box(s.fromJson[JsonAction].toOption) ?~ "Could not parse password input as JSON"
       (keep, blank) = parsed.action match {
                         case "delete" => (false, true)
                         case "keep"   => (true, false)
@@ -741,7 +742,8 @@ class PasswordField(
     }) match {
       case Full(newValue) => set(newValue)
       case eb: EmptyBox =>
-        val fail = eb ?~! s"Error while parsing password input, value received is: ${s}"
+        // never log or display the received value: it contains the cleartext password
+        val fail = eb ?~! s"Error while parsing password input for field '${id}'"
         logger.error(fail.messageChain)
         errors = errors ::: List(FieldError(this, fail.messageChain))
     }
