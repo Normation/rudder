@@ -304,6 +304,8 @@ class HomePage extends SecureExtendableSnippet[HomePage] with StatefulSnippet wi
         val detailDiagramColor = JsObj(complianceDiagram.map(_.jsColor)*)
         val name: String = existingScore.find(_._1 == scoreId).map(_._2).getOrElse(scoreId)
         JsObj(
+          // We need to replace the ":" character with an underscore to avoid
+          // breaking js selectors, as the ID is used in them
           "scoreId" -> scoreId.replace(":", "_"),
           "data"    -> detailData,
           "colors"  -> detailDiagramColor,
