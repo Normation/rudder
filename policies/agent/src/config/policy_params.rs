@@ -16,6 +16,34 @@ impl PolicyParams {
     pub fn get(&self, key: &str) -> Option<&Value> {
         self.0.get(key)
     }
+
+    pub fn node_kind(&self) -> Option<String> {
+        self.get("RUDDER_NODE_KIND")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn report_mode(&self) -> Option<String> {
+        self.get("RUDDER_REPORT_MODE")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn config_id(&self) -> Option<String> {
+        self.get("RUDDER_NODE_CONFIG_ID")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn run_interval(&self) -> Option<i64> {
+        match self.get("AGENT_RUN_INTERVAL") {
+            None => None,
+            Some(s) => s.as_i64(),
+        }
+    }
 }
 
 impl FromStr for PolicyParams {

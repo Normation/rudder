@@ -13,6 +13,7 @@ mod config;
 pub use config::*;
 
 mod paths;
+pub use paths::Paths;
 
 mod commands;
 pub use commands::*;
@@ -129,27 +130,14 @@ pub enum AgentAction {
 // List of actions that require the agent to be enabled
 pub fn run() -> Result<()> {
     let cli = Cli::parse();
-
-    let policy_params = PolicyParams::default();
-    let agent_conf: AgentConf = AgentConf {
-        cert_validation: false,
-        https_port: 443,
-        https_proxy: None,
-    };
-    let build_info = BuildInfo::default();
-    let agent_state = AgentState::new(
-        PathBuf::from("/tmp/agent"),
-        policy_params,
-        agent_conf,
-        build_info,
-    )?;
+    let state = AgentState::unix();
 
     match cli.command {
         Commands::Agent { action } => match action {
-            AgentAction::Disable => commands::run_agent_disable(agent_state),
-            AgentAction::Enable => commands::run_agent_enable(agent_state),
-            AgentAction::Info {} => commands::run_agent_info(agent_state),
-            AgentAction::Run {} => commands::run_agent_run(agent_state),
+            AgentAction::Disable => commands::run_agent_disable(state),
+            AgentAction::Enable => commands::run_agent_enable(state),
+            AgentAction::Info {} => commands::run_agent_info(state),
+            AgentAction::Run {} => commands::run_agent_run(state),
             _ => bail!("not implemented yet"),
         },
     }

@@ -1,13 +1,15 @@
 use std::path::PathBuf;
 
-#[derive(Debug)]
+use serde::Serialize;
+
+#[derive(Debug, Serialize)]
 pub struct Paths {
     pub node_id: PathBuf,
     pub policy_server: PathBuf,
     pub agent_conf: PathBuf,
     pub rudder_json: PathBuf,
     pub disable_agent: PathBuf,
-    pub version: PathBuf,
+    pub build_info: PathBuf,
     pub force_audit: PathBuf,
     pub policy_server_hash: PathBuf,
 }
@@ -24,11 +26,11 @@ impl Paths {
             agent_conf: opt.join("etc/agent.conf"),
             policy_server: var.join("cf-engine-community/policy_server.dat"),
             rudder_json: var.join("cfengine-community/inputs/rudder.json"),
-            version: var.join("share/versions/rudder-agent-version"),
+            build_info: var.join("share/versions/rudder-agent-version"),
         }
     }
-    
+
     pub fn windows() -> Self {
-       todo!()
+        todo!()
     }
 }

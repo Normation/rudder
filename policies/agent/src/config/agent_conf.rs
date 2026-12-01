@@ -1,18 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
+use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
-use core::fmt;
+use std::fmt;
+use std::str::FromStr;
 use std::{collections::BTreeMap, path::PathBuf};
-use anyhow::{bail,Result};
-use tracing::debug;
 use toml::{Table, Value};
+use tracing::debug;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum RawValue {
     Bool(bool),
     Int(i64),
-    Str(String)
+    Str(String),
 }
 
 impl fmt::Display for RawValue {
@@ -36,7 +37,7 @@ pub struct AgentConf {
     #[serde(default)]
     pub https_only: bool,
     #[serde(flatten)]
-    pub other: BTreeMap<String, RawValue>
+    pub other: BTreeMap<String, RawValue>,
 }
 
 fn default_https_port() -> u16 {
@@ -67,10 +68,14 @@ impl AgentConf {
                 continue;
             }
             if line.starts_with('[') && line.ends_with(']') {
-                bail!("agent.conf line {n}: {line}\nUnparsable TOML like section. The agent configuration file must either use plain key value legacy format, or valid TOML format");
+                bail!(
+                    "agent.conf line {n}: {line}\nUnparsable TOML like section. The agent configuration file must either use plain key value legacy format, or valid TOML format"
+                );
             }
             let Some((key, value)) = line.split_once('=') else {
-                bail!("agent.conf line {n}: {line}\nUnparsable line. The file must either be a valid TOML, or only contains empty, comments, or key=value lines");
+                bail!(
+                    "agent.conf line {n}: {line}\nUnparsable line. The file must either be a valid TOML, or only contains empty, comments, or key=value lines"
+                );
             };
             let key = key.trim();
             if key.is_empty() {
@@ -80,9 +85,12 @@ impl AgentConf {
             if value.is_empty() {
                 continue;
             }
-            let value = if let Some(quoted) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+            let value = if let Some(quoted) =
+                value.strip_prefix('"').and_then(|v| v.strip_suffix('"'))
+            {
                 Value::String(quoted.to_string())
-            } else if let Some(quoted) = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')) {
+            } else if let Some(quoted) = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\''))
+            {
                 Value::String(quoted.to_string())
             } else if let Ok(b) = value.parse::<bool>() {
                 Value::Boolean(b)
@@ -93,7 +101,7 @@ impl AgentConf {
             };
             table.insert(key.to_string(), value);
         }
-       Ok(Value::Table(table).try_into()?)
+        Ok(Value::Table(table).try_into()?)
     }
 
     pub fn load_from_file(path: &PathBuf) -> Result<Self> {
@@ -101,7 +109,10 @@ impl AgentConf {
         match toml::from_str(&content) {
             Ok(ac) => Ok(ac),
             Err(_) => {
-                debug!("The agent configuration file '{}' is not a valid TOML file. Trying key=value parsing.", path.display());
+                debug!(
+                    "The agent configuration file '{}' is not a valid TOML file. Trying key=value parsing.",
+                    path.display()
+                );
                 Self::load_as_legacy(&content)
             }
         }
@@ -111,5 +122,26 @@ impl AgentConf {
         let content = toml::to_string(&self)?;
         std::fs::write(path, content)?;
         Ok(())
+    }
+}
+impl FromStr for AgentConf {
+    type Err = anyhow::Error;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match toml::from_str(&s) {
+            Ok(ac) => Ok(ac),
+            Err(_) => {
+                debug!(
+                    "The agent configuration content is not a valid TOML. Trying key=value parsing."
+                );
+                Self::load_as_legacy(&s)
+            }
+        }
+    }
+}
+
+impl fmt::Display for AgentConf {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let toml = toml::to_string(&self).map_err(|_| fmt::Error)?;
+        f.write_str(&toml)
     }
 }

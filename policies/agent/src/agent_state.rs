@@ -1,44 +1,52 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
-use crate::config::{AgentConf, AgentStatus, BuildInfo, PolicyParams};
+use crate::config::{AgentConf, BuildInfo, PolicyParams};
 use crate::paths::Paths;
+use anyhow::{Context, Result, bail};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::ffi::os_str::Display;
-use std::marker::PhantomData;
-use std::path::PathBuf;
-use tracing::debug;
-use anyhow::{Result, bail, Context};
 use std::fmt;
-use std::str::FromStr;
+use std::fs;
+use std::marker::PhantomData;
 use std::net::{Ipv4Addr, Ipv6Addr};
+use std::path::PathBuf;
+use std::str::FromStr;
+use tracing::debug;
 
-/// Generic type ro read/write from a JSON file
-pub struct JsonFile<T> {
-    path: PathBuf,
-    _t: PhantomData<T>
-}
-
-impl<T> JsonFile<T>
-    where
-    T: FromStr + fmt::Display,
-    T::Err: Into<anyhow::Error>,
-{
-    pub fn new(path: &PathBuf) -> Self {
-        Self {
-            path: path.clone(),
-            _t: PhantomData
-        }
+/// Generic type to read/write flag files
+#[derive(Debug, Clone)]
+pub struct FlagFile(PathBuf);
+impl FlagFile {
+    pub fn is_set(&self) -> bool {
+        self.0.exists()
     }
 
-    pub fn load(&self) -> Result<Option<T>> {
-        if !self.path.exists() {
-            Ok(None)
-        } else {
-            let raw = std::fs::read_to_string(&self.path)
-                .with_context(||format!("Could not read JsonFile '{}'", self.path.display()))?;
-            let content = raw.trim();
-            Ok(Some(T::from_str(content).map_err(Into::into)?))
-        }
+    pub fn since(&self) -> Option<DateTime<Utc>> {
+        fs::metadata(&self.0)
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .map(DateTime::<Utc>::from)
+    }
+
+    pub fn set(&self) -> Result<()> {
+        fs::File::create(&self.0)
+            .with_context(|| format!("Could not set flag file '{}'", self.0.display()))?;
+        Ok(())
+    }
+
+    pub fn unset(&self) -> Result<()> {
+        fs::remove_file(&self.0)
+            .with_context(|| format!("Could not unset flag file '{}'", self.0.display()))?;
+        Ok(())
+    }
+}
+
+impl Serialize for FlagFile {
+    fn serialize<S>(&self, serializer: S) -> std::prelude::v1::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_bool(self.is_set())
     }
 }
 
@@ -46,18 +54,17 @@ impl<T> JsonFile<T>
 /// Sub type must implement TryFrom<&str> and Display
 pub struct TextFile<T> {
     path: PathBuf,
-    _t: PhantomData<T>
+    _t: PhantomData<T>,
 }
 impl<T> TextFile<T>
-    where
+where
     T: FromStr + fmt::Display,
     T::Err: Into<anyhow::Error>,
 {
-
     pub fn new(path: &PathBuf) -> Self {
         Self {
             path: path.clone(),
-            _t: PhantomData
+            _t: PhantomData,
         }
     }
 
@@ -67,14 +74,20 @@ impl<T> TextFile<T>
             Ok(None)
         } else {
             let raw = std::fs::read_to_string(&self.path)
-                .with_context(||format!("Could not read TextFile '{}'", self.path.display()))?;
+                .with_context(|| format!("Could not read TextFile '{}'", self.path.display()))?;
             let content = raw.trim();
             Ok(Some(T::from_str(content).map_err(Into::into)?))
         }
     }
 
     pub fn save(&self, value: &str) -> Result<()> {
-        std::fs::write(&self.path, value.to_string()).with_context(|| format!("Could not write data '{}' to the TextFile '{}'", value, self.path.display()))?;
+        std::fs::write(&self.path, value).with_context(|| {
+            format!(
+                "Could not write data '{}' to the TextFile '{}'",
+                value,
+                self.path.display()
+            )
+        })?;
         Ok(())
     }
 }
@@ -99,7 +112,9 @@ impl FromStr for NodeId {
         if s == "root" || is_uuid {
             Ok(Self(s.to_owned()))
         } else {
-            bail!("The node id format is incorrect. It should either be 'root' or a valid UUID. Found '{s}'")
+            bail!(
+                "The node id format is incorrect. It should either be 'root' or a valid UUID. Found '{s}'"
+            )
         }
     }
 }
@@ -108,7 +123,7 @@ impl FromStr for NodeId {
 pub enum Host {
     Name(String),
     Ipv4(Ipv4Addr),
-    Ipv6(Ipv6Addr)
+    Ipv6(Ipv6Addr),
 }
 
 // taken from https://github.com/pop-os/hostname-validator/tree/master
@@ -135,16 +150,26 @@ impl FromStr for Host {
     type Err = anyhow::Error;
     fn from_str(s: &str) -> std::prelude::v1::Result<Self, Self::Err> {
         if let Ok(ipv6) = s.parse::<Ipv6Addr>() {
-            return Ok(Host::Ipv6(ipv6))
+            return Ok(Host::Ipv6(ipv6));
         }
         if let Ok(ipv4) = s.parse::<Ipv4Addr>() {
-            return Ok(Host::Ipv4(ipv4))
+            return Ok(Host::Ipv4(ipv4));
         }
         // Validate that it is a correct hostname and not a broken address
         if is_valid_hostname(s) {
-            return Ok(Host::Name(s.to_string()))
+            return Ok(Host::Name(s.to_string()));
         }
         bail!("the policy server hostname does not follow the RFC 1123")
+    }
+}
+
+impl fmt::Display for Host {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Host::Name(s) => s.fmt(f),
+            Host::Ipv4(ipv4_addr) => ipv4_addr.fmt(f),
+            Host::Ipv6(ipv6_addr) => ipv6_addr.fmt(f),
+        }
     }
 }
 
@@ -152,12 +177,12 @@ impl FromStr for Host {
 pub struct PolicyServer {
     host: Host,
     #[serde(skip_serializing)]
-    _port: Option<u16>
+    _port: Option<u16>,
 }
 
 impl fmt::Display for PolicyServer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self}")
+        write!(f, "{}", self.host)
     }
 }
 
@@ -166,39 +191,52 @@ impl FromStr for PolicyServer {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         // No optional deprecated port for ipv6 parsing
         if let Ok(ipv6) = s.parse::<Ipv6Addr>() {
-            return Ok(Self { host: Host::Ipv6(ipv6), _port: None })
+            return Ok(Self {
+                host: Host::Ipv6(ipv6),
+                _port: None,
+            });
         }
         // If not an ipv6, split on `:` in case of optional port definition
         match s.split_once(':') {
-            None => Ok(Self { host: s.parse()?, _port: None }),
-            Some((host, port)) => {
-                Ok(Self { host: host.parse()?, _port: Some(port.parse()?) })
-            }
+            None => Ok(Self {
+                host: s.parse()?,
+                _port: None,
+            }),
+            Some((host, port)) => Ok(Self {
+                host: host.parse()?,
+                _port: Some(port.parse()?),
+            }),
         }
     }
 }
 
-
 /// Common reader to load values from the filesystem.
 /// This only reads/sets values. It does not hold any data.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct AgentState {
     pub paths: Paths,
 }
 
 impl AgentState {
-    pub fn new(paths: Paths) -> Self { Self { paths }}
-    pub fn unix() -> Self { Self::new(Paths::unix()) }
-    pub fn windows() -> Self { Self::new(Paths::windows()) }
+    pub fn new(paths: Paths) -> Self {
+        Self { paths }
+    }
+    pub fn unix() -> Self {
+        Self::new(Paths::unix())
+    }
+    pub fn windows() -> Self {
+        Self::new(Paths::windows())
+    }
 
     pub fn snapshot(&self) -> Result<AgentStateSnapshot> {
         Ok(AgentStateSnapshot {
             uuid: self.node_id().load()?,
             policy_server: self.policy_server().load()?,
             policy_params: self.policy_params().load()?,
-            agent_conf: (),
-            build_info: (),
-            status: ()
+            // The agent conf can never be None, it must at least default
+            agent_conf: self.agent_conf().load()?.unwrap_or_default(),
+            build_info: self.build_info().load()?,
+            status: self.status(),
         })
     }
 
@@ -210,8 +248,20 @@ impl AgentState {
         TextFile::new(&self.paths.policy_server)
     }
 
-    pub fn policy_params(&self) -> JsonFile<PolicyParams> {
-        JsonFile::new(&self.paths.rudder_json)
+    pub fn policy_params(&self) -> TextFile<PolicyParams> {
+        TextFile::new(&self.paths.rudder_json)
+    }
+
+    pub fn agent_conf(&self) -> TextFile<AgentConf> {
+        TextFile::new(&self.paths.agent_conf)
+    }
+
+    pub fn build_info(&self) -> TextFile<BuildInfo> {
+        TextFile::new(&self.paths.build_info)
+    }
+
+    pub fn status(&self) -> FlagFile {
+        FlagFile(self.paths.disable_agent.clone())
     }
 
     //pub fn test(
@@ -238,7 +288,7 @@ impl AgentState {
 }
 
 /// A serializable snapshot of the agent state
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Debug)]
 pub struct AgentStateSnapshot {
     //#[serde(rename = "rudderFolder")]
     //pub root: PathBuf,
@@ -249,8 +299,8 @@ pub struct AgentStateSnapshot {
     #[serde(rename = "nodeId")]
     pub uuid: Option<NodeId>,
     pub policy_server: Option<PolicyServer>,
-    pub build_info: BuildInfo,
-    pub status: AgentStatus,
+    pub build_info: Option<BuildInfo>,
+    pub status: FlagFile,
 }
 
 fn read_trimmed_string(path: &str) -> Option<String> {
