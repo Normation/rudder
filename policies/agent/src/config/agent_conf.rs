@@ -127,13 +127,13 @@ impl AgentConf {
 impl FromStr for AgentConf {
     type Err = anyhow::Error;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match toml::from_str(&s) {
+        match toml::from_str(s) {
             Ok(ac) => Ok(ac),
             Err(_) => {
                 debug!(
                     "The agent configuration content is not a valid TOML. Trying key=value parsing."
                 );
-                Self::load_as_legacy(&s)
+                Self::load_as_legacy(s)
             }
         }
     }

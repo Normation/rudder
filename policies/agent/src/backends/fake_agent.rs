@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
-use crate::{
-    AgentConf, AgentState, AgentStatus, BuildInfo, Paths, PolicyParams, Verbosity, agent_state,
-};
+use crate::{AgentState, Paths, Verbosity};
 use anyhow::Context;
 use std::fs;
 use std::path::{Path, PathBuf};

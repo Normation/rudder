@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
-use crate::config::{AgentConf, BuildInfo, PolicyParams};
+use crate::config::{AgentConf, BuildInfo, NodeId, PolicyParams, PolicyServer};
 use crate::paths::Paths;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::fmt;
 use std::fs;
 use std::marker::PhantomData;
-use std::net::{Ipv4Addr, Ipv6Addr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use tracing::debug;
 
 /// Generic type to read/write flag files
 #[derive(Debug, Clone)]
@@ -61,9 +59,9 @@ where
     T: FromStr + fmt::Display,
     T::Err: Into<anyhow::Error>,
 {
-    pub fn new(path: &PathBuf) -> Self {
+    pub fn new(path: &Path) -> Self {
         Self {
-            path: path.clone(),
+            path: path.to_path_buf().clone(),
             _t: PhantomData,
         }
     }
@@ -89,124 +87,6 @@ where
             )
         })?;
         Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct NodeId(String);
-
-impl fmt::Display for NodeId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl FromStr for NodeId {
-    type Err = anyhow::Error;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let is_uuid = s.len() == 36
-            && s.chars().enumerate().all(|(i, c)| match i {
-                8 | 13 | 18 | 23 => c == '-',
-                _ => c.is_ascii_hexdigit(),
-            });
-        if s == "root" || is_uuid {
-            Ok(Self(s.to_owned()))
-        } else {
-            bail!(
-                "The node id format is incorrect. It should either be 'root' or a valid UUID. Found '{s}'"
-            )
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub enum Host {
-    Name(String),
-    Ipv4(Ipv4Addr),
-    Ipv6(Ipv6Addr),
-}
-
-// taken from https://github.com/pop-os/hostname-validator/tree/master
-// // Copyright 2018-2022 System76 <info@system76.com>
-// SPDX-License-Identifier: MIT
-pub fn is_valid_hostname(hostname: &str) -> bool {
-    fn is_valid_char(byte: u8) -> bool {
-        (b'a'..=b'z').contains(&byte)
-            || (b'A'..=b'Z').contains(&byte)
-            || (b'0'..=b'9').contains(&byte)
-            || byte == b'-'
-            || byte == b'.'
-    }
-
-    !(hostname.bytes().any(|byte| !is_valid_char(byte))
-        || hostname.split('.').any(|label| {
-            label.is_empty() || label.len() > 63 || label.starts_with('-') || label.ends_with('-')
-        })
-        || hostname.is_empty()
-        || hostname.len() > 253)
-}
-
-impl FromStr for Host {
-    type Err = anyhow::Error;
-    fn from_str(s: &str) -> std::prelude::v1::Result<Self, Self::Err> {
-        if let Ok(ipv6) = s.parse::<Ipv6Addr>() {
-            return Ok(Host::Ipv6(ipv6));
-        }
-        if let Ok(ipv4) = s.parse::<Ipv4Addr>() {
-            return Ok(Host::Ipv4(ipv4));
-        }
-        // Validate that it is a correct hostname and not a broken address
-        if is_valid_hostname(s) {
-            return Ok(Host::Name(s.to_string()));
-        }
-        bail!("the policy server hostname does not follow the RFC 1123")
-    }
-}
-
-impl fmt::Display for Host {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Host::Name(s) => s.fmt(f),
-            Host::Ipv4(ipv4_addr) => ipv4_addr.fmt(f),
-            Host::Ipv6(ipv6_addr) => ipv6_addr.fmt(f),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize, Serialize)]
-pub struct PolicyServer {
-    host: Host,
-    #[serde(skip_serializing)]
-    _port: Option<u16>,
-}
-
-impl fmt::Display for PolicyServer {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.host)
-    }
-}
-
-impl FromStr for PolicyServer {
-    type Err = anyhow::Error;
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        // No optional deprecated port for ipv6 parsing
-        if let Ok(ipv6) = s.parse::<Ipv6Addr>() {
-            return Ok(Self {
-                host: Host::Ipv6(ipv6),
-                _port: None,
-            });
-        }
-        // If not an ipv6, split on `:` in case of optional port definition
-        match s.split_once(':') {
-            None => Ok(Self {
-                host: s.parse()?,
-                _port: None,
-            }),
-            Some((host, port)) => Ok(Self {
-                host: host.parse()?,
-                _port: Some(port.parse()?),
-            }),
-        }
     }
 }
 
@@ -263,28 +143,6 @@ impl AgentState {
     pub fn status(&self) -> FlagFile {
         FlagFile(self.paths.disable_agent.clone())
     }
-
-    //pub fn test(
-    //    root: PathBuf,
-    //    policy_params: PolicyParams,
-    //    agent_conf: AgentConf,
-    //    build_info: BuildInfo,
-    //) -> Result<AgentState, anyhow::Error> {
-    //    let uuid = read_trimmed_string(constants::UUID_PATH);
-    //    let policy_server = read_trimmed_string(constants::POLICY_SERVER_CONF_PATH);
-    //    let status =
-    //        AgentStatus::load_from_file(&PathBuf::from(&root).join(constants::DISABLE_AGENT_PATH));
-    //    let state = AgentState {
-    //        root,
-    //        policy_params,
-    //        agent_conf,
-    //        build_info,
-    //        uuid,
-    //        policy_server,
-    //        status,
-    //    };
-    //    Ok(state)
-    //}
 }
 
 /// A serializable snapshot of the agent state
@@ -301,16 +159,6 @@ pub struct AgentStateSnapshot {
     pub policy_server: Option<PolicyServer>,
     pub build_info: Option<BuildInfo>,
     pub status: FlagFile,
-}
-
-fn read_trimmed_string(path: &str) -> Option<String> {
-    match std::fs::read_to_string(path) {
-        Ok(content) => Some(content.trim().to_string()),
-        Err(e) => {
-            debug!("{}", e);
-            None
-        }
-    }
 }
 
 #[cfg(test)]

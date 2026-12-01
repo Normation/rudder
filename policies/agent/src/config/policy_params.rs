@@ -1,10 +1,9 @@
-use std::{ffi::os_str::Display, str::FromStr};
-
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::fmt;
+use std::str::FromStr;
 /// This file is read only and either distributed by the policy server or by the initial policies
 /// The CLI should never modify it. As the format could change and the types are mostly legacy (with
 /// string such as "true" in the JSON), do not type or validate anything.
@@ -56,6 +55,6 @@ impl FromStr for PolicyParams {
 impl fmt::Display for PolicyParams {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let json = &serde_json::to_string(self).map_err(|_| fmt::Error)?;
-        f.write_str(&json)
+        f.write_str(json)
     }
 }

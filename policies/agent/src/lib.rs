@@ -2,12 +2,10 @@
 // SPDX-FileCopyrightText: 2025 Normation SAS
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
 
 pub mod backends;
 pub use backends::*;
 mod agent_state;
-mod constants;
 pub use agent_state::*;
 mod config;
 pub use config::*;
