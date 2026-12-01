@@ -41,7 +41,6 @@ import com.normation.errors.*
 import com.normation.errors.IOResult
 import com.normation.rudder.api.AccountLastAuthentication
 import com.normation.rudder.api.AccountToken
-import com.normation.rudder.api.ApiAccountWithToken
 import com.normation.rudder.api.ApiAccountExpirationPolicy
 import com.normation.rudder.api.ApiAccountExpirationPolicy.*
 import com.normation.rudder.api.ApiAccountExpirationPolicyKind
@@ -50,6 +49,7 @@ import com.normation.rudder.api.ApiAccountKind
 import com.normation.rudder.api.ApiAccountKind.PublicApi
 import com.normation.rudder.api.ApiAccountName
 import com.normation.rudder.api.ApiAccountType
+import com.normation.rudder.api.ApiAccountWithToken
 import com.normation.rudder.api.ApiAclElement
 import com.normation.rudder.api.ApiAuthorization
 import com.normation.rudder.api.ApiAuthorizationKind

@@ -77,12 +77,12 @@ object NcfTechniqueUpgradeError {
  * Controlled by presence of flag file /opt/rudder/etc/force_ncf_technique_update
  */
 class CheckNcfTechniqueUpdate(
-                               techniqueWrite:      TechniqueWriter,
-                               systemApiToken:      ApiAccountWithToken,
-                               uuidGen:             StringUuidGenerator,
-                               techLibUpdate:       UpdateTechniqueLibrary,
-                               techniqueReader:     EditorTechniqueReader,
-                               resourceFileService: ResourceFileService
+    techniqueWrite:      TechniqueWriter,
+    systemApiToken:      ApiAccountWithToken,
+    uuidGen:             StringUuidGenerator,
+    techLibUpdate:       UpdateTechniqueLibrary,
+    techniqueReader:     EditorTechniqueReader,
+    resourceFileService: ResourceFileService
 ) extends BootstrapChecks {
 
   override val description = "Regenerate all ncf techniques"

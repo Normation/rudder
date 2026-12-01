@@ -205,9 +205,9 @@ final class WoLDAPApiAccountRepository(
   val semaphore: Semaphore = Semaphore.make(1).runNow
 
   override def save(
-                     principal: ApiAccountWithToken,
-                     modId:     ModificationId,
-                     actor:     EventActor
+      principal: ApiAccountWithToken,
+      modId:     ModificationId,
+      actor:     EventActor
   ): IOResult[ApiAccountWithToken] = {
     semaphore.withPermit(
       for {
