@@ -37,7 +37,6 @@
 
 package com.normation.rudder.web.model
 
-import com.normation.box.*
 import com.normation.cfclerk.domain.*
 import com.normation.cfclerk.domain.HashAlgoConstraint.PLAIN
 import com.normation.cfclerk.domain.HashAlgoConstraint.PreHashed
