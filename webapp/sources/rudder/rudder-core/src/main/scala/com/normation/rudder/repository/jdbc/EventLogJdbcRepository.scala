@@ -299,43 +299,39 @@ class EventLogJdbcRepository(
 
     // hide API token hashes in CreateAPIAccount and DeleteAPIAccount change log XML data
     def hideApiAccountTokenXml(details: Elem): Elem = {
-      details.copy(
-        child = details.child.find(_.label == "apiAccount") match {
-          case Some(apiAccount) =>
-            val index = apiAccount.child.indexWhere(_.label == "token")
-            if (index == -1) Seq(apiAccount)
-            else {
-              val tokenXml = xmlApiTokenHash("token", apiAccount.child(index).text)
-              val children = apiAccount.child.updated(index, tokenXml)
-              Seq(Elem(null, "apiAccount", apiAccount.attributes, apiAccount.scope, false, children*))
-            }
-          case None             => Seq.empty
-        }
-      )
+      details match {
+        case entry @ Elem(_, "entry", _, _, children*) =>
+          entry.copy(child = children.map {
+            case api: Elem if api.label == "apiAccount" =>
+              api.copy(child = api.child.map {
+                case token: Elem if token.label == "token" => xmlApiTokenHash("token", token.text)
+                case other => other
+              })
+            case other => other
+          })
+        case other                                     => other
+      }
     }
 
     // hide API token hashes in ModifyAPIAccount change log XML data
     def hideApiAccountTokenXmlDiff(details: Elem): Elem = {
-      details.copy(
-        child = details.child.find(_.label == "apiAccount") match {
-          case Some(apiAccount) =>
-            val index = apiAccount.child.indexWhere(_.label == "token")
-            if (index == -1) Seq(apiAccount)
-            else {
-              val tokenFrom = apiAccount.child(index).child.find(_.label == "from")
-              val tokenTo   = apiAccount.child(index).child.find(_.label == "to")
-
-              (tokenFrom, tokenTo) match {
-                case (Some(from), Some(to)) =>
-                  val tokenXml = <token>{xmlApiTokenHash("from", from.text)}{xmlApiTokenHash("to", to.text)}</token>
-                  val children = apiAccount.child.updated(index, tokenXml)
-                  Seq(Elem(null, "apiAccount", apiAccount.attributes, apiAccount.scope, false, children*))
-                case _                      => Seq(apiAccount)
-              }
-            }
-          case None             => Seq.empty
-        }
-      )
+      details match {
+        case entry @ Elem(_, "entry", _, _, children*) =>
+          entry.copy(child = children.map {
+            case api: Elem if api.label == "apiAccount" =>
+              api.copy(child = api.child.map {
+                case token: Elem if token.label == "token" =>
+                  token.copy(child = token.child.map {
+                    case from: Elem if from.label == "from" => xmlApiTokenHash("from", from.text)
+                    case to:   Elem if to.label == "to"     => xmlApiTokenHash("to", to.text)
+                    case other => other
+                  })
+                case other => other
+              })
+            case other => other
+          })
+        case other                                     => other
+      }
     }
 
     eventLog match {
