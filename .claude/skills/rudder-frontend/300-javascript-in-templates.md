@@ -37,6 +37,27 @@ separate `<script>` blocks (e.g. `hasReadRights`/`hasWriteRights`, set to `true`
 - Every inline `<script>` uses `data-lift="with-nonce"` (CSP nonce). Don't add inline JS without
   it, and don't inline styles that need a nonce — prefer the plugin's `.scss`.
 - Asset `<script>`/`<link>` tags use `data-lift="with-cached-resource"` for cache-busting.
+
+## XSS: what actually protects the page
+
+- **The nonce-based CSP is the primary XSS control** (`script-src 'nonce-…' 'strict-dynamic'`,
+  set per request in `Boot.scala`). Never add a page that loosens it; the `with-disabled-csp`
+  snippet exists but no page uses it. The policy has no `form-action`, so injected markup
+  (forms, links) still matters even when script cannot run: escape it.
+- **Some values are escaped server side** (compliance and datatable values go through
+  `StringEscapeUtils.escapeHtml4`), so the JS uses `.html()` on purpose to avoid double
+  escaping. Before "fixing" a `.html()`, check the server side; before adding one, make sure
+  the value really is escaped there. `escapeHtml4` escapes `"` but **not** `'`: never put such
+  a value in a single-quoted attribute.
+- **Markdown sanitisation depends on script order.** `showdown-xss-filter` registers its
+  filter only if `showdown` and `filterXSS` are already loaded: `common-layout.html` must keep
+  `showdown.min.js` → `xss.min.js` → `showdown-xss-filter.js`. Reordering them silently turns
+  sanitisation off.
+- **Elm is not a sanitiser for parsed HTML.** Its virtual DOM blocks `<script>`, `on*`
+  attributes and `javascript:` URLs, but not `<iframe srcdoc>`, `<form action>` or `<style>`.
+  HTML parsed from data (`Html.Parser.Util.toVirtualDom`) must be sanitised first.
+- The reasoning behind these rules (who is trusted, what is in scope) is in
+  [`../rudder-principles/security-model.md`](../rudder-principles/security-model.md).
 - Rudder globals available to template JS: `contextPath`, `createErrorNotification`,
   `createSuccessNotification`, jQuery (`$`), and charting helpers (`doughnutChart`) when
   `charting.js` is included.

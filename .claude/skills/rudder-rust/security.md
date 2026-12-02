@@ -10,6 +10,13 @@ today, not the point. A few intentional-looking "dangerous" calls are correct an
 known gaps exist — don't undo the former or silently widen the latter. When in doubt, **fail
 closed**.
 
+The cross-language model (principals and trust levels, TOFU points, deliberate design
+decisions that are not bugs, crypto rules, triage) is in
+[`../rudder-principles/security-model.md`](../rudder-principles/security-model.md). The
+reference for every primitive, key and signed flow is
+[`docs/security/cryptography.md`](../../../docs/security/cryptography.md): update it in
+the same change when you touch any of them.
+
 ## Trust model (why the rest of this matters)
 
 Data flows `agent → relay → central server`, and relays proxy for downstream nodes. Key
@@ -70,8 +77,11 @@ There are **two supported ways to validate the peer's certificate**, and code mu
    way, for peers that present a CA-issued certificate. This is the opt-in alternative to
    pinning, not a relaxation of it — keep full verification (chain **and** hostname) on.
 
-In both modes the client is locked down: HTTPS-only, modern minimum TLS version (TLS 1.3
-today). Which mode applies is a configured decision — **pinning is the default**; don't silently
+In both modes the client is locked down: HTTPS-only, and TLS 1.3 minimum. reqwest with
+native-tls can only set a 1.3 floor from reqwest **0.13.4** (older versions fail at client
+build with `invalid minimum TLS version for backend`); branches still on an older reqwest
+set `TLS_1_2` and rely on the servers, which only offer 1.3. Every new HTTPS client sets
+the same floor as relayd on its branch. Which mode applies is a configured decision — **pinning is the default**; don't silently
 downgrade one to the other.
 
 A **third, fully-unverified path** (`no_verify()` / `danger_accept_invalid_certs`) exists **only**
@@ -90,16 +100,39 @@ Don't accept weaker signature hashes to make something verify. (Today: `relayd/s
 
 ## Hashing: strong algorithms only
 
-In general accept **only SHA-256 / SHA-512**. MD5 and SHA-1 are intentionally absent — don't reintroduce
-them. Reject unknown algorithm names at parse time rather than defaulting.
+In Rust code, accept **only SHA-256 / SHA-512**. MD5 and SHA-1 are intentionally absent —
+don't reintroduce them. Reject unknown algorithm names at parse time rather than
+defaulting. (MD5 key ids in CFEngine and HMAC-SHA1 in TOTP exist elsewhere; they are
+inherited or standard-mandated, listed in `cryptography.md`, and not precedents.)
+
+## Signed formats: bind the context, expect replay, keep one grammar
+
+- **A signature authenticates exactly the bytes it covers.** If the verifier relies on a
+  value (target node, file id, path, expiry, algorithm), that value must be inside the
+  signed data or come from the verifier's own trusted state (`nodeslist.json`,
+  `nodescerts.pem`). Don't add a format whose verifier relies on unsigned values.
+- **A signature gives no freshness.** A pushed, signed message can be replayed; say
+  which state rejects duplicates (run logs: `insert_runlog` checks the first report).
+- **Store and forward only what was verified.** Write the verified bytes, or a
+  re-encoding of the parsed value, never the raw input that was checked by a different
+  parser. Certificates from `openssl` are re-emitted with `to_pem()` from the parsed
+  `X509`.
+- **One grammar per format.** Our signed formats are also produced and parsed by shell
+  (`openssl`, `sed`) and Scala (BouncyCastle). Any parsing difference (duplicate keys,
+  junk lines, whitespace, CR) is an authentication bypass. Reject what the grammar does
+  not allow instead of skipping it, and test against real producer output.
 
 ## Verify signature *and* hash on anything installed
 
 Downloaded artifacts (plugin `.rpkg` packages) are verified for **both** signature and hash
-before use — detached OpenPGP (pure-Rust sequoia, with a `gpgv` fallback). Keep verification
-**on the critical path** whenever you add an install/update route; a new code path that installs
-without verifying is a supply-chain hole. (Known gap: a *local* install may bypass the check —
-confirm before treating local artifacts as trusted.) (Today: `rudder-package/src/signature/`.)
+before use — detached OpenPGP over `SHA512SUMS`, verified with pure-Rust sequoia (the
+`sequoia` cargo feature, enabled in release builds except on SLES) or with `gpgv`. Keep
+verification **on the critical path** whenever you add an install/update route; a new code
+path that installs without verifying is a supply-chain hole. A local install
+(`install <file>.rpkg`) skips the check by design: root vouches for the file. The index
+(`rpkg.index`) and the license archive are not signed, and `SHA512SUMS` has no freshness:
+don't let unsigned data decide anything the signed archive does not check again (see
+`docs/security/cryptography.md`, *Packages and plugins*). (Today: `rudder-package/src/signature/`.)
 
 ## Path traversal: allowlist + reject dot-segments
 
@@ -200,6 +233,12 @@ ignoring it.
 - `danger_accept_invalid_certs` / `no_verify` reached from a non-legacy code path.
 - Weakening message/signature verification (accepting weaker hashes, loosening the verify flags).
 - New MD5/SHA-1 usage.
+- A signed message whose verifier uses a value (target, id, path, expiry, algorithm)
+  that is not covered by the signature and not taken from trusted local state.
+- Raw input written or forwarded after it was verified by a different parser, instead
+  of the verified bytes or a re-encoding of the parsed value.
+- A new primitive, key, signed format or TLS client without the matching update to
+  `docs/security/cryptography.md`.
 - Comparing a secret / MAC / token / hash with `==` instead of a **constant-time** compare
   (`subtle`/`ring`) — timing side channel.
 - A token / key / nonce / salt / session id from a **non-cryptographic RNG** (`rand::random`,
