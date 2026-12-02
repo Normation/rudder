@@ -57,11 +57,13 @@ editionStateForTabTests =
             \_ -> editionStateForTab General (DisabledEdition VisualEdit) |> Expect.equal (EnabledEdition VisualEdit)
         , test "is enabled on the Parameters tab" <|
             \_ -> editionStateForTab Parameters (DisabledEdition YamlEdit) |> Expect.equal (EnabledEdition YamlEdit)
-        , test "is disabled on the Resources, Directives, Output and None tabs" <|
+        , test "is enabled on the Resources tab" <|
+            \_ -> editionStateForTab Resources (DisabledEdition YamlEdit) |> Expect.equal (EnabledEdition YamlEdit)
+        , test "is disabled on the Directives, Output and None tabs" <|
             \_ ->
-                [ Resources, Directives, Output, None ]
+                [ Directives, Output, None ]
                     |> List.map (\tab -> editionStateForTab tab (EnabledEdition VisualEdit))
-                    |> Expect.equal (List.repeat 4 (DisabledEdition VisualEdit))
+                    |> Expect.equal (List.repeat 3 (DisabledEdition VisualEdit))
         , test "keeps the YAML mode while disabled, and restores it on a tab which enables it" <|
             \_ ->
                 EnabledEdition YamlEdit
