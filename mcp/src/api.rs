@@ -41,6 +41,8 @@ impl RudderApi {
                 // A redirect would carry the token to wherever it points: reqwest only strips
                 // standard credential headers, not `X-API-Token`. The token check then fails closed.
                 .redirect(reqwest::redirect::Policy::none())
+                // As relayd. No effect on plain HTTP to a loopback server.
+                .tls_version_min(reqwest::tls::Version::TLS_1_3)
                 .build()
                 .context("could not create the Rudder API client")?,
             url: Arc::new(config.url.api_url()),
