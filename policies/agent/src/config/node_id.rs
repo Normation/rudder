@@ -17,6 +17,7 @@ impl fmt::Display for NodeId {
 impl FromStr for NodeId {
     type Err = anyhow::Error;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let s = s.trim();
         let is_uuid = s.len() == 36
             && s.chars().enumerate().all(|(i, c)| match i {
                 8 | 13 | 18 | 23 => c == '-',
@@ -29,5 +30,28 @@ impl FromStr for NodeId {
                 "The node id format is incorrect. It should either be 'root' or a valid UUID. Found '{s}'"
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case("root")]
+    #[case(" root ")]
+    #[case(" E745A140-40BC-4B86-B6DC-084488FC906B ")]
+    #[case("e745a140-40bc-4b86-b6dc-084488fc906b")]
+    fn parses_valid_ids(#[case] input: &str) {
+        assert_eq!(input.parse::<NodeId>().unwrap().to_string(), input.trim());
+    }
+
+    #[rstest]
+    #[case("rot")]
+    #[case("{E745A140-40BC-4B86-B6DC-084488FC906B}")]
+    #[case("e745a140_40bc_4b86_b6dc_084488fc906b")]
+    fn rejects_invalid_ids(#[case] input: &str) {
+        assert!(input.parse::<NodeId>().is_err());
     }
 }

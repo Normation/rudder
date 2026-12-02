@@ -36,6 +36,10 @@ pub struct AgentConf {
     pub https_proxy: Option<String>,
     #[serde(default)]
     pub https_only: bool,
+    #[serde(default)]
+    pub server: Option<String>,
+    #[serde(default)]
+    pub inventory: Option<String>,
     #[serde(flatten)]
     pub other: BTreeMap<String, RawValue>,
 }
@@ -51,6 +55,8 @@ impl Default for AgentConf {
             https_port: default_https_port(),
             https_proxy: None,
             https_only: true,
+            inventory: Some("fusion".to_string()),
+            server: None,
             other: BTreeMap::new(),
         }
     }
@@ -106,14 +112,17 @@ impl AgentConf {
 
     pub fn load_from_file(path: &PathBuf) -> Result<Self> {
         let content = std::fs::read_to_string(path)?;
-        match toml::from_str(&content) {
+        Self::load(&content)
+    }
+
+    pub fn load(content: &str) -> Result<Self> {
+        match toml::from_str(content) {
             Ok(ac) => Ok(ac),
             Err(_) => {
                 debug!(
-                    "The agent configuration file '{}' is not a valid TOML file. Trying key=value parsing.",
-                    path.display()
+                    "The agent configuration file is not a valid TOML file. Trying key=value parsing."
                 );
-                Self::load_as_legacy(&content)
+                Self::load_as_legacy(content)
             }
         }
     }
@@ -143,5 +152,101 @@ impl fmt::Display for AgentConf {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let toml = toml::to_string(&self).map_err(|_| fmt::Error)?;
         f.write_str(&toml)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_toml_format() {
+        let a: AgentConf = AgentConf::load(
+            r#"
+        # some comments
+        https_proxy = "https://proxy.example.com:3128"
+        cert_validation = true
+        https_only = true
+        test =    true
+"#,
+        )
+        .unwrap();
+        assert!(a.cert_validation);
+        assert_eq!(a.https_port, 443);
+        assert_eq!(
+            a.https_proxy,
+            Some("https://proxy.example.com:3128".to_string())
+        );
+        assert!(a.https_only);
+        assert_eq!(a.other.get("test").unwrap(), &RawValue::Bool(true));
+    }
+
+    #[test]
+    fn parses_legacy_format() {
+        let a: AgentConf = AgentConf::load(
+            r#"
+# some comments
+https_proxy = https://proxy.example.com:3128
+cert_validation = true
+https_only = true
+test =    true
+"#,
+        )
+        .unwrap();
+        assert!(a.cert_validation);
+        assert_eq!(a.https_port, 443);
+        assert_eq!(
+            a.https_proxy,
+            Some("https://proxy.example.com:3128".to_string())
+        );
+        assert!(a.https_only);
+        assert_eq!(a.other.get("test").unwrap(), &RawValue::Bool(true));
+    }
+
+    #[test]
+    fn parses_real_life_example() {
+        let a: AgentConf = AgentConf::load(
+            r#"
+## This file contains the local agent settings, mainly related to agent-server communication.
+
+# Overrides/replaces the policy server host configured in policy_server.dat
+# There is usually no need to set it.
+#
+server=
+
+# Port to use for HTTPS communication with the server
+#
+https_port=443
+
+# Proxy for HTTPS communication with the server
+#
+https_proxy=
+
+# Enforce using only the HTTPS protocol, disable the communications over port 5309
+# and the `rudder-cf-serverd` service.
+#
+https_only=false
+
+# Use standard PKI-based certificate validation instead of the built-in pinning mechanism.
+# WARNING: It requires specific configuration before being enabled, see:
+# https://docs.rudder.io/reference/current/administration/security.html#_using_https_port_443_only_between_rudder_server_and_nodes
+#
+cert_validation=false
+
+# Backend to use for the inventory, can be:
+# - "fusion": the default backend, providing the full inventory
+# - "module": a lighter experimental backend, providing a small subset of the inventory
+#
+inventory=fusion
+
+"#,
+        )
+        .unwrap();
+        assert!(!a.cert_validation);
+        assert!(!a.https_only);
+        assert_eq!(a.https_port, 443);
+        assert_eq!(a.https_proxy, None);
+        assert_eq!(a.inventory, Some("fusion".to_string()));
+        assert_eq!(a.server, None);
     }
 }

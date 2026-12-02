@@ -6,7 +6,7 @@ use std::fmt;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::str::FromStr;
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, PartialOrd, Eq)]
 pub enum Host {
     Name(String),
     Ipv4(Ipv4Addr),
@@ -94,5 +94,58 @@ impl FromStr for PolicyServer {
                 _port: Some(port.parse()?),
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rstest::rstest;
+
+    #[rstest]
+    #[case::short_name("server", Host::Name("server".to_owned()))]
+    #[case::fqdn("server.rudder.local", Host::Name("server.rudder.local".to_owned()))]
+    #[case::ipv4("1.2.3.4", Host::Ipv4("1.2.3.4".parse::<Ipv4Addr>().unwrap()))]
+    #[case::ipv6("2001:db8::1", Host::Ipv6("2001:db8::1".parse::<Ipv6Addr>().unwrap()))]
+    #[case::ipv6_full("2001:0db8:0000:0000:0000:0000:0000:0001", Host::Ipv6("2001:db8::1".parse::<Ipv6Addr>().unwrap()))]
+    #[case::invalid_ip_as_hostname("1.2.3.257", Host::Name("1.2.3.257".to_owned()))]
+    fn parses_valid_host(#[case] input: &str, #[case] expected: Host) {
+        assert_eq!(input.parse::<Host>().unwrap(), expected);
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::space("rudder server")]
+    #[case::underscore("rudder_server")]
+    #[case::bracket_ipv6("[2001:db8::1]")]
+    fn rejects_invalid_host(#[case] input: &str) {
+        assert!(input.parse::<Host>().is_err());
+    }
+
+    #[rstest]
+    #[case::name("rudder.example.com", Host::Name("rudder.example.com".to_owned()), None)]
+    #[case::name_and_port("rudder.example.com:443", Host::Name("rudder.example.com".to_owned()), Some(443))]
+    #[case::ipv4("1.2.3.4", Host::Ipv4("1.2.3.4".parse::<Ipv4Addr>().unwrap()), None)]
+    #[case::ipv4_and_port("1.2.3.4:5309", Host::Ipv4("1.2.3.4".parse::<Ipv4Addr>().unwrap()), Some(5309))]
+    #[case::ipv6("2001:db8::1", Host::Ipv6("2001:db8::1".parse::<Ipv6Addr>().unwrap()), None)]
+    #[case::ipv6_full("2001:0db8:0000:0000:0000:0000:0000:5309", Host::Ipv6("2001:db8::5309".parse::<Ipv6Addr>().unwrap()), None)]
+    #[case::ipv6_and_porto_as_ipv6("2001:db8::1:5309", Host::Ipv6("2001:db8::1:5309".parse::<Ipv6Addr>().unwrap()), None)]
+    fn parses_valid_policy_server(
+        #[case] input: &str,
+        #[case] host: Host,
+        #[case] port: Option<u16>,
+    ) {
+        let server: PolicyServer = input.parse().unwrap();
+        assert_eq!(server.host, host);
+        assert_eq!(server._port, port);
+    }
+
+    #[rstest]
+    #[case::empty("")]
+    #[case::space("rudder server")]
+    #[case::underscore("rudder_server")]
+    #[case::bracket_ipv6("[2001:db8::1]")]
+    fn rejects_invalid_policy_server(#[case] input: &str) {
+        assert!(input.parse::<PolicyServer>().is_err());
     }
 }

@@ -164,8 +164,6 @@ pub struct AgentStateSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rstest::rstest;
-    use tempfile::TempDir;
 
     #[test]
     fn missing_file_is_none() {
