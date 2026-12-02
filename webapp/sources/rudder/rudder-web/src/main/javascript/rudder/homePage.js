@@ -177,10 +177,11 @@ const onClickDoughnuts = (e, active, currentChart, id, data) => {
 
       default:
         if (id.startsWith("score-")) {
+          const defaultScoreId = id.substring(6);
           // We need to replace the first undescore character with ":" in benchmark score ids because the generated URL
           // that uses this id requires ":" as a separator. However, ":" cannot be used directly by default in the id,
           // as it would break js selectors.
-          const scoreId = id.startsWith("score-security-benchmarks_") ? id.replace("_", ":") : id.substring(6);
+          const scoreId = defaultScoreId.startsWith("security-benchmarks_") ? defaultScoreId.replace("_", ":") : defaultScoreId;
           const jsonHashFilter =
             { scoreDetails : {[scoreId]:data}
             , tab: nodeListTab
