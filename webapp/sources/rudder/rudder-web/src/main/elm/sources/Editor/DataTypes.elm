@@ -836,6 +836,9 @@ hasEdition tab =
         Parameters ->
             True
 
+        Resources ->
+            True
+
         _ ->
             False
 
