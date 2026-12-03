@@ -337,11 +337,12 @@ object RudderParsedProperties {
 
   val logger = ApplicationLogger.Properties
 
-  // set the file location that contains mime info
+  // set the file location that contains mime info. The JDK reads it as a file, so the resource must not be in a jar;
+  // toURI decodes the path, URL.getPath keeps it percent-encoded
   java.lang.System
     .setProperty(
       "content.types.user.table",
-      this.getClass.getClassLoader.getResource("content-types.properties").getPath
+      this.getClass.getClassLoader.getResource("content-types.properties").toURI.getPath
     )
 
   //

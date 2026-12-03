@@ -44,6 +44,7 @@ import com.normation.rudder.domain.policies.ActiveTechniqueCategoryId
 import com.normation.rudder.repository.ActiveTechniqueCategoryContent
 import com.normation.zio.*
 import com.unboundid.ldap.sdk.DN
+import java.net.URL
 import org.junit.runner.*
 import org.specs2.mutable.*
 import org.specs2.runner.*
@@ -54,9 +55,10 @@ import org.specs2.runner.*
 @RunWith(classOf[JUnitRunner])
 class ImportTechniqueLibraryTest extends Specification {
 
-  val bootstrapLDIFs: List[String] = ("ldap/bootstrap.ldif" :: "ldap-data/technique-library-data.ldif" :: Nil) map { name =>
-    // toURI is needed for https://issues.rudder.io/issues/19186
-    this.getClass.getClassLoader.getResource(name).toURI.getPath
+  val bootstrapLDIFs: List[URL] = {
+    ("ldap/bootstrap.ldif" :: "ldap-data/technique-library-data.ldif" :: Nil).map(
+      InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)
+    )
   }
 
   val ldap: InMemoryDsConnectionProvider[RwLDAPConnection] =

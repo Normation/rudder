@@ -37,9 +37,11 @@
 
 package com.normation.ldap.sdk
 
+import com.normation.ldap.ldif.DefaultLDIFFileLogger
 import com.normation.ldap.listener.InMemoryDsConnectionProvider
 import com.normation.zio.*
 import com.unboundid.ldap.sdk.DN
+import java.net.URL
 import org.junit.runner.*
 import org.specs2.mutable.*
 import org.specs2.runner.*
@@ -53,35 +55,26 @@ import org.specs2.runner.*
 @RunWith(classOf[JUnitRunner])
 class LoadDemoDataTest extends Specification {
 
-  val schemaLDIFs: List[String] = (
+  val schemaLDIFs: List[URL] = (
     "00-core" ::
       "01-pwpolicy" ::
       "04-rfc2307bis" ::
       "05-rfc4876" ::
       Nil
-  ) map { name =>
-    // the toURI is need to take care of https://issues.rudder.io/issues/19186 :(
-    this.getClass.getClassLoader.getResource("ldap-data/schema/" + name + ".ldif").toURI.getPath
-  }
+  ).map(name => InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)("ldap-data/schema/" + name + ".ldif"))
 
   val baseDN = "cn=rudder-configuration"
-  val bootstrapLDIFs: List[String] = ("ldap-data/bootstrap.ldif" :: Nil) map { name =>
-    this.getClass.getClassLoader.getResource(name).toURI.getPath
-  }
+  val bootstrapLDIFs: List[URL] =
+    ("ldap-data/bootstrap.ldif" :: Nil).map(InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader))
 
-  val numEntries: Int = bootstrapLDIFs.foldLeft(0) {
-    case (x, path) =>
-      val reader = new com.unboundid.ldif.LDIFReader(path)
-      var i      = 0
-      while (reader.readEntry != null) i += 1
-      i + x
-  }
+  val numEntries: Int = InMemoryDsConnectionProvider.countEntries(bootstrapLDIFs)
 
   val ldap: InMemoryDsConnectionProvider[RwLDAPConnection & RoLDAPConnection] = {
     InMemoryDsConnectionProvider[RwLDAPConnection & RoLDAPConnection](
       baseDNs = baseDN :: Nil,
-      schemaLDIFPaths = schemaLDIFs,
-      bootstrapLDIFPaths = bootstrapLDIFs
+      schemaLDIFs = schemaLDIFs,
+      bootstrapLDIFs = bootstrapLDIFs,
+      ldifFileLogger = new DefaultLDIFFileLogger()
     )
   }
 

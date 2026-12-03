@@ -37,7 +37,6 @@
 
 package com.normation.rudder.facts.nodes
 
-import better.files.*
 import com.normation.inventory.ldap.core.FullInventoryRepositoryImpl
 import com.normation.inventory.ldap.core.InventoryDit
 import com.normation.inventory.ldap.core.InventoryDitService
@@ -57,54 +56,37 @@ import com.normation.rudder.repository.ldap.ZioTReentrantLock
 import com.normation.utils.StringUuidGeneratorImpl
 import com.normation.zio.*
 import com.unboundid.ldap.sdk.DN
+import java.net.URL
 import zio.Ref
 
 class MockLdapFactStorage {
-
-  val tmp: File = File.newTemporaryDirectory("rudder-test-ldap-schema-files-")
-  tmp.deleteOnExit(true)
 
   val ldifLogger = new DefaultLDIFFileLogger("TestQueryProcessor", "/tmp/normation/rudder/ldif")
 
   val tenantsEnabled = Ref.make(false).runNow
 
   // init of in memory LDAP directory
-  val schemaLDIFs:    List[String] = {
-    val schemaDir = tmp / "schema"
-    schemaDir.createDirectories()
-
-    (
-      "00-core" ::
+  val schemaLDIFs: List[URL] = (
+    "00-core" ::
       "01-pwpolicy" ::
       "04-rfc2307bis" ::
       "05-rfc4876" ::
       "099-0-inventory" ::
       "099-1-rudder" ::
       Nil
-    ) map { name =>
-      // toURI is needed for https://issues.rudder.io/issues/19186
-      val dest = schemaDir / s"${name}.ldif"
-      dest.writeText(Resource.getAsString(s"ldap-data/schema/${name}.ldif"))
-      dest.pathAsString
-    }
-  }
-  val bootstrapLDIFs: List[String] = {
-    val bootstrapDir = tmp / "bootstrap"
-    bootstrapDir.createDirectories()
+  ).map(name => InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)(s"ldap-data/schema/${name}.ldif"))
 
-    ("ldap/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil) map { name =>
-      // toURI is needed for https://issues.rudder.io/issues/19186
-      val dest = bootstrapDir / name.split("/")(1)
-      dest.writeText(Resource.getAsString(name))
-      dest.pathAsString
-    }
+  val bootstrapLDIFs: List[URL] = {
+    ("ldap/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil).map(
+      InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)
+    )
   }
 
   val ldap: InMemoryDsConnectionProvider[RwLDAPConnection] = InMemoryDsConnectionProvider[RwLDAPConnection](
     baseDNs = "cn=rudder-configuration" :: Nil,
-    schemaLDIFPaths = schemaLDIFs,
-    bootstrapLDIFPaths = bootstrapLDIFs,
-    ldifLogger
+    schemaLDIFs = schemaLDIFs,
+    bootstrapLDIFs = bootstrapLDIFs,
+    ldifFileLogger = ldifLogger
   )
 
   // for easier access in tests
