@@ -41,8 +41,8 @@ server. It is being built in small steps; this page describes what exists today.
   unknown value is refused rather than guessed.
 - **Tokens never leak**: kept in a `secrecy::SecretString`, so absent from `Debug` output and
   logs, and marked sensitive in the header forwarded to Rudder (`X-API-Token`).
-- **HTTPS to Rudder**, plain HTTP only to a local (loopback) server, checked at startup. Redirects
-  are not followed, so tokens never leave the configured server.
+- **HTTPS to Rudder** (TLS 1.3 only), plain HTTP only to a local (loopback) server, checked at
+  startup. Redirects are not followed, so tokens never leave the configured server.
 
 ## Tools
 
