@@ -282,6 +282,10 @@ object PluginsInfo {
     JsonPluginsDetails(license, _plugins.values.toList.sortBy(_.name.value).map(_.transformInto[JsonPluginDetails]))
   }
 
+  def maxNodes: Option[Int] = {
+    pluginInfos.globalLicense.flatMap(_.maxNodes)
+  }
+
   def pluginApisDef: List[EndpointSchema] = {
 
     @scala.annotation.tailrec

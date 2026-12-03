@@ -1050,7 +1050,7 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
     apiAccountApi,
     infoApi,
     eventLogApi,
-    new PluginInternalApi(pluginsSystemService),
+    new PluginInternalApi(pluginsSystemService, None.succeed),
     new InventoryApi(mockInventoryFileWatcher, mockInventoryDir)
   )
 
