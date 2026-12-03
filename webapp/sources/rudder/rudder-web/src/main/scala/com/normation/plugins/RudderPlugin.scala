@@ -447,9 +447,10 @@ class PluginsServiceImpl(
 
         // rudder package only provides license dates, the other fields come from the plugin license when there is one
         val license = pluginDef.currentLicense
-        implicit val softwareId: SoftwareId = license.map(_.softwareId).getOrElse(defaultValues.softwareId)
-        implicit val minVersion: MinVersion = license.map(_.minVersion).getOrElse(defaultValues.minVersion)
-        implicit val maxVersion: MaxVersion = license.map(_.maxVersion).getOrElse(defaultValues.maxVersion)
+        given softwareId: SoftwareId = license.map(_.softwareId).getOrElse(defaultValues.softwareId)
+        given minVersion: MinVersion = license.map(_.minVersion).getOrElse(defaultValues.minVersion)
+        given maxVersion: MaxVersion = license.map(_.maxVersion).getOrElse(defaultValues.maxVersion)
+        given maxNodes:   MaxNodes   = license.map(_.maxNodes).getOrElse(defaultValues.maxNodes)
 
         p.transformInto[Plugin]
       }
