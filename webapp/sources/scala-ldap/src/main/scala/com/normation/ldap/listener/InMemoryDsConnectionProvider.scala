@@ -27,20 +27,22 @@ import com.normation.zio.*
 import com.unboundid.ldap.listener.InMemoryDirectoryServer
 import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig
 import com.unboundid.ldap.sdk.schema.Schema
+import com.unboundid.ldif.LDIFReader
+import java.net.URL
+import scala.util.Using
 import zio.*
 
 /**
  * A class that provides a connection provider which use an
  * UnboundID in memory directory server.
  * The directory instance is created and started with the class instantiation.
+ * LDIF are read from URLs, so they load the same from a directory or from inside a jar.
  */
 class InMemoryDsConnectionProvider[CON <: RoLDAPConnection](
-    // config to use for that server
-    config:             InMemoryDirectoryServerConfig, // an optional list of path to LDIF files to load
-    // for example for bootstrap datas
-
-    bootstrapLDIFPaths: Seq[String] = Seq(),
-    val ldifFileLogger: LDIFFileLogger = new DummyLDIFFileLogger()
+    config:             InMemoryDirectoryServerConfig,
+    // LDIF entries loaded at start, for example bootstrap data
+    bootstrapLDIFs:     Seq[URL],
+    val ldifFileLogger: LDIFFileLogger
 ) extends LDAPConnectionProvider[CON] with OneConnectionProvider[CON] with UnboundidConnectionProvider {
 
   /**
@@ -50,7 +52,7 @@ class InMemoryDsConnectionProvider[CON <: RoLDAPConnection](
    * methods, like all the "assertEntry..." methods
    */
   val server = new InMemoryDirectoryServer(config)
-  bootstrapLDIFPaths foreach { path => server.importFromLDIF(false, path) }
+  bootstrapLDIFs.foreach(url => Using.resource(new LDIFReader(url.openStream()))(server.importFromLDIF(false, _)))
   server.startListening
 
   override def toConnectionString: String           = "in-memory-ldap-connection"
@@ -67,20 +69,43 @@ class InMemoryDsConnectionProvider[CON <: RoLDAPConnection](
 object InMemoryDsConnectionProvider {
 
   def apply[CON <: RoLDAPConnection](
-      baseDNs: Seq[String], // A list of schema to use
-
-      schemaLDIFPaths:    Seq[String] = Seq(),
-      bootstrapLDIFPaths: Seq[String] = Seq(),
-      ldifFileLogger:     LDIFFileLogger = new DefaultLDIFFileLogger()
+      baseDNs:        Seq[String],
+      schemaLDIFs:    Seq[URL],
+      bootstrapLDIFs: Seq[URL],
+      ldifFileLogger: LDIFFileLogger
   ): InMemoryDsConnectionProvider[CON] = {
-    /*
-     * The configuration only allows one schema file. Just concatenate them all
-     */
-
-    val schema = Schema.getSchema(schemaLDIFPaths*)
+    // the configuration takes one schema: the schema files are merged, a later definition overrides an earlier one
+    val schema = Schema.mergeSchemas(schemaLDIFs.map(readSchema)*)
     val config = new InMemoryDirectoryServerConfig(baseDNs*)
     config.setSchema(schema)
-    new InMemoryDsConnectionProvider[CON](config, bootstrapLDIFPaths, ldifFileLogger)
+    new InMemoryDsConnectionProvider[CON](config, bootstrapLDIFs, ldifFileLogger)
   }
 
+  /**
+   * The URL of a resource of the context classloader, the one that holds test resources.
+   * Throws when the resource is missing.
+   */
+  def classpathResource(name: String): URL = {
+    Option(Thread.currentThread().getContextClassLoader.getResource(name)).getOrElse(
+      throw new IllegalArgumentException(s"Missing classpath resource '${name}'")
+    )
+  }
+
+  /**
+   * Number of entries in the LDIF, to check what the server loaded.
+   */
+  def countEntries(ldifs: Seq[URL]): Int = {
+    ldifs.map { url =>
+      Using.resource(new LDIFReader(url.openStream()))(reader =>
+        Iterator.continually(reader.readEntry()).takeWhile(_ != null).size
+      )
+    }.sum
+  }
+
+  // Schema.getSchema returns null when the LDIF has no entry
+  private def readSchema(url: URL): Schema = {
+    Option(Using.resource(url.openStream())(Schema.getSchema(_))).getOrElse(
+      throw new IllegalArgumentException(s"No schema entry in LDIF '${url.toString}'")
+    )
+  }
 }
