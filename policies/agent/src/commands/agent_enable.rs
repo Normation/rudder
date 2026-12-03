@@ -1,7 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
-use crate::AgentState;
+use crate::{AgentState, Output, OutputArgs, commands::agent_start};
+use anyhow::Result;
+use clap::Args;
+use std::process::ExitCode;
 
-pub fn run_agent_enable(agent_state: AgentState) -> Result<(), anyhow::Error> {
-    agent_state.status().set()
+#[derive(Args, Debug)]
+pub struct EnableArgs {
+    #[arg(short = 's')]
+    pub start: bool,
+    #[command(flatten)]
+    pub output: OutputArgs,
+}
+
+pub fn run(state: &AgentState, args: &EnableArgs) -> Result<ExitCode> {
+    let out = Output::new(args.output);
+    if let Err(e) = state.disable().unset() {
+        out.error(&format!("Rudder agent could not be enabled: {e:#}"));
+        return Ok(ExitCode::FAILURE);
+    }
+    if !args.start {
+        out.ok("Rudder agent has been enabled but not started, wait for next cron run");
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    out.ok("Rudder agent has been enabled.");
+    agent_start::run(state)
 }

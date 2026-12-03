@@ -44,7 +44,7 @@ pub fn run_agent_info(state: AgentState) -> Result<(), anyhow::Error> {
     );
 
     println!("Policies");
-    println!("             Status: {}", state.status().is_set());
+    println!("             Status: {}", state.disable().is_set());
     println!(
         "        Report mode: {}",
         show(policy_params.as_ref().and_then(|x| x.report_mode()))

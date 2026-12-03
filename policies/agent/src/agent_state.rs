@@ -116,7 +116,7 @@ impl AgentState {
             // The agent conf can never be None, it must at least default
             agent_conf: self.agent_conf().load()?.unwrap_or_default(),
             build_info: self.build_info().load()?,
-            status: self.status(),
+            disable: self.disable(),
         })
     }
 
@@ -140,7 +140,7 @@ impl AgentState {
         TextFile::new(&self.paths.build_info)
     }
 
-    pub fn status(&self) -> FlagFile {
+    pub fn disable(&self) -> FlagFile {
         FlagFile(self.paths.disable_agent.clone())
     }
 }
@@ -158,7 +158,7 @@ pub struct AgentStateSnapshot {
     pub uuid: Option<NodeId>,
     pub policy_server: Option<PolicyServer>,
     pub build_info: Option<BuildInfo>,
-    pub status: FlagFile,
+    pub disable: FlagFile,
 }
 
 #[cfg(test)]

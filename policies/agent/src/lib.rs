@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2025 Normation SAS
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
+use std::process::ExitCode;
 
 pub mod backends;
 pub use backends::*;
@@ -13,8 +14,13 @@ pub use config::*;
 mod paths;
 pub use paths::Paths;
 
+mod service;
+
 mod commands;
 pub use commands::*;
+
+mod output;
+pub use output::*;
 
 /// Rudder agent command line interface
 #[derive(Parser, Debug)]
@@ -37,105 +43,26 @@ pub enum Commands {
 
 #[derive(Subcommand, Debug)]
 pub enum AgentAction {
-    /// Check agent status
-    Check {
-        /// Reset the check status
-        #[arg(short, long)]
-        reset: bool,
-    },
-
-    /// Check scheduled tasks
-    CheckScheduledTasks {
-        /// Username for scheduled tasks
-        #[arg(short = 'u', long)]
-        username: Option<String>,
-    },
-
     /// Disable the agent
-    Disable,
+    Disable(agent_disable::DisableArgs),
 
     /// Enable the agent
-    Enable,
-
-    /// Perform a factory reset
-    FactoryReset,
-
-    /// Check agent health
-    Health,
-
-    /// Display agent history
-    History {
-        /// Number of entries to display
-        #[arg(short, long, default_value = "25")]
-        n: u32,
-    },
-
-    /// Display agent information
-    Info {},
-
-    /// List classes
-    ListClasses,
-
-    /// Display agent logs
-    Log {
-        /// Path to log file
-        #[arg(short, long)]
-        path: Option<String>,
-
-        /// Number of log entries to display
-        #[arg(short, long, default_value = "1")]
-        n: u32,
-
-        /// Recursive flag
-        #[arg(short)]
-        r: bool,
-
-        /// Show only failures
-        #[arg(long)]
-        fail: bool,
-    },
-
-    /// Run inventory
-    Inventory,
-
-    /// Configure policy server
-    PolicyServer {
-        /// Policy server address
-        #[arg(long)]
-        policy_server: Option<String>,
-    },
-
-    /// Reset the agent
-    Reset,
-
-    /// Reset server keys
-    ServerKeysReset {
-        /// Force the operation
-        #[arg(short, long)]
-        force: bool,
-    },
-
-    /// Run the agent
-    Run {},
-
-    /// Update the agent
-    Update,
-
-    /// Display agent version
-    Version,
+    Enable(agent_enable::EnableArgs),
 }
 
 // List of actions that require the agent to be enabled
-pub fn run() -> Result<()> {
+pub fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
-    let state = AgentState::unix();
+    let state = if std::env::consts::OS == "windows" {
+        AgentState::windows()
+    } else {
+        AgentState::unix()
+    };
 
     match cli.command {
         Commands::Agent { action } => match action {
-            AgentAction::Disable => commands::run_agent_disable(state),
-            AgentAction::Enable => commands::run_agent_enable(state),
-            AgentAction::Info {} => commands::run_agent_info(state),
-            AgentAction::Run {} => commands::run_agent_run(state),
+            AgentAction::Disable(x) => agent_disable::run(&state, &x),
+            AgentAction::Enable(x) => agent_enable::run(&state, &x),
             _ => bail!("not implemented yet"),
         },
     }

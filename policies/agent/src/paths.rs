@@ -32,6 +32,16 @@ impl Paths {
     }
 
     pub fn windows() -> Self {
-        todo!()
+        let root = PathBuf::from(r"C:\Program Files\Rudder");
+        Self {
+            node_id: root.join("etc/uuid.hive"),
+            force_audit: root.join("etc/force-audit-agent"),
+            policy_server_hash: root.join("lib/ssl/policy_server_hash"),
+            disable_agent: root.join("etc/disable-agent"),
+            agent_conf: root.join("etc/agent.conf"),
+            policy_server: root.join("etc/policy-server.conf"),
+            rudder_json: root.join("policy/rudder.json"),
+            build_info: root.join("etc/build-info.json"),
+        }
     }
 }
