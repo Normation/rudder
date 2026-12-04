@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
-use crate::{AgentConf, AgentState, AgentStatus, BuildInfo, PolicyParams, Verbosity};
+use crate::{AgentState, Paths, Verbosity};
 use anyhow::Context;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -39,15 +39,18 @@ pub struct AgentTestRunner;
 
 impl AgentTestRunner {
     pub fn write_state_file(config: &FakeAgentConfig) -> Result<(), anyhow::Error> {
-        let agent_state = AgentState {
-            root: config.work_dir.to_path_buf(),
-            policy_params: PolicyParams::default(),
-            agent_conf: AgentConf::default(),
-            uuid: Some("fake-uuid".to_string()),
-            policy_server: None,
-            build_info: BuildInfo::default(),
-            status: AgentStatus::Enabled,
+        let root = config.work_dir.to_path_buf();
+        let paths = Paths {
+            node_id: root.join("etc/uuid.hive"),
+            policy_server: root.join("policy_server.dat"),
+            agent_conf: todo!(),
+            rudder_json: todo!(),
+            disable_agent: todo!(),
+            build_info: todo!(),
+            force_audit: todo!(),
+            policy_server_hash: todo!(),
         };
+        let agent_state = AgentState::new(paths);
 
         debug!(
             "Writing agent state to {}",
