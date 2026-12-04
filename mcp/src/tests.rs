@@ -374,12 +374,7 @@ async fn get_current_account_describes_the_caller() {
         json!({"id": "user-id", "name": "Account user", "rights": "owner",
                "rightsDescription": "those of the user owning the token (api-authorization plugin)"})
     );
-    assert_eq!(
-        get_current_account("system").await,
-        json!({"id": "rudder-system-api-account", "name": "Rudder system account",
-               "rights": "system",
-               "rightsDescription": "Rudder's internal system token: all verbs on all APIs"})
-    );
+    // Not the system token: that is told by the account id
     assert_eq!(get_current_account("user-system").await["rights"], "owner");
 }
 
@@ -716,7 +711,7 @@ async fn api_errors_are_tool_errors() {
 }
 
 #[tokio::test]
-async fn refuses_tool_calls_without_an_identified_token() {
+async fn refuses_tool_calls_without_a_usable_token() {
     // The model is told why, so it can tell the user
     let url = mcp_server(&mock_rudder().await).await;
     for (token, expected) in [
@@ -725,6 +720,7 @@ async fn refuses_tool_calls_without_an_identified_token() {
         (Some("narrow"), "must be allowed to read its own account"),
         (Some("anonymous"), "could not check the API token"),
         (Some("future"), "could not check the API token"),
+        (Some("system"), "Rudder's system API token is refused"),
     ] {
         let (is_error, text) = tool_result(&url, token, "get_current_account", json!({})).await;
         assert!(
@@ -851,6 +847,7 @@ async fn requests_are_logged_with_the_caller() {
         json!({}),
     )
     .await;
+    call_tool(&url, Some("system"), "get_current_account", json!({})).await;
     let legacy = reqwest::Client::new()
         .post(&url)
         .bearer_auth("legacy")
@@ -899,6 +896,11 @@ async fn requests_are_logged_with_the_caller() {
             .any(|line| line.contains(r#"mcp_name="get_current_account"}:"#)
                 && line.contains("tool call refused rejection=Rejected")),
         "no refusal in a request span in:\n{logs}"
+    );
+    // The system token is a warning: someone copied it from the Rudder server
+    assert!(
+        line("tool call refused rejection=System").starts_with(" WARN mcp_request{"),
+        "{logs}"
     );
     assert!(!logs.contains("secret-unknown-token"), "{logs}");
 }
