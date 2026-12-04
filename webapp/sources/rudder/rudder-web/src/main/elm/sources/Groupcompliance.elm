@@ -185,7 +185,7 @@ update msg model =
                     )
 
                 Err err ->
-                    processApiError "Getting group compliance" err newModel
+                    processComplianceApiError err newModel
 
         --TODO later
         --Export res ->
@@ -235,6 +235,24 @@ update msg model =
             ( newModel
             , actions
             )
+
+
+processComplianceApiError : Error -> Model -> ( Model, Cmd Msg )
+processComplianceApiError err model =
+    case err of
+        Http.BadStatus 401 ->
+            noComplianceRights model
+
+        Http.BadStatus 403 ->
+            noComplianceRights model
+
+        _ ->
+            processApiError "Getting group compliance" err model
+
+
+noComplianceRights : Model -> ( Model, Cmd Msg )
+noComplianceRights ({ ui } as model) =
+    ( { model | ui = { ui | noRights = True, loading = False } }, Cmd.none )
 
 
 processApiError : String -> Error -> Model -> ( Model, Cmd Msg )
