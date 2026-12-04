@@ -38,6 +38,7 @@
 package com.normation.rudder.rest.lift
 
 import com.normation.errors.Inconsistency
+import com.normation.errors.IOResult
 import com.normation.plugins.GlobalPluginsLicense
 import com.normation.plugins.PluginId
 import com.normation.plugins.PluginInstallStatus
@@ -61,7 +62,8 @@ import zio.Chunk
 import zio.syntax.*
 
 class PluginInternalApi(
-    pluginService: PluginService
+    pluginService: PluginService,
+    maxNodes:      IOResult[Option[Int]]
 ) extends LiftApiModuleProvider[API] {
 
   def schemas: ApiModuleProvider[API] = API
@@ -104,14 +106,22 @@ class PluginInternalApi(
   object ListPlugins extends LiftApiModule0 {
     val schema:                                                                                                API.ListPlugins.type = API.ListPlugins
     def process0(version: ApiVersion, path: ApiPath, req: Req, params: DefaultParams, authzToken: AuthzToken): LiftResponse         = {
-      pluginService
-        .list()
-        .chainError("Could not get plugins list")
-        .tapError(err => ApplicationLoggerPure.Plugin.error(err.fullMsg))
-        .map(plugins =>
+      (for {
+        plugins  <- pluginService
+                      .list()
+                      .chainError("Could not get plugins list")
+                      .tapError(err => ApplicationLoggerPure.Plugin.error(err.fullMsg))
+        maxNodes <- maxNodes
+      } yield {
+        /*
+        'plugins' is obtained from the output of `rudder-package list --all --format=json`, which omits the maxNodes.
+        this was the cause of https://issues.rudder.io/issues/28661 ; hence, we need to 'manually' define the maxNodes field
+         */
+        val systemDetails =
           PluginsMetadata.fromPlugins[GlobalPluginsLicense.DateCounts](plugins).transformInto[JsonPluginsSystemDetails]
-        )
-        .toLiftResponseOne(params, schema, None)
+        systemDetails.copy(license = systemDetails.license.map(_.copy(maxNodes = maxNodes)))
+
+      }).toLiftResponseOne(params, schema, None)
     }
 
   }
