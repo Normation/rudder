@@ -43,7 +43,7 @@ import com.normation.errors.*
 import com.normation.eventlog.*
 import com.normation.eventlog.EventLogRequest.Direction.Asc
 import com.normation.eventlog.EventLogRequest.Direction.Desc
-import com.normation.rudder.api.ApiTokenHash
+import com.normation.rudder.api.RedactedApiTokenHash
 import com.normation.rudder.db.Doobie
 import com.normation.rudder.db.Doobie.*
 import com.normation.rudder.domain.eventlog.*
@@ -445,7 +445,7 @@ object EventLogJdbcRepository {
     def xmlApiTokenHash(label: String, tokenHash: String) = {
       val children = {
         if (tokenHash.trim.isEmpty) Seq.empty
-        else Seq(Text(ApiTokenHash.fromHashValue(tokenHash.trim).toStringWithVersion))
+        else Seq(Text(RedactedApiTokenHash(tokenHash.trim).toString))
       }
       Elem(null, label, Null, TopScope, true, children*)
     }

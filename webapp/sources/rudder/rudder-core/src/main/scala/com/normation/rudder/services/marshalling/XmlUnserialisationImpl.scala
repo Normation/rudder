@@ -918,7 +918,7 @@ class ApiAccountUnserialisationImpl extends ApiAccountUnserialisation {
         case ApiAccountType.User      => ApiAccountKind.User
         case ApiAccountType.PublicApi => ApiAccountKind.PublicApi.apply(authz, expirationDate)
       }
-      val apiAccountSchemaVersion = if (token.trim.isEmpty) None else Some(ApiTokenHash.fromHashValue(token.trim).schemaVersion())
+      val apiAccountSchemaVersion = if (token.trim.isEmpty) None else Some(RedactedApiTokenHash(token).schemaVersion)
 
       ApiAccount(
         ApiAccountId(id),

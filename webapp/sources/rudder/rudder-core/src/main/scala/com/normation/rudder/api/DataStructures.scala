@@ -139,8 +139,8 @@ sealed trait ApiTokenHash extends CompareToken {
 
   def toStringWithVersion: String = {
     this match {
-      case ApiTokenHash.V2(_) => "[REDACTED V2 ApiTokenHash]"
-      case _                  => "[REDACTED V1 ApiTokenHash]"
+      case ApiTokenHash.V2(_) => RedactedApiTokenHash.redactedV2
+      case _                  => RedactedApiTokenHash.redactedV1
     }
   }
 
@@ -168,7 +168,7 @@ sealed trait ApiTokenHash extends CompareToken {
     }
   }
 
-  def schemaVersion(): ApiAccountSchemaVersion = {
+  def schemaVersion: ApiAccountSchemaVersion = {
     this match {
       case ApiTokenHash.V2(_) => ApiAccountSchemaVersion.V2
       case _                  => ApiAccountSchemaVersion.V1
@@ -214,11 +214,41 @@ object ApiTokenHash {
   def disabled(): ApiTokenHash = {
     Disabled
   }
+}
 
-  def redactedHash(schemaVersion: ApiAccountSchemaVersion): String = {
+sealed trait RedactedApiTokenHash {
+  def schemaVersion: ApiAccountSchemaVersion
+}
+
+object RedactedApiTokenHash {
+  private case class Hash(hash: ApiTokenHash) extends RedactedApiTokenHash {
+    override def toString:      String                  = hash.toStringWithVersion
+    override def schemaVersion: ApiAccountSchemaVersion = hash.schemaVersion
+  }
+  private case object RedactedV1              extends RedactedApiTokenHash {
+    override def toString:      String                  = redactedV1
+    override def schemaVersion: ApiAccountSchemaVersion = ApiAccountSchemaVersion.V1
+  }
+  private case object RedactedV2              extends RedactedApiTokenHash {
+    override def toString:      String                  = redactedV2
+    override def schemaVersion: ApiAccountSchemaVersion = ApiAccountSchemaVersion.V2
+  }
+
+  val redactedV1 = "[REDACTED V1 ApiTokenHash]"
+  val redactedV2 = "[REDACTED V2 ApiTokenHash]"
+
+  def apply(token: String): RedactedApiTokenHash = {
+    token.trim match {
+      case `redactedV1` => RedactedV1
+      case `redactedV2` => RedactedV2
+      case unredacted   => Hash(ApiTokenHash.fromHashValue(unredacted))
+    }
+  }
+
+  def apply(schemaVersion: ApiAccountSchemaVersion): RedactedApiTokenHash = {
     schemaVersion match {
-      case ApiAccountSchemaVersion.V1 => ApiTokenHash.V1.toStringWithVersion
-      case ApiAccountSchemaVersion.V2 => ApiTokenHash.V2("").toStringWithVersion
+      case ApiAccountSchemaVersion.V1 => RedactedV1
+      case ApiAccountSchemaVersion.V2 => RedactedV2
     }
   }
 }
@@ -669,7 +699,7 @@ object ApiAccountWithToken {
       .enableMethodAccessors
       .withFieldComputed(
         _.tokenSchemaVersion,
-        _.token.authenticationHash.map(_.schemaVersion())
+        _.token.authenticationHash.map(_.schemaVersion)
       )
       .buildTransformer
   }

@@ -332,6 +332,100 @@ class TestHideApiTokenHashes extends Specification with BoxSpecMatcher {
       actual must beEqualTo(expected)
     }
 
+    "not modify CreateApiAccount event logs in which api token hashes are already redacted" in {
+      val detailsRedactedToken = <entry>
+        <apiAccount fileFormat="6" changeType="add">
+          <id>a</id>
+          <name>a</name>
+          <token>[REDACTED V1 ApiTokenHash]</token>
+          <description/>
+          <isEnabled>true</isEnabled>
+          <creationDate>2026-12-04T14:49:46.526Z</creationDate>
+          <tokenGenerationDate>2026-12-04T14:49:46.526Z</tokenGenerationDate>
+          <tenants>*</tenants>
+          <lastAuthentication>never</lastAuthentication>
+          <kind>public</kind>
+          <authorization>rw</authorization>
+          <expirationDate>2027-01-04T14:49:39.296Z</expirationDate>
+        </apiAccount>
+      </entry>
+
+      val eventLog = createEventLog.copy(eventDetails = createEventLog.eventDetails.copy(details = detailsRedactedToken))
+
+      val actual   = EventLogJdbcRepository.hideApiTokenHash(eventLog)
+      val expected = eventLog
+      actual must beEqualTo(expected)
+    }
+
+    "not modify DeleteApiAccount event logs in which api token hashes are already redacted" in {
+      val detailsRedactedToken = <entry>
+        <apiAccount fileFormat="6" changeType="delete">
+          <id>a</id>
+          <name>a</name>
+          <token>[REDACTED V2 ApiTokenHash]</token>
+          <description/>
+          <isEnabled>true</isEnabled>
+          <creationDate>2026-12-04T14:49:46.526Z</creationDate>
+          <tokenGenerationDate>2026-12-04T14:49:46.526Z</tokenGenerationDate>
+          <tenants>*</tenants>
+          <lastAuthentication>never</lastAuthentication>
+          <kind>public</kind>
+          <authorization>rw</authorization>
+          <expirationDate>2027-01-04T14:49:39.296Z</expirationDate>
+        </apiAccount>
+      </entry>
+
+      val eventLog = deleteEventLog.copy(eventDetails = deleteEventLog.eventDetails.copy(details = detailsRedactedToken))
+
+      val actual   = EventLogJdbcRepository.hideApiTokenHash(eventLog)
+      val expected = eventLog
+      actual must beEqualTo(expected)
+    }
+
+    "not modify ModifyApiAccount event logs in which api token hashes are already redacted (token created)" in {
+      val detailsRedactedToken = <entry>
+        <apiAccount fileFormat="6" changeType="modify">
+          <id>account-id</id>
+          <token>
+            <from/>
+            <to>[REDACTED V2 ApiTokenHash]</to>
+          </token>
+          <tokenGenerationDate>
+            <from>2026-12-04T16:49:14.724Z</from>
+            <to>2026-12-04T16:49:22.827Z</to>
+          </tokenGenerationDate>
+        </apiAccount>
+      </entry>
+
+      val eventLog = modifyEventLog.copy(eventDetails = modifyEventLog.eventDetails.copy(details = detailsRedactedToken))
+
+      val actual   = EventLogJdbcRepository.hideApiTokenHash(eventLog)
+      val expected = eventLog
+      actual must beEqualTo(expected)
+    }
+
+    "not modify ModifyApiAccount event logs in which api token hashes are already redacted (token regenerated)" in {
+      val detailsRedactedToken = <entry>
+        <apiAccount fileFormat="6" changeType="modify">
+          <id>account-id</id>
+          <token>
+            <from>[REDACTED V1 ApiTokenHash]</from>
+            <to>[REDACTED V1 ApiTokenHash]</to>
+          </token>
+          <tokenGenerationDate>
+            <from>2026-12-04T16:49:14.724Z</from>
+            <to>2026-12-04T16:49:22.827Z</to>
+          </tokenGenerationDate>
+        </apiAccount>
+      </entry>
+
+      val eventLog = modifyEventLog.copy(eventDetails = modifyEventLog.eventDetails.copy(details = detailsRedactedToken))
+
+      val actual   = EventLogJdbcRepository.hideApiTokenHash(eventLog)
+      val expected = eventLog
+      actual must beEqualTo(expected)
+    }
+
   }
 
 }

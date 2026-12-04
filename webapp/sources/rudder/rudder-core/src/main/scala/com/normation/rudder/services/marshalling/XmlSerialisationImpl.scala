@@ -47,7 +47,7 @@ import com.normation.rudder.api.AccountLastAuthentication
 import com.normation.rudder.api.ApiAccount
 import com.normation.rudder.api.ApiAccountKind
 import com.normation.rudder.api.ApiAuthorization
-import com.normation.rudder.api.ApiTokenHash
+import com.normation.rudder.api.RedactedApiTokenHash
 import com.normation.rudder.batch.CurrentDeploymentStatus
 import com.normation.rudder.batch.ErrorStatus
 import com.normation.rudder.batch.SuccessStatus
@@ -558,7 +558,7 @@ class APIAccountSerialisationImpl(xmlVersion: String) extends APIAccountSerialis
       case AccountLastAuthentication.AtDate(date) => Some(date.toString)
     }).map(d => <lastAuthentication>{d}</lastAuthentication>).getOrElse(NodeSeq.Empty)
 
-    val tokenHash = account.tokenSchemaVersion.map(s => ApiTokenHash.redactedHash(s)).getOrElse("")
+    val tokenHash = account.tokenSchemaVersion.map(RedactedApiTokenHash.apply).getOrElse("")
 
     createTrimedElem(XML_TAG_API_ACCOUNT, xmlVersion)(
       (
