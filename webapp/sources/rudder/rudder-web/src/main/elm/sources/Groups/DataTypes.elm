@@ -7,9 +7,8 @@ import Http exposing (Error)
 import NaturalOrdering as N
 import Rudder.Filters exposing (SearchFilterState)
 import Rudder.Table exposing (Model)
-import Set
 import Time
-import Ui.Datatable exposing (Category, SubCategories(..), TableFilters, getAllElems)
+import Ui.Datatable exposing (Category, SubCategories(..), TableFilters)
 
 
 type alias Model =
@@ -17,7 +16,7 @@ type alias Model =
     , mode : Mode
     , ui : UI
     , groupsTree : Category Group
-    , groupsCompliance : Dict String GroupComplianceSummary
+    , groupsCompliance : GroupsCompliance
     , groupsTable : Rudder.Table.Model GroupWithCompliance Msg
     , csvExportOptions : Rudder.Table.CsvExportOptions GroupWithCompliance Msg
     }
@@ -25,9 +24,17 @@ type alias Model =
 
 type Mode
     = Loading
-    | LoadingTable
     | GroupTable
     | ExternalTemplate
+
+
+{-| Not having rights for groups compliance is a valid state, see <https://issues.rudder.io/issues/29893>
+and GroupTableCompliance.
+-}
+type GroupsCompliance
+    = GroupsCompliance (Dict String GroupComplianceSummary)
+    | NoGroupsComplianceRights
+    | NoGroupsCompliance
 
 
 type alias GroupComplianceSummary =
@@ -54,35 +61,22 @@ type alias Group =
     }
 
 
+{-| There can be partial loading due to compliance data having restriction on user rights.
+Therefore, in addition to "absent", we need a specific "no rights" representation.
+-}
+type GroupTableCompliance
+    = GroupTableCompliance ComplianceSummaryValue
+    | NoGroupTableComplianceRights
+    | NoGroupTableCompliance
+
+
 type alias GroupWithCompliance =
     { id : GroupId
     , name : String
     , category : Maybe String
-    , globalCompliance : Maybe ComplianceSummaryValue
-    , targetedCompliance : Maybe ComplianceSummaryValue
+    , globalCompliance : GroupTableCompliance
+    , targetedCompliance : GroupTableCompliance
     }
-
-
-
--- Get all groups for which the compliance summary is defined
-
-
-getElemsWithCompliance : Model -> List Group
-getElemsWithCompliance model =
-    let
-        getElemsWithComplianceRec : Category Group -> List Group
-        getElemsWithComplianceRec category =
-            let
-                subElems =
-                    case category.subElems of
-                        SubCategories l ->
-                            l
-            in
-            List.append
-                (List.filter (\e -> Dict.member e.id.value model.groupsCompliance) category.elems)
-                (List.concatMap getElemsWithComplianceRec subElems)
-    in
-    getElemsWithComplianceRec model.groupsTree
 
 
 getSubElems : Category a -> List (Category a)
@@ -125,21 +119,15 @@ type Msg
     | CloseModal
     | DisplayExternalTemplate
     | LoadGroupTable
-    | LoadMore
     | OpenGroupDetails GroupId
     | OpenCategoryDetails String
     | FoldAllCategories Filters
     | GetGroupsTreeResult (Result Error (Category Group)) Bool
-    | GetGroupsComplianceResult Bool (Result Error (List GroupComplianceSummary))
+    | GetGroupsComplianceResult (Result Error (List GroupComplianceSummary))
     | UpdateGroupFoldedFilters String
     | UpdateGroupSearchFilters SearchFilterState
     | RudderTableMsg (Rudder.Table.Msg Msg)
     | ExportCsvWithCurrentDate Time.Posix
-
-
-groupTableBatchSize : number
-groupTableBatchSize =
-    50
 
 
 
@@ -164,36 +152,9 @@ treeIds category =
 
 
 
--- Compute next ids to load in the group table
+-- Get all group ids of the tree, to fetch their compliance summary
 
 
-nextGroupIds : Model -> List GroupId
-nextGroupIds model =
-    let
-        allGroupIds =
-            treeIds model.groupsTree |> List.map .value
-
-        knownGroupIds =
-            model.groupsCompliance |> Dict.keys
-
-        groupById =
-            model.groupsTree |> getAllElems |> List.map (\g -> ( g.id.value, g )) |> Dict.fromList
-
-        getGroupNameById id =
-            case Dict.get id groupById of
-                Just g ->
-                    g.name
-
-                Nothing ->
-                    ""
-
-        diff =
-            Set.diff (Set.fromList allGroupIds) (Set.fromList knownGroupIds) |> Set.toList
-
-        res =
-            diff
-                |> List.sortWith (\c1 c2 -> N.compare (getGroupNameById c1) (getGroupNameById c2))
-                |> List.take groupTableBatchSize
-                |> List.map GroupId
-    in
-    res
+allGroupIds : Model -> List GroupId
+allGroupIds model =
+    treeIds model.groupsTree

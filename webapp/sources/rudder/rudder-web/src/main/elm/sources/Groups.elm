@@ -1,7 +1,6 @@
 port module Groups exposing (..)
 
 import Browser
-import Dict
 import Dict.Extra
 import GroupRelatedRules.DataTypes exposing (GroupId)
 import Groups.ApiCalls exposing (..)
@@ -10,6 +9,7 @@ import Groups.Init exposing (init)
 import Groups.View exposing (view)
 import Groups.ViewUtils exposing (..)
 import Http exposing (..)
+import Maybe
 import Maybe.Extra
 import Rudder.Filters as Filters
 import Rudder.Table exposing (OutMsg(..))
@@ -96,7 +96,7 @@ update msg model =
 
                 -- we need to reload to make sure we are not in a details page, or else some external elements will replace our Elm dom elements
             in
-            ( { model | mode = Loading, groupsCompliance = Dict.empty, ui = { ui | modal = ExternalModal, loadingGroups = True } }, createGroupModal () )
+            ( { model | mode = Loading, groupsCompliance = NoGroupsCompliance, ui = { ui | modal = ExternalModal, loadingGroups = True } }, createGroupModal () )
 
         CloseModal ->
             let
@@ -119,19 +119,28 @@ update msg model =
                 ui =
                     model.ui
 
+                treeLoaded =
+                    model.groupsTree.id == rootGroupCategoryId
+
                 newModel =
-                    if Dict.isEmpty model.groupsCompliance then
-                        { model | mode = LoadingTable, ui = { ui | loadingGroups = True } }
+                    if treeLoaded then
+                        { model | mode = GroupTable, ui = { ui | loadingGroups = False } }
+                            |> updateGroupsTableData
 
                     else
-                        { model | mode = GroupTable, ui = { ui | loadingGroups = False } }
+                        { model | mode = Loading, ui = { ui | loadingGroups = True } }
 
                 actions =
-                    if Dict.isEmpty model.groupsCompliance then
-                        getGroupsCompliance False (nextGroupIds model) model
+                    case model.groupsCompliance of
+                        NoGroupsCompliance ->
+                            if treeLoaded then
+                                getGroupsCompliance model
 
-                    else
-                        Cmd.none
+                            else
+                                Cmd.none
+
+                        _ ->
+                            Cmd.none
             in
             ( newModel, actions )
 
@@ -156,18 +165,28 @@ update msg model =
                                 | groupsTree = r
                                 , mode =
                                     if model.mode == Loading then
-                                        LoadingTable
+                                        GroupTable
 
                                     else
                                         model.mode
                                 , ui = newUi
                             }
+
+                        -- fetch compliance only when it has not already been fetched (potentially with no rights)
+                        --TODO: this still calls the compliance with an error... maybe tree needs to not be loaded too
+                        chainCompliance =
+                            case newModel.groupsCompliance of
+                                GroupsCompliance _ ->
+                                    False
+
+                                _ ->
+                                    chainInitTable
                     in
                     ( newModel |> updateGroupsTableData
                     , Cmd.batch
                         (initTooltips ()
-                            :: (if chainInitTable then
-                                    [ getInitialGroupCompliance newModel ]
+                            :: (if chainCompliance then
+                                    [ getGroupsCompliance newModel ]
 
                                 else
                                     []
@@ -179,31 +198,18 @@ update msg model =
                 Err err ->
                     processApiError "Getting groups tree" err model
 
-        GetGroupsComplianceResult keepGroups res ->
+        GetGroupsComplianceResult res ->
             case res of
                 Ok r ->
                     let
                         modelUi =
                             model.ui
 
-                        currentGroups =
-                            if keepGroups then
-                                model.groupsCompliance
-
-                            else
-                                Dict.empty
-
                         groupsCompliance =
-                            Dict.Extra.fromListBy (.id >> .value) r |> Dict.union currentGroups
+                            Dict.Extra.fromListBy (.id >> .value) r
                     in
                     ( { model
-                        | groupsCompliance = groupsCompliance
-                        , mode =
-                            if model.mode == LoadingTable then
-                                GroupTable
-
-                            else
-                                model.mode
+                        | groupsCompliance = GroupsCompliance groupsCompliance
                         , ui = { modelUi | loadingGroups = False }
                       }
                         |> updateGroupsTableData
@@ -211,20 +217,11 @@ update msg model =
                     )
 
                 Err err ->
-                    processApiError "Getting compliance" err model
-
-        LoadMore ->
-            let
-                ui =
-                    model.ui
-
-                newUi =
-                    { ui | loadingGroups = True }
-
-                nextIds =
-                    nextGroupIds model
-            in
-            ( { model | mode = LoadingTable, ui = newUi }, getGroupsCompliance True nextIds model )
+                    let
+                        ( newModel, cmd ) =
+                            processComplianceApiError err model
+                    in
+                    ( newModel |> updateGroupsTableData, cmd )
 
         UpdateGroupFoldedFilters categoryId ->
             let
@@ -350,6 +347,19 @@ updateGroupsTableFilter model =
             Filters.applyString search (Filters.byValues searchFieldGroups)
     in
     { model | groupsTable = Rudder.Table.updateDataWithFilter predicate model.groupsTable }
+
+
+processComplianceApiError : Error -> Model -> ( Model, Cmd Msg )
+processComplianceApiError err ({ ui } as model) =
+    case err of
+        Http.BadStatus 401 ->
+            ( { model | groupsCompliance = NoGroupsComplianceRights, ui = { ui | loadingGroups = False } }, Cmd.none )
+
+        Http.BadStatus 403 ->
+            ( { model | groupsCompliance = NoGroupsComplianceRights, ui = { ui | loadingGroups = False } }, Cmd.none )
+
+        _ ->
+            processApiError "getting group compliance" err model
 
 
 processApiError : String -> Error -> Model -> ( Model, Cmd Msg )

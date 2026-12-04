@@ -359,6 +359,7 @@ class ComplianceApi(
 
       (for {
         precision <- extractPercentPrecision(req.params)
+        //TODO: accept an "all" keyword to have all compliance summary
         targets    = req.params.getOrElse("groups", List.empty).flatMap { nodeGroups =>
                        nodeGroups.split(",").toList.flatMap(parseSimpleTargetOrNodeGroupId(_).toOption)
                      }

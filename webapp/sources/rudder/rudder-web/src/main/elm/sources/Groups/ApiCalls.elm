@@ -18,16 +18,16 @@ getUrl m url p =
     Url.Builder.relative (m.contextPath :: "secure" :: "api" :: url) p
 
 
-getGroupsCompliance : Bool -> List GroupId -> Model -> Cmd Msg
-getGroupsCompliance keepGroups groupIds model =
+getGroupsCompliance : Model -> Cmd Msg
+getGroupsCompliance model =
     let
         req =
             request
                 { method = "GET"
                 , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
-                , url = getUrl model [ "compliance", "summary", "groups" ] [ string "groups" (String.join "," (List.map .value groupIds)) ]
+                , url = getUrl model [ "compliance", "summary", "groups" ] []
                 , body = emptyBody
-                , expect = expectJson (GetGroupsComplianceResult keepGroups) decodeGetGroupsCompliance
+                , expect = expectJson GetGroupsComplianceResult decodeGetGroupsCompliance
                 , timeout = Nothing
                 , tracker = Nothing
                 }
@@ -50,12 +50,3 @@ getGroupsTree model chainInitTable =
                 }
     in
     req
-
-
-
--- Reset the group compliance summary and fetch the first batch. Needs the tree to be populated in order to fetch group ids
-
-
-getInitialGroupCompliance : Model -> Cmd Msg
-getInitialGroupCompliance model =
-    getGroupsCompliance False (nextGroupIds model) model
