@@ -1002,11 +1002,11 @@ object MockUserManagement {
 
 class MockApiAccountService(userService: com.normation.rudder.users.UserService) {
   // Our API accounts
-  val apiAccounts: Map[ApiAccountId, ApiAccount] = {
+  val apiAccounts: Map[ApiAccountId, ApiAccountWithToken] = {
     val accountCreationDate = Instant.parse("2025-02-12T10:55:00Z")
     val accountExpireDate   = Instant.parse("2025-08-12T00:00:00Z")
     List(
-      ApiAccount(
+      ApiAccountWithToken(
         ApiAccountId("system-token"),
         ApiAccountKind.System, // must be filtered out
         ApiAccountName("system"),
@@ -1018,7 +1018,7 @@ class MockApiAccountService(userService: com.normation.rudder.users.UserService)
         TenantAccessGrant.All
       ),
       // a standard admin account with v1 token: as of 8.3, it is disabled in entry2ApiAccount whatever ldap content says
-      ApiAccount(
+      ApiAccountWithToken(
         ApiAccountId("old1"),
         ApiAccountKind.PublicApi(ApiAuthorization.RW, None),
         ApiAccountName("old account"),
@@ -1030,7 +1030,7 @@ class MockApiAccountService(userService: com.normation.rudder.users.UserService)
         TenantAccessGrant.All
       ),
       // a standard admin account with rights on everything/all tenants
-      ApiAccount(
+      ApiAccountWithToken(
         ApiAccountId("user1"),
         ApiAccountKind.PublicApi(ApiAuthorization.RW, ApiAccountExpirationPolicy.NeverExpire),
         ApiAccountName("user one"),
@@ -1042,7 +1042,7 @@ class MockApiAccountService(userService: com.normation.rudder.users.UserService)
         TenantAccessGrant.All
       ),
       // limited account
-      ApiAccount(
+      ApiAccountWithToken(
         ApiAccountId("user2"),
         ApiAccountKind.PublicApi(
           ApiAuthorization.ACL(ApiAclElement(AclPath.parse("/some/endpoint/*").toOption.get, Set(HttpAction.GET)) :: Nil),
@@ -1065,23 +1065,23 @@ class MockApiAccountService(userService: com.normation.rudder.users.UserService)
       .runNow
 
     override def getAllStandardAccounts: IOResult[Seq[ApiAccount]] = {
-      accounts.get.map(_.values.toList.filter(_.kind.isInstanceOf[PublicApi]))
+      accounts.get.map(_.values.toList.filter(_.kind.isInstanceOf[PublicApi]).map(_.transformInto[ApiAccount]))
     }
 
-    override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccount]] = {
+    override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccountWithToken]] = {
       accounts.get.map(_.collectFirst { case (_, a) if a.token.authenticationHash.contains(hashedToken) => a })
     }
 
-    override def getById(id: ApiAccountId): IOResult[Option[ApiAccount]] = {
+    override def getById(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]] = {
       accounts.get.map(_.get(id))
     }
 
-    override def getSystemAccount: ApiAccount = {
+    override def getSystemAccount: ApiAccountWithToken = {
       // don't use the account map so that if it get deleted by tests, we track that
       getById(ApiAccountId("system-token")).notOptional(s"Missing system account").runNow
     }
 
-    override def save(principal: ApiAccount, modId: ModificationId, actor: EventActor): IOResult[ApiAccount] = {
+    override def save(principal: ApiAccountWithToken, modId: ModificationId, actor: EventActor): IOResult[ApiAccountWithToken] = {
       accounts.update(_ + ((principal.id, principal))).map(_ => principal)
     }
 

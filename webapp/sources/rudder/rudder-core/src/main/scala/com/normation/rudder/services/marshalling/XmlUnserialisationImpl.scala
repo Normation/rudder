@@ -913,18 +913,19 @@ class ApiAccountUnserialisationImpl extends ApiAccountUnserialisation {
                     }
       tenants    <- TenantAccessGrant.parse((apiAccount \ "tenants").headOption.map(_.text)).toBox
     } yield {
-      val kind         = accountType match {
+      val kind                    = accountType match {
         case ApiAccountType.System    => ApiAccountKind.System
         case ApiAccountType.User      => ApiAccountKind.User
         case ApiAccountType.PublicApi => ApiAccountKind.PublicApi.apply(authz, expirationDate)
       }
-      val accountToken = AccountToken(Some(ApiTokenHash.fromHashValue(token)), tokenGenDate.toJavaInstant)
+      val apiAccountSchemaVersion = if (token.trim.isEmpty) None else Some(RedactedApiTokenHash(token).schemaVersion)
 
       ApiAccount(
         ApiAccountId(id),
         kind,
         ApiAccountName(name),
-        accountToken,
+        apiAccountSchemaVersion,
+        tokenGenDate.toJavaInstant,
         description,
         isEnabled,
         creationDate,

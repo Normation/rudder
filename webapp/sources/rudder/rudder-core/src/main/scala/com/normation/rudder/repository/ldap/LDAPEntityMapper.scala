@@ -972,7 +972,7 @@ class LDAPEntityMapper(
   /**
    * Build an API Account from an entry
    */
-  def entry2ApiAccount(e: LDAPEntry): InventoryMappingPure[ApiAccount] = {
+  def entry2ApiAccount(e: LDAPEntry): InventoryMappingPure[ApiAccountWithToken] = {
     if (e.isA(OC_API_ACCOUNT)) {
       // OK, translate
       for {
@@ -1060,7 +1060,7 @@ class LDAPEntityMapper(
         }
         val accountToken          = AccountToken(token, tokenCreationDatetime.instant)
 
-        ApiAccount(
+        ApiAccountWithToken(
           id,
           accountKind,
           name,
@@ -1077,7 +1077,7 @@ class LDAPEntityMapper(
     }
   }
 
-  def apiAccount2Entry(principal: ApiAccount): LDAPEntry = {
+  def apiAccount2Entry(principal: ApiAccountWithToken): LDAPEntry = {
     val mod = LDAPEntry(rudderDit.API_ACCOUNTS.API_ACCOUNT.dn(principal.id))
     mod.resetValuesTo(A_OC, OC.objectClassNames(OC_API_ACCOUNT).toSeq*)
     mod.resetValuesTo(A_API_UUID, principal.id.value)

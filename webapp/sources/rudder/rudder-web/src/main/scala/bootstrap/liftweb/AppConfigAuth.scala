@@ -890,7 +890,7 @@ class RestAuthenticationFilter(
             case null | "" =>
               if (isValidNonAuthApiV1(httpRequest)) {
                 val name         = "api-v1-unauthenticated-account"
-                val apiV1Account = ApiAccount(
+                val apiV1Account = ApiAccountWithToken(
                   ApiAccountId(name),
                   ApiAccountKind.PublicApi(
                     ApiAuthorization.None,

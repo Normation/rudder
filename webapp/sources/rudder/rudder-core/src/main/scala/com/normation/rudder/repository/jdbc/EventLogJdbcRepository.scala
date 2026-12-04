@@ -43,6 +43,7 @@ import com.normation.errors.*
 import com.normation.eventlog.*
 import com.normation.eventlog.EventLogRequest.Direction.Asc
 import com.normation.eventlog.EventLogRequest.Direction.Desc
+import com.normation.rudder.api.RedactedApiTokenHash
 import com.normation.rudder.db.Doobie
 import com.normation.rudder.db.Doobie.*
 import com.normation.rudder.domain.eventlog.*
@@ -107,7 +108,7 @@ class EventLogJdbcRepository(
   /*
    * How we transform data from DB into an eventlog.
    * We never fail, because we want to let the user be able to
-   * see unreconized event log (even if it means looking to XML,
+   * see unrecognized event log (even if it means looking to XML,
    * it's better than missing an important info)
    */
   private def toEventLog(pair: (String, EventLogDetails)): EventLog = {
@@ -279,7 +280,9 @@ class EventLogJdbcRepository(
       from eventlog where id = ?
     """).toQuery0(id)
     transactIOResult(s"Error when getting event log with id ${id}")(xa => q.unique.map(toEventLog).transact(xa))
+      .map(hideApiTokenHash)
   }
+
 }
 
 object EventLogJdbcRepository {
@@ -432,6 +435,69 @@ object EventLogJdbcRepository {
       Some(fr"(temp1.filter ilike ${v} OR temp1.eventtype ilike ${v})")
     }
   }
+
+  def hideApiTokenHash(eventLog: EventLog): EventLog = {
+
+    /*
+    Create an XML node with the given label whose text will be "[REDACTED ApiTokenHash]"
+    if the given hash is non-empty, and no text otherwise.
+     */
+    def xmlApiTokenHash(label: String, tokenHash: String) = {
+      val children = {
+        if (tokenHash.trim.isEmpty) Seq.empty
+        else Seq(Text(RedactedApiTokenHash(tokenHash.trim).toString))
+      }
+      Elem(null, label, Null, TopScope, true, children*)
+    }
+
+    // hide API token hashes in CreateAPIAccount and DeleteAPIAccount change log XML data
+    def hideApiAccountTokenXml(details: Elem): Elem = {
+      details match {
+        case entry @ Elem(_, "entry", _, _, children*) =>
+          entry.copy(child = children.map {
+            case api: Elem if api.label == "apiAccount" =>
+              api.copy(child = api.child.map {
+                case token: Elem if token.label == "token" => xmlApiTokenHash("token", token.text)
+                case other => other
+              })
+            case other => other
+          })
+        case other                                     => other
+      }
+    }
+
+    // hide API token hashes in ModifyAPIAccount change log XML data
+    def hideApiAccountTokenXmlDiff(details: Elem): Elem = {
+      details match {
+        case entry @ Elem(_, "entry", _, _, children*) =>
+          entry.copy(child = children.map {
+            case api: Elem if api.label == "apiAccount" =>
+              api.copy(child = api.child.map {
+                case token: Elem if token.label == "token" =>
+                  token.copy(child = token.child.map {
+                    case from: Elem if from.label == "from" => xmlApiTokenHash("from", from.text)
+                    case to:   Elem if to.label == "to"     => xmlApiTokenHash("to", to.text)
+                    case other => other
+                  })
+                case other => other
+              })
+            case other => other
+          })
+        case other                                     => other
+      }
+    }
+
+    eventLog match {
+      case x: CreateAPIAccountEventLog => x.copy(x.eventDetails.copy(details = hideApiAccountTokenXml(x.eventDetails.details)))
+      case x: DeleteAPIAccountEventLog => x.copy(x.eventDetails.copy(details = hideApiAccountTokenXml(x.eventDetails.details)))
+      case x: ModifyAPIAccountEventLog =>
+        x.copy(x.eventDetails.copy(details = hideApiAccountTokenXmlDiff(x.eventDetails.details)))
+      case _ =>
+        println("WHY")
+        eventLog
+    }
+  }
+
 }
 
 private object EventLogReportsMapper extends NamedZioLogger {
