@@ -86,6 +86,7 @@ import com.normation.rudder.rest.ApiPath
 import com.normation.rudder.rest.AuthzToken
 import com.normation.rudder.rest.NodeApi as API
 import com.normation.rudder.rest.OneParam
+import com.normation.rudder.rest.RestClientUtils
 import com.normation.rudder.rest.RudderJsonResponse
 import com.normation.rudder.rest.data.*
 import com.normation.rudder.rest.data.Creation.CreationError
@@ -121,17 +122,12 @@ import java.io.PipedInputStream
 import java.io.PipedOutputStream
 import java.net.ConnectException
 import java.net.URI
-import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpConnectTimeoutException
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
-import java.security.cert.X509Certificate
 import java.util.Arrays
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLEngine
-import javax.net.ssl.X509ExtendedTrustManager
 import net.liftweb.common.Box
 import net.liftweb.common.Failure
 import net.liftweb.http.LiftResponse
@@ -140,7 +136,7 @@ import net.liftweb.http.PlainTextResponse
 import net.liftweb.http.Req
 import scala.annotation.tailrec
 import scala.collection.MapView
-import zio.{System as _, *}
+import zio.*
 import zio.json.JsonEncoder
 import zio.stream.ZSink
 import zio.syntax.*
@@ -578,8 +574,8 @@ class NodeApi(
         params:     DefaultParams,
         authzToken: AuthzToken
     ): LiftResponse = {
-      import com.normation.rudder.score.ScoreSerializer.*
       import com.normation.rudder.rest.syntax.*
+      import com.normation.rudder.score.ScoreSerializer.*
       nodeApiService.getNodeDetailsScore(NodeId(id))(using authzToken.qc).toLiftResponseOne(params, schema, _ => Some(id))
     }
   }
@@ -818,36 +814,15 @@ class NodeApiInheritedProperties(
 }
 
 /*
- * We need to declare a "trustEverything" certificate management but just for that internal
- * connection toward relay, not globaly for all HTTPClient. It's just `X509ExtendedTrustManager`
- * that does nothing.
+ * Java HTTP client definitions used in remote run for nodes
  */
 object RelayApiHttpClient {
-
-  private val trustEverything: SSLContext = {
-    val checkNothing = new X509ExtendedTrustManager {
-      override def checkClientTrusted(chain: Array[X509Certificate], authType: String): Unit = ()
-      override def checkServerTrusted(chain: Array[X509Certificate], authType: String): Unit = ()
-      override def checkClientTrusted(chain: Array[X509Certificate], authType: String, socket: java.net.Socket): Unit = ()
-      override def checkServerTrusted(chain: Array[X509Certificate], authType: String, socket: java.net.Socket): Unit = ()
-      override def checkClientTrusted(chain: Array[X509Certificate], authType: String, engine: SSLEngine):       Unit = ()
-      override def checkServerTrusted(chain: Array[X509Certificate], authType: String, engine: SSLEngine):       Unit = ()
-      override def getAcceptedIssuers(): Array[X509Certificate] = Array.empty
-    }
-    val context      = SSLContext.getInstance("TLS")
-    context.init(null, Array(checkNothing), null)
-    context
-  }
 
   // the relay is on the same machine: if we can't connect quickly, it's down
   private val connectionTimeout = java.time.Duration.ofSeconds(1)
 
-  val client: HttpClient = HttpClient.newBuilder().sslContext(trustEverything).connectTimeout(connectionTimeout).build()
-
-  def formUrlEncodedBody(params: List[(String, String)]): String = {
-    def encode(s: String): String = URLEncoder.encode(s, StandardCharsets.UTF_8)
-    params.map { case (name, value) => s"${encode(name)}=${encode(value)}" }.mkString("&")
-  }
+  val client: HttpClient =
+    HttpClient.newBuilder().sslContext(RestClientUtils.trustEverything).connectTimeout(connectionTimeout).build()
 
   /*
    * A connection failure can be reported directly or wrapped by the HTTP client, and it's the one
@@ -1103,7 +1078,7 @@ class NodeApiService(
           })
       }
 
-      val n7 = System.currentTimeMillis
+      val n7 = java.lang.System.currentTimeMillis
       TimingDebugLoggerPure.logEffect.trace(s"serialized to json: ${n7 - n6}ms")
       res
     }
@@ -1364,7 +1339,7 @@ class NodeApiService(
    * Build the form encoded POST to the relay remote-run API.
    * `responseTimeout` is how long we accept to wait for the relay to answer
    * When we stream its output, the streaming itself is bounded by the caller (see `runNode`).
-   * Certificate verification is ignored thanks to `RelayApiHttpClient#trustEverything`.
+   * Certificate verification is ignored thanks to `RestClientUtils#trustEverything`.
    */
   def remoteRunRequest(
       nodeId:          NodeId,
@@ -1386,7 +1361,7 @@ class NodeApiService(
       .header("Content-Type", "application/x-www-form-urlencoded")
       .header("User-Agent", s"rudder/remote run query for node ${nodeId.value}")
       .timeout(responseTimeout)
-      .POST(HttpRequest.BodyPublishers.ofString(RelayApiHttpClient.formUrlEncodedBody(params)))
+      .POST(HttpRequest.BodyPublishers.ofString(RestClientUtils.formUrlEncodedBody(params)))
       .build()
   }
 
