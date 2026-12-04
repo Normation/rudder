@@ -1,4 +1,7 @@
- # Scala
+# Scala
+
+# XSS, OK because we don't use spring-webflux and spring-mvc
+ CVE-2026-59281
 
 
 # npm
