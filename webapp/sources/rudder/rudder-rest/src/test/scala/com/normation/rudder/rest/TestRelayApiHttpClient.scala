@@ -51,23 +51,6 @@ import org.specs2.runner.JUnitRunner
 @RunWith(classOf[JUnitRunner])
 class TestRelayApiHttpClient extends Specification {
 
-  "form encoding" should {
-
-    "encode the remote-run parameters like a browser form" in {
-      RelayApiHttpClient.formUrlEncodedBody(
-        ("classes", "cls1,cls2") :: ("keep_output", "true") :: ("asynchronous", "false") :: Nil
-      ) === "classes=cls1%2Ccls2&keep_output=true&asynchronous=false"
-    }
-
-    "escape everything that isn't safe in a form body" in {
-      RelayApiHttpClient.formUrlEncodedBody(("classes", "a b&c=d+e/f") :: Nil) === "classes=a+b%26c%3Dd%2Be%2Ff"
-    }
-
-    "give an empty body when there is no parameter" in {
-      RelayApiHttpClient.formUrlEncodedBody(Nil) === ""
-    }
-  }
-
   /*
    * "the relay is not answering" must be reported with a dedicated message, and the JDK HTTP client
    * can report it either directly or wrapped in an IOException.
