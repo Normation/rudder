@@ -26,6 +26,7 @@ server. It is being built in small steps; this page describes what exists today.
   | No or malformed `Authorization` header | no token, how to send one |
   | Token unknown to Rudder | token rejected |
   | Token valid but not allowed to read its own account | must be allowed to read it |
+  | Rudder's system token | refused, use a dedicated API account |
   | Rudder unreachable, no account or unknown rights in the answer | could not be checked |
 
   The check fails closed: a token that cannot be checked is refused. It costs one Rudder API
@@ -36,6 +37,11 @@ server. It is being built in small steps; this page describes what exists today.
   Rudder is unreachable, e.g. the webapp restarting, and its tool calls work again once Rudder is
   back. The check is in the tool call path rather than in front of MCP, as only the body tells a
   tool call apart (the `Mcp-Method` header is optional for older protocol versions).
+- **Rudder's system token is refused**: it has every right and is meant for Rudder itself;
+  clients must use a dedicated API account. It is told by its account id
+  (`rudder-system-api-account`), as Rudder sends no `authorizationType` for it, not by the
+  token's `-system` suffix, which user tokens can have too. A refusal logs a warning: someone
+  copied the token from the Rudder server.
 - **The account's rights are always read**: `none`, `ro`, `rw`, `acl`, or none given, as Rudder
   does for user tokens (api-authorization plugin), whose rights are those of the owning user. An
   unknown value is refused rather than guessed.
@@ -185,10 +191,7 @@ Every tool only reads (`GET`). What the caller's token needs depends on its kind
 - **`acl` API account** (api-authorization plugin): `GET` on each path below, the token check's
   included.
 - **User token** (api-authorization plugin): the owning user needs the rights below.
-- **System token** (Rudder's own, told by its account id `rudder-system-api-account`, as
-  Rudder sends no `authorizationType` for it): every tool works, `system` rights. Each tool call with it logs a
-  warning, as it has every right: clients should use a dedicated API account.
-- **`none`**: refused at the token check of each tool call.
+- **`none`**, or **Rudder's system token**: refused at the token check of each tool call.
 
 | Tool | Rudder API calls (`GET`, under `/rudder/api/latest/`) | Rights (user token) |
 |---|---|---|

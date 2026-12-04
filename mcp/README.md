@@ -36,7 +36,7 @@ api-authorization plugin, an `acl` account or a user token also works, limited t
 allowed to read: see the rights each tool needs in [DESIGN.md](DESIGN.md#rudder-rights).
 
 The token is the only credential: each tool call is checked with Rudder and runs with that
-account's rights, the MCP server adds none of its own. Do not use Rudder's system token.
+account's rights, the MCP server adds none of its own. Rudder's system token is refused.
 
 **2. Add the server to your MCP client**, as a Streamable HTTP server at
 `https://<server>/rudder/mcp`, with the token sent as `Authorization: Bearer <token>`. For
