@@ -923,7 +923,7 @@ class ApiAccountUnserialisationImpl extends ApiAccountUnserialisation {
         ApiAccountId(id),
         kind,
         ApiAccountName(name),
-        token.nonEmpty,
+        Some(ApiAccountSchemaVersion(Some(token))),
         tokenGenDate.toJavaInstant,
         description,
         isEnabled,

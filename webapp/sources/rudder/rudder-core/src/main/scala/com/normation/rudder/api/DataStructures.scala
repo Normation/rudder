@@ -137,6 +137,13 @@ trait CompareToken {
 sealed trait ApiTokenHash extends CompareToken {
   override def toString: String = "[REDACTED ApiTokenHash]"
 
+  def toStringWithVersion: String = {
+    this match {
+      case ApiTokenHash.V2(_) => "[REDACTED V2 ApiTokenHash]"
+      case _                  => "[REDACTED V1 ApiTokenHash]"
+    }
+  }
+
   override def equalsToken(token: ApiTokenHash) = {
     (this, token) match {
       case (ApiTokenHash.V2(a), ApiTokenHash.V2(b)) => MessageDigest.isEqual(a.getBytes(), b.getBytes())
@@ -160,6 +167,14 @@ sealed trait ApiTokenHash extends CompareToken {
       case _                  => 1
     }
   }
+
+  def schemaVersion(): ApiAccountSchemaVersion = {
+    this match {
+      case ApiTokenHash.V2(_) => ApiAccountSchemaVersion.V2
+      case _                  => ApiAccountSchemaVersion.V1
+    }
+  }
+
 }
 
 object ApiTokenHash {
@@ -198,6 +213,13 @@ object ApiTokenHash {
 
   def disabled(): ApiTokenHash = {
     Disabled
+  }
+
+  def redactedHash(schemaVersion: ApiAccountSchemaVersion): String = {
+    schemaVersion match {
+      case ApiAccountSchemaVersion.V1 => ApiTokenHash.V1.toStringWithVersion
+      case ApiAccountSchemaVersion.V2 => ApiTokenHash.V2("").toStringWithVersion
+    }
   }
 }
 
@@ -646,8 +668,8 @@ object ApiAccountWithToken {
       .define[ApiAccountWithToken, ApiAccount]
       .enableMethodAccessors
       .withFieldComputed(
-        _.hasToken,
-        _.token.authenticationHash.isDefined
+        _.tokenSchemaVersion,
+        _.token.authenticationHash.map(_.schemaVersion())
       )
       .buildTransformer
   }
@@ -658,7 +680,8 @@ case class ApiAccount(
     kind:                ApiAccountKind, // Authentication token. It is a mandatory value, and can't be ""
     // If a token should be revoked, use isEnabled = false.
     name:                ApiAccountName, // used in event log to know who did actions.
-    hasToken:            Boolean,        // true if the token for this account has been created and false otherwise
+    // present if the token for this account has been created and None otherwise
+    tokenSchemaVersion:  Option[ApiAccountSchemaVersion],
     tokenGenerationDate: Instant,
     description:         String,
     isEnabled:           Boolean,

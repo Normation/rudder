@@ -70,7 +70,7 @@ trait RoApiAccountRepository {
    * not system, i.e account.kind == PublicApi)
    * AND (Rudder 8.3) with hashed token
    */
-  def getAllStandardAccounts: IOResult[Seq[ApiAccountWithToken]]
+  def getAllStandardAccounts: IOResult[Seq[ApiAccount]]
 
   def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccountWithToken]]
 
@@ -127,7 +127,7 @@ final class RoLDAPApiAccountRepository(
 
   override def getSystemAccount: ApiAccountWithToken = systemAPIAccount
 
-  override def getAllStandardAccounts: IOResult[Seq[ApiAccountWithToken]] = {
+  override def getAllStandardAccounts: IOResult[Seq[ApiAccount]] = {
     for {
       ldap    <- ldapConnexion
       entries <- ldap.searchOne(rudderDit.API_ACCOUNTS.dn, BuildFilter.IS(RudderLDAPConstants.OC_API_ACCOUNT))
@@ -145,7 +145,7 @@ final class RoLDAPApiAccountRepository(
             }
         }
       })
-      accounts
+      accounts.map(_.transformInto[ApiAccount])
     }
   }
 

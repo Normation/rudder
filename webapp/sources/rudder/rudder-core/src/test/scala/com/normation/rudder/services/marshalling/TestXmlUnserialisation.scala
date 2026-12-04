@@ -21,6 +21,7 @@ import com.normation.rudder.api.ApiAccount
 import com.normation.rudder.api.ApiAccountId
 import com.normation.rudder.api.ApiAccountKind
 import com.normation.rudder.api.ApiAccountName
+import com.normation.rudder.api.ApiAccountSchemaVersion
 import com.normation.rudder.api.ApiAclElement
 import com.normation.rudder.api.ApiAuthorization
 import com.normation.rudder.api.HttpAction
@@ -358,7 +359,7 @@ class TestXmlUnserialisation extends Specification with BoxSpecMatcher {
             expirationDate = Some(Instant.parse("2025-06-06T15:59:35.297+02:00"))
           ),
           name = ApiAccountName("Test account with some acl scala 3"),
-          hasToken = true,
+          tokenSchemaVersion = Some(ApiAccountSchemaVersion.V2),
           tokenGenerationDate = Instant.parse("2025-05-06T13:59:59.613+02:00"),
           description = "",
           isEnabled = true,
@@ -412,7 +413,7 @@ class TestXmlUnserialisation extends Specification with BoxSpecMatcher {
             expirationDate = Some(Instant.parse("2025-06-06T15:59:35.297+02:00"))
           ),
           name = ApiAccountName("Test account with some acl scala 3"),
-          hasToken = false,
+          tokenSchemaVersion = None,
           tokenGenerationDate = Instant.parse("2025-05-06T13:59:59.613+02:00"),
           description = "",
           isEnabled = true,
@@ -469,7 +470,7 @@ class TestXmlUnserialisation extends Specification with BoxSpecMatcher {
             expirationDate = Some(Instant.parse("2025-06-06T15:59:35.297+02:00"))
           ),
           name = ApiAccountName("Test account with some acl scala 3"),
-          hasToken = true,
+          tokenSchemaVersion = Some(ApiAccountSchemaVersion.V2),
           tokenGenerationDate = Instant.parse("2025-05-06T13:59:59.613+02:00"),
           description = "",
           isEnabled = true,
