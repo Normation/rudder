@@ -33,9 +33,18 @@ them.
 
 - Use **BouncyCastle for all cryptographic needs** — do **not** use Spring Security's
   crypto implementations. Passwords go through Rudder's custom `PasswordEncoder`.
-- **Passwords** are hashed with **bcrypt** (default, cost `rudder.bcrypt.cost` = 12,
-  via BouncyCastle `OpenBSDBCrypt`). md5/sha1/sha256/sha512 are deprecated (unsalted),
-  kept only for migration — don't use them for new password storage.
+- **Passwords** are hashed with **Argon2id** since 9.0 (BouncyCastle; 128 MiB, 3
+  iterations, 1 lane by default, `rudder.argon2.*`). **bcrypt** hashes (cost
+  `rudder.bcrypt.cost` = 12, BouncyCastle `OpenBSDBCrypt`) created before 9.0 are still
+  verified. Any other format (md5/sha1/sha256/sha512, unsalted) is rejected since 9.0:
+  `getFromEncoded` only recognises `$2…$` and `$argon2id`. Don't add a format back.
+- **TOTP** (users of the users file and LDAP users, since 9.2; absent on 9.1): RFC 6238, HMAC-SHA1 as authenticator apps expect. Secrets come
+  from a CSPRNG and are only persisted after the first valid code; used codes are kept
+  in memory for their validity window so a code cannot be replayed. Every password login path
+  (users file, LDAP) must go through the TOTP gate when it is enforced: a password
+  backend or plugin that skips it is a bypass. OIDC and OAuth2 users are exempt on
+  purpose (`delegatedAuthProviders` in `Totp.scala`): their identity provider enforces
+  the second factor.
 - **API tokens** are 32 random alphanumeric chars from `SecureRandom` (~190 bits),
   stored as a **SHA-512** hash prefixed `v2:`. A fast unsalted hash is correct *here*
   precisely because the secret is high-entropy random — unlike a password. Don't confuse
@@ -96,6 +105,24 @@ Tenant scoping (a tenant = a zone of nodes, via the multi-tenants plugin) is lay
 top — model the scope on the object and enforce it in the repository, carrying the
 caller's `QueryContext`/`NodeSecurityContext`. See the tenants section in
 [`600`](600-security-in-depth.md).
+
+## Node identity and keys
+
+Node authentication is not Spring's business: it is cryptographic, and its reference is
+[`docs/security/cryptography.md`](../../../docs/security/cryptography.md) (flows
+*Inventory signature* and *Run reports*), with the model in
+[`../rudder-principles/security-model.md`](../rudder-principles/security-model.md).
+
+- An inventory is accepted only with a valid `SHA512withRSA` signature. For a node in
+  `CertifiedKey` the **stored** key verifies it; for an unknown node or one in
+  `UndefinedKey` the key comes from the inventory itself (TOFU, proof of possession
+  only). Anything that sets `UndefinedKey` re-opens TOFU on an accepted node: treat it
+  as a privileged action, authorised and audited.
+- Parse and store certificates as parsed values: write PEM re-encoded from the DER you
+  parsed, never the submitted text. BouncyCastle, OpenSSL (Apache, relayd) and shell
+  scripts read the same files, and they disagree on malformed input.
+- Verify the signature over the **same bytes** you then parse and store. Reading the
+  inventory twice (once to check, once to parse) is a TOCTOU.
 
 ## Don't leak secrets in logs
 

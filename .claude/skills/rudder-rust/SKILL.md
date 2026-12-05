@@ -119,3 +119,5 @@ before assuming `cargo nextest run -p <crate>` exercises everything.
 Transport/TLS, signature/hash verification, untrusted-input parsers, path handling, secrets,
 privileged execution, and `unsafe` have their own reference — **[security.md](security.md)**.
 Read it before touching any of them; it also carries the reviewer red-flag checklist.
+The model it applies (who is trusted for what, deliberate design decisions, crypto rules,
+triage) is [`../rudder-principles/security-model.md`](../rudder-principles/security-model.md).
