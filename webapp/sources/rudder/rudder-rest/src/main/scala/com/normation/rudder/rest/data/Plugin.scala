@@ -131,13 +131,17 @@ final case class JsonPluginsSystemDetails(
     plugins: Chunk[JsonPluginSystemDetails]
 )
 object JsonPluginsSystemDetails {
-  implicit val encoder:     JsonEncoder[JsonPluginsSystemDetails]                                                   = DeriveJsonEncoder.gen[JsonPluginsSystemDetails]
-  implicit val transformer: Transformer[PluginsMetadata[GlobalPluginsLicense.DateCounts], JsonPluginsSystemDetails] = {
-    Transformer
-      .define[PluginsMetadata[GlobalPluginsLicense.DateCounts], JsonPluginsSystemDetails]
-      .withFieldRenamed(_.globalLicense, _.license)
-      .withFieldComputed(_.plugins, _.plugins.map(_.transformInto[JsonPluginSystemDetails]).sortBy(_.id))
-      .buildTransformer
+  implicit val encoder: JsonEncoder[JsonPluginsSystemDetails] = DeriveJsonEncoder.gen[JsonPluginsSystemDetails]
+  given transformer(using
+      maxNodes: Option[Int]
+  ): Transformer[PluginsMetadata[GlobalPluginsLicense.DateCounts], JsonPluginsSystemDetails] = {
+    (pluginsMetadata: PluginsMetadata[GlobalPluginsLicense.DateCounts]) =>
+      {
+        JsonPluginsSystemDetails(
+          license = pluginsMetadata.globalLicense.map(_.withMaxNodes(maxNodes).transformInto[JsonPluginsLicense]),
+          plugins = pluginsMetadata.plugins.map(_.transformInto[JsonPluginSystemDetails]).sortBy(_.id)
+        )
+      }
   }
 }
 

@@ -117,9 +117,8 @@ class PluginInternalApi(
         'plugins' is obtained from the output of `rudder-package list --all --format=json`, which omits the maxNodes.
         this was the cause of https://issues.rudder.io/issues/28661 ; hence, we need to 'manually' define the maxNodes field
          */
-        val systemDetails =
-          PluginsMetadata.fromPlugins[GlobalPluginsLicense.DateCounts](plugins).transformInto[JsonPluginsSystemDetails]
-        systemDetails.copy(license = systemDetails.license.map(_.copy(maxNodes = maxNodes)))
+        given Option[Int] = maxNodes
+        PluginsMetadata.fromPlugins[GlobalPluginsLicense.DateCounts](plugins).transformInto[JsonPluginsSystemDetails]
 
       }).toLiftResponseOne(params, schema, None)
     }
