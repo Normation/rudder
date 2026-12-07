@@ -1,5 +1,7 @@
 # Security benchmark schedules: storage, campaign derivation and shared UI
 
+> The Windows part of this ADR (section "Benchmark platform attribute for specialized behavior on Windows") is superseded by [30321 - Scheduling Windows security benchmarks](30321-windows-benchmark-scheduling.md).
+
 * Status: proposed (written for implementation review)
 * Deciders: FAR
 * Date: 2026-07-10
