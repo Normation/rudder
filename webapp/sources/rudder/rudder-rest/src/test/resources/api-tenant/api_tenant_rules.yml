@@ -29,8 +29,7 @@ response:
             "tags": [],
             "policyMode": "enforce",
             "status": {
-              "value": "Not applied",
-              "details": ""
+              "value": "In application"
             },
             "security": {
               "tenants": [

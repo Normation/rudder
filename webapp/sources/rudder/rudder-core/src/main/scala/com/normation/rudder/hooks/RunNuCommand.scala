@@ -37,8 +37,6 @@
 
 package com.normation.rudder.hooks
 
-import RunNuCommand.SudoRun
-import SudoRun.*
 import better.files.File
 import com.normation.NamedZioLogger
 import com.normation.errors.*
