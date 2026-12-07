@@ -30,10 +30,10 @@ $DOWNLOAD_USER="<user>"
 $DOWNLOAD_PASSWORD="<password>"
 ```
 
-### Intellij Idea Community installation
+### Intellij IDEA installation
 
-- Download intellij idea community edition (not the ultimate edition) https://www.jetbrains.com/idea/download/?section=linux
-- Install intellij in `/usr/local/bin`
+- Download Intellij IDEA: https://www.jetbrains.com/idea/download/?section=linux
+- Install Intellij in `/usr/local/bin`
 - Run `/usr/local/bin/<intellij path>/bin/idea.sh`
 - Create a command line launcher by going running `Create a command line launcher...` from the `Tools` menu
 - Edit `~/.bashrc` and add Intellij bin path to `$PATH`, save and close `.bashrc`
@@ -49,7 +49,7 @@ echo $PATH
 ```
 
 > [!NOTE]
-> ✅ Congrats! You can start intellij in command line from anywhere by executing `idea` in a terminal.
+> ✅ Congrats! You can start Intellij in command line from anywhere by executing `idea` in a terminal.
 
 
 - Create a Desktop entry by running `Create a desktop entry...` from the `Tools` menu, see https://youtrack.jetbrains.com/articles/SUPPORT-A-56/How-to-handle-Switch-to-a-native-launcher-notification
@@ -111,9 +111,7 @@ cd ~/Workspace/rudder-tests
 > Pitfall: maybe you will need to disable the secure boot in the bios
 
 > [!WARNING]
-> Pitfall: maybe you will need to update the address used to be within the allowed
-ranges and run the command again if the IP address configured for the host-only network is not within the
-allowed ranges.
+> Pitfall: maybe you will need to update the address used to be within the allowed ranges and run the command again if the IP address configured for the host-only network is not within the allowed ranges.
 > 
 > 
 > Valid ranges can be modified in the `/etc/vbox/networks.conf` file.
@@ -187,7 +185,7 @@ Depending on your needs, a relay and some agents can be added:
 ...
 ```
 
-> Note: you will not be able to access Rudder at this stage, you will need to set up and run Rudder through IntelliJ to be able to access it locally.
+> Note: you will not be able to access Rudder at this stage, you will need to set up and run Rudder through IntelliJ to be able to access it locally, see [Part 2](#part-2--setup-workspace-development-with-intellij-and-maven).
 
 When your file is ready, you will have to create and prepare the box by running :
 ```
@@ -535,9 +533,22 @@ else
 fi
 ```
 
-## Part 2 : Setup workspace development with IntelliJ and Maven
+## Part 2 : Setup workspace development with IntelliJ and Maven 
+
+Several steps above require the webapp to be running in development mode.
+
+This needs `maven` to be installed, and the right configuration to start it from IntelliJ where code can be edited and hot-reloaded.
+
+This part covers specific configuration for them.
+
 ### Install plugin from marketplace
-1. In IntelliJ install plugins : Scala, Elm, Jetty Runner and File watcher (recommended)
+
+Plugins that are needed:
+- for running the Jetty webapp development: [JettyRunner](https://plugins.jetbrains.com/plugin/7505-idea-jetty-runner)
+- for supporting programming languages:
+  - [Scala](https://plugins.jetbrains.com/plugin/1347-scala)
+  - [Elm Language](https://plugins.jetbrains.com/plugin/27831-elm-language)
+
 
 ### Import Rudder project
 
@@ -642,6 +653,7 @@ Inside `rudder/webapp/sources/`.
 
 > Note: It can take several minutes to download all necessary dependencies.
 
+
 ### Set up the build script
 The webapp module contains a script to build the project, located at `src/main/build.sh`.
 Running this script requires npm, as well as some node dependencies.
@@ -650,18 +662,18 @@ Follow the official instructions to [install nodejs](https://nodejs.org/en/downl
 
 Then, run the ``src/main/build.sh` script, the first time it will initialize dependencies in the rudder-web module itself.
 
-### Setup File Watchers (Highly recommended)
-The purpose of the File Watcher is to automatically apply actions on defined file types
-when they are modified. In Rudder we use it to move generate frontend file (css, html, elm)
-to the right directory when they are modify.
-In Files -> Settings -> tools -> File Watchers
-Add 3 new Watchers : for CSS, HTML and Elm file with these configurations (change `file type` according to the watcher) :
+To watch over changes in SCSS, Elm and JS files (also works in plugins), simply pass the `--watch` option.
 
-The `Program` field value is the same for these 3 watchers
 
-![File watcher setting](file_watcher2.png)
+### Set up the Elm plugin
+The Elm Language plugin requires several paths to Elm toolchain binaries, that are available in node dependencies once the build script has run.
 
-Otherwise, you will need to run the `src/main/build.sh` script manually after each modification.
+Open the IDE settings of the plugin, it should be able to auto-discover them:
+![Elm plugin configuration](elm.png)
+
+It shows an error when the toolchain cannot be found.
+
+You will need to load the `elm.json` file for the main project (`rudder/rudder-web/src/main/elm/elm.json`), and for each plugin.
 
 
 ## Setup technique editor
