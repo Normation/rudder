@@ -62,9 +62,9 @@ impl fmt::Display for Host {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct PolicyServer {
-    host: Host,
+    pub host: Host,
     #[serde(skip_serializing)]
-    _port: Option<u16>,
+    pub port: Option<u16>,
 }
 
 impl fmt::Display for PolicyServer {
@@ -80,18 +80,18 @@ impl FromStr for PolicyServer {
         if let Ok(ipv6) = s.parse::<Ipv6Addr>() {
             return Ok(Self {
                 host: Host::Ipv6(ipv6),
-                _port: None,
+                port: None,
             });
         }
         // If not an ipv6, split on `:` in case of optional port definition
         match s.split_once(':') {
             None => Ok(Self {
                 host: s.parse()?,
-                _port: None,
+                port: None,
             }),
             Some((host, port)) => Ok(Self {
                 host: host.parse()?,
-                _port: Some(port.parse()?),
+                port: Some(port.parse()?),
             }),
         }
     }
@@ -124,12 +124,12 @@ mod tests {
 
     #[rstest]
     #[case::name("rudder.example.com", Host::Name("rudder.example.com".to_owned()), None)]
-    #[case::name_and_port("rudder.example.com:443", Host::Name("rudder.example.com".to_owned()), Some(443))]
+    #[case::name_andport("rudder.example.com:443", Host::Name("rudder.example.com".to_owned()), Some(443))]
     #[case::ipv4("1.2.3.4", Host::Ipv4("1.2.3.4".parse::<Ipv4Addr>().unwrap()), None)]
-    #[case::ipv4_and_port("1.2.3.4:5309", Host::Ipv4("1.2.3.4".parse::<Ipv4Addr>().unwrap()), Some(5309))]
+    #[case::ipv4_andport("1.2.3.4:5309", Host::Ipv4("1.2.3.4".parse::<Ipv4Addr>().unwrap()), Some(5309))]
     #[case::ipv6("2001:db8::1", Host::Ipv6("2001:db8::1".parse::<Ipv6Addr>().unwrap()), None)]
     #[case::ipv6_full("2001:0db8:0000:0000:0000:0000:0000:5309", Host::Ipv6("2001:db8::5309".parse::<Ipv6Addr>().unwrap()), None)]
-    #[case::ipv6_and_porto_as_ipv6("2001:db8::1:5309", Host::Ipv6("2001:db8::1:5309".parse::<Ipv6Addr>().unwrap()), None)]
+    #[case::ipv6_andporto_as_ipv6("2001:db8::1:5309", Host::Ipv6("2001:db8::1:5309".parse::<Ipv6Addr>().unwrap()), None)]
     fn parses_valid_policy_server(
         #[case] input: &str,
         #[case] host: Host,
@@ -137,7 +137,7 @@ mod tests {
     ) {
         let server: PolicyServer = input.parse().unwrap();
         assert_eq!(server.host, host);
-        assert_eq!(server._port, port);
+        assert_eq!(server.port, port);
     }
 
     #[rstest]

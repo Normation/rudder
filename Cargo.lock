@@ -28,6 +28,7 @@ dependencies = [
  "colored",
  "hostname",
  "rstest",
+ "rudder_cli",
  "serde",
  "serde_json",
  "tempfile",

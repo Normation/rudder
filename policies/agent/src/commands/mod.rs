@@ -5,5 +5,6 @@ pub mod agent_enable;
 mod agent_info;
 mod agent_run;
 pub mod agent_start;
+mod rudder_client;
 
 pub use agent_info::run_agent_info;

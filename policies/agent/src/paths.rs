@@ -13,6 +13,7 @@ pub struct Paths {
     pub build_info: PathBuf,
     pub force_audit: PathBuf,
     pub policy_server_hash: PathBuf,
+    pub bin_folder: PathBuf,
 }
 
 impl Paths {
@@ -28,6 +29,7 @@ impl Paths {
             policy_server: var.join("cf-engine-community/policy_server.dat"),
             rudder_json: var.join("cfengine-community/inputs/rudder.json"),
             build_info: var.join("share/versions/rudder-agent-version"),
+            bin_folder: opt.join("bin"),
         }
     }
 
@@ -42,6 +44,7 @@ impl Paths {
             policy_server: root.join("etc/policy-server.conf"),
             rudder_json: root.join("policy/rudder.json"),
             build_info: root.join("etc/build-info.json"),
+            bin_folder: root.join("bin"),
         }
     }
 }

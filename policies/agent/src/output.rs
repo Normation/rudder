@@ -1,5 +1,6 @@
 use clap::Args;
 use colored::Colorize;
+use rudder_cli::spinner::Animation;
 use std::io::{self, IsTerminal};
 
 #[derive(Args, Debug, Clone, Copy)]
@@ -23,6 +24,14 @@ impl Output {
         Self {
             quiet: args.quiet,
             color: !args.no_color && io::stdout().is_terminal(),
+        }
+    }
+
+    pub fn spinner(&self, msg: &str) -> Option<Animation> {
+        if self.color {
+            Some(Animation::start(msg.to_string()))
+        } else {
+            None
         }
     }
 

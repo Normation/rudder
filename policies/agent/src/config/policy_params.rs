@@ -43,6 +43,47 @@ impl PolicyParams {
             Some(s) => s.as_i64(),
         }
     }
+    pub fn policy_server_key_hash(&self) -> Option<String> {
+        self.get("POLICY_SERVER_KEY_HASH")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn cert_validation(&self) -> Option<bool> {
+        match self.get("POLICY_SERVER_CERT_VALIDATION") {
+            None => None,
+            Some(s) => s.as_bool(),
+        }
+    }
+
+    pub fn policy_server_secure_validation(&self) -> Option<bool> {
+        match self.get("POLICY_SERVER_SECURE_VALIDATION") {
+            None => None,
+            Some(s) => s.as_bool(),
+        }
+    }
+
+    pub fn policy_server_cert_ca(&self) -> Option<String> {
+        self.get("POLICY_SERVER_SECURE_VALIDATION")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn davuser(&self) -> Option<String> {
+        self.get("DAVUSER")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn davpassword(&self) -> Option<String> {
+        self.get("DAVPASSWORD")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
 }
 
 impl FromStr for PolicyParams {
