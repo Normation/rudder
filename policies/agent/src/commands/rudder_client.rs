@@ -1,5 +1,5 @@
 use crate::{AgentState, Host, NodeId, OutputArgs, PolicyServer, Proxy};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::Args;
 use std::ffi::OsString;
 use std::process::Command;
@@ -61,9 +61,7 @@ impl CommunicationMode {
 
 pub struct CurlOutput {}
 
-pub fn get_effective_policy_server_port_and_proxy(
-    state: &AgentState,
-) -> Result<(PolicyServer, Proxy)> {
+fn get_effective_policy_server_port_and_proxy(state: &AgentState) -> Result<(PolicyServer, Proxy)> {
     let mut ps: PolicyServer = state.policy_server().load()?.context(
         "No policy server configured, please run 'rudder agent policy-server' and retry",
     )?;
@@ -87,10 +85,30 @@ pub fn get_effective_policy_server_port_and_proxy(
     Ok((ps, proxy))
 }
 
-pub struct Request {
-    endpoint: String,
+fn get_pinned_hash(state: &AgentState) -> Result<Option<String>> {
+    // Read from the policy vars in priority
+    match state.policy_params().load()? {
+        Some(pp) => Ok(pp.policy_server_key_hash()),
+        // If the policy parameter file is not found, try the pinned hash file instead
+        None => {
+            if state.paths.policy_server_hash.exists() {
+                let hash_file = &state.paths.policy_server_hash;
+                let raw = std::fs::read_to_string(hash_file).with_context(|| {
+                    format!(
+                        "Could not read policy server hash file '{}'",
+                        hash_file.display()
+                    )
+                })?;
+                let content = raw.trim();
+                Ok(Some(content.to_string()))
+            } else {
+                Ok(None)
+            }
+        }
+    }
 }
-pub fn call_curl(state: &AgentState, request: &Request) -> Result<CurlOutput> {
+
+pub fn call_curl(state: &AgentState, request: &RudderClientArgs) -> Result<CurlOutput> {
     // Build the URL
     let root = NodeId::from_str("root")?;
     let node_id = state
@@ -130,10 +148,46 @@ pub fn call_curl(state: &AgentState, request: &Request) -> Result<CurlOutput> {
         _ => (),
     };
 
-    todo!()
+    let pinned_hash =
+        get_pinned_hash(&state).context("Could not retrieve the policy server pinned hash")?;
+    let policy_params = &state.policy_params().load()?;
 
-    //match mode CommunicationMode::new(&state)? {
-    //    CommunicationMode::CertPinning {
-    //    }
-    //}
+    if state.paths.policy_server_ca.exists() {
+        curl.args([
+            "--capath",
+            &state.paths.policy_server_ca.display().to_string(),
+            "--cacert",
+            &state.paths.policy_server_ca.display().to_string(),
+        ]);
+    }
+
+    if request.use_client_cert && state.paths.http_cert.exists() {
+        curl.args([
+            "--cert",
+            &state.paths.http_cert.display().to_string(),
+            "--key",
+            &state.paths.http_key.display().to_string(),
+        ]);
+    } else if request.use_client_cert {
+        curl.args([
+            "--cert",
+            &state.paths.agent_cert.display().to_string(),
+            "--key",
+            &state.paths.agent_key.display().to_string(),
+        ]);
+    } else if !request.dav_credentials.is_empty() {
+        curl.args(["--user", &request.dav_credentials]);
+    } else if let Some(pp) = policy_params {
+        if let (Some(u), Some(p)) = (pp.davuser(), pp.davpassword()) {
+            curl.args(["--user", &format!("{}:{}", u, p)]);
+        }
+    }
+    match CommunicationMode::new(&state)? {
+        CommunicationMode::CertPinning => {
+            match pinned_hash {
+                Some(h) => curl.args(["--pinnedpubkey", h, "--insecure"]),
+                None => curl.args(["--insecure"]),
+            };
+        }
+    }
 }
