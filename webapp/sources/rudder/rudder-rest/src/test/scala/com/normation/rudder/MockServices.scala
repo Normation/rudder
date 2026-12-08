@@ -1068,8 +1068,12 @@ class MockApiAccountService(userService: com.normation.rudder.users.UserService)
       accounts.get.map(_.values.toList.filter(_.kind.isInstanceOf[PublicApi]).map(_.transformInto[ApiAccount]))
     }
 
-    override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccountWithToken]] = {
-      accounts.get.map(_.collectFirst { case (_, a) if a.token.authenticationHash.contains(hashedToken) => a })
+    override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccount]] = {
+      for {
+        account <- accounts.get.map(_.collectFirst { case (_, a) if a.token.authenticationHash.contains(hashedToken) => a })
+      } yield {
+        account.map(_.transformInto[ApiAccount])
+      }
     }
 
     override def getById(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]] = {

@@ -558,7 +558,7 @@ class APIAccountSerialisationImpl(xmlVersion: String) extends APIAccountSerialis
       case AccountLastAuthentication.AtDate(date) => Some(date.toString)
     }).map(d => <lastAuthentication>{d}</lastAuthentication>).getOrElse(NodeSeq.Empty)
 
-    val tokenHash = account.tokenSchemaVersion.map(RedactedApiTokenHash.apply).getOrElse("")
+    val tokenHash = account.tokenSchemaVersion.map(RedactedApiTokenHash.apply).map(_.toString).getOrElse("")
 
     createTrimedElem(XML_TAG_API_ACCOUNT, xmlVersion)(
       (

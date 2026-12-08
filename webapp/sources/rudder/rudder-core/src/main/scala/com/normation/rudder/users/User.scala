@@ -40,7 +40,7 @@ package com.normation.rudder.users
 import com.normation.eventlog.EventActor
 import com.normation.rudder.AuthorizationType
 import com.normation.rudder.Rights
-import com.normation.rudder.api.ApiAccountWithToken
+import com.normation.rudder.api.ApiAccount
 import com.normation.rudder.api.ApiAuthorization
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.tenants.TenantAccessGrant
@@ -67,7 +67,7 @@ sealed trait RudderAccount
 object RudderAccount {
   final case class User(login: String, password: UserPassword) extends RudderAccount
 
-  final case class Api(api: ApiAccountWithToken) extends RudderAccount
+  final case class Api(api: ApiAccount) extends RudderAccount
 }
 
 /**

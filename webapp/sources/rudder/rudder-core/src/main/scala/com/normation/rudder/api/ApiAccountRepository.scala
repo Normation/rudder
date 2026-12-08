@@ -72,7 +72,7 @@ trait RoApiAccountRepository {
    */
   def getAllStandardAccounts: IOResult[Seq[ApiAccount]]
 
-  def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccountWithToken]]
+  def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccount]]
 
   def getById(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]]
 
@@ -152,7 +152,7 @@ final class RoLDAPApiAccountRepository(
   /*
   Look for a given token hash in the LDAP.
    */
-  override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccountWithToken]] = {
+  override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccount]] = {
     val hash = hashedToken.exposeHash()
     for {
       ldap     <- ldapConnexion
@@ -166,7 +166,7 @@ final class RoLDAPApiAccountRepository(
                     case Some(e) => mapper.entry2ApiAccount(e).map(Some(_)).toIO
                   }
     } yield {
-      optRes
+      optRes.map(_.transformInto[ApiAccount])
 
     }
   }

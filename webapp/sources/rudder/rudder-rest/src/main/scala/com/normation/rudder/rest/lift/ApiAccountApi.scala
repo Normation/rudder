@@ -142,7 +142,7 @@ class ApiAccountApi(
                        // but it should have prevented accessing this endpoint processing anyway
                        service.getAccount(ApiAccountId(authzToken.qc.actor.name))
                      case RudderAccount.Api(account) =>
-                       ZIO.some(account.transformInto[ApiAccount].transformInto[ApiAccountDetails.Public])
+                       ZIO.some(account.transformInto[ApiAccountDetails.Public])
                    }
       } yield {
         account
@@ -246,7 +246,7 @@ class ApiAccountApiServiceV1(
   }
 
   override def getByToken(hashedToken: ApiTokenHash): IOResult[Option[ApiAccountDetails.Public]] = {
-    readApi.getByToken(hashedToken).map(_.map(_.transformInto[ApiAccount].transformInto[ApiAccountDetails.Public]))
+    readApi.getByToken(hashedToken).map(_.map(_.transformInto[ApiAccountDetails.Public]))
   }
 
   override def createAccount(data: NewRestApiAccount)(using qc: QueryContext): IOResult[ApiAccountDetails] = {
