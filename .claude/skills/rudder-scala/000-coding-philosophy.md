@@ -138,6 +138,9 @@ Scala 3 is very powerful. We **use** that power — but we want it to come from
   system, step back and pick the boring solution.
 - A `given` that just wires a library's derivation (e.g. `derives JsonCodec`) is fine and
   encouraged; a `given` that encodes clever business logic is a smell.
+- The same holds for runtime machinery: don't rebuild a bracket, a retry, a lock or an
+  error accumulation that zio or cats already provide (see
+  [`300`](300-effects-zio-ioresult.md#use-the-zio-construct-dont-rebuild-it)).
 
 Note the interaction with
 [principle 6](../rudder-principles/SKILL.md#6-name-domain-concepts-as-types--and-propose-the-zero-cost-form):
