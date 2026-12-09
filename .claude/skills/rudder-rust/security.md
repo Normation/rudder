@@ -84,9 +84,7 @@ set `TLS_1_2` and rely on the servers, which only offer 1.3. Every new HTTPS cli
 the same floor as relayd on its branch. Which mode applies is a configured decision — **pinning is the default**; don't silently
 downgrade one to the other.
 
-A **third, fully-unverified path** (`no_verify()` / `danger_accept_invalid_certs`) exists **only**
-for deprecated legacy compatibility — it is neither of the two real modes; never route new
-functionality through it.
+There is **no fully-unverified path** (`danger_accept_invalid_certs`). Don't add one.
 
 (Today: `relayd/src/http_client.rs`.)
 
@@ -231,7 +229,7 @@ ignoring it.
 
 - An auth/verify decision treated as success because no error was returned (absence of failure),
   rather than gated on an explicit positive result.
-- `danger_accept_invalid_certs` / `no_verify` reached from a non-legacy code path.
+- `danger_accept_invalid_certs` anywhere.
 - Weakening message/signature verification (accepting weaker hashes, loosening the verify flags).
 - New MD5/SHA-1 usage.
 - A signed message whose verifier uses a value (target, id, path, expiry, algorithm)

@@ -52,10 +52,9 @@ caller's `QueryContext`**:
   `NodeAndServerIds.fromFacts(snapshot)` from a generation snapshot — the helper
   restricts its result to `.nodeIds`, so the qc does the tenant filtering.
   **Get it once per request, before any loop on rules**, and **don't hand-roll target
-  resolution** (a `Set`-based duplicate of this helper existed until 9.1 and leaked
-  group members across tenants because it skipped that intersection; a
-  `Map[NodeId, Boolean]`-shaped API existed too and made every caller rebuild a full
-  map per rule — that's why there is only one implementation now).
+  resolution**: a copy that skips that intersection leaks group members across
+  tenants, and a `Map[NodeId, Boolean]`-shaped API makes every caller rebuild a full map
+  per rule. There is only one implementation; keep it that way.
 - A cache or repository populated under `QueryContext.systemQC` (e.g. score caches)
   serves data for **all** tenants: its *read* methods must take `(implicit qc:
   QueryContext)` and filter to qc-visible nodes before returning — in the

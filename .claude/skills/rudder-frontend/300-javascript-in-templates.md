@@ -46,9 +46,10 @@ separate `<script>` blocks (e.g. `hasReadRights`/`hasWriteRights`, set to `true`
 ## XSS: what actually protects the page
 
 - **The nonce-based CSP is the primary XSS control** (`script-src 'nonce-…' 'strict-dynamic'`,
-  set per request in `Boot.scala`). Never add a page that loosens it; the `with-disabled-csp`
-  snippet exists but no page uses it. The policy has no `form-action`, so injected markup
-  (forms, links) still matters even when script cannot run: escape it.
+  set per request in `Boot.scala`, on every page). Never add a page that loosens it; there is
+  no per-page opt-out. `form-action
+  'self'` stops injected forms from posting to another origin, but injected markup (forms,
+  links to Rudder itself) still matters even when script cannot run: escape it.
 - **Some values are escaped server side** (compliance and datatable values go through
   `StringEscapeUtils.escapeHtml4`), so the JS uses `.html()` on purpose to avoid double
   escaping. Before "fixing" a `.html()`, check the server side; before adding one, make sure
