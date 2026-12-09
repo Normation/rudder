@@ -45,7 +45,7 @@ stack mechanics. Where a principle has a specific Scala form, the topic file say
 | Signatures tell the truth | `IOResult`/`PureResult` — [`000`](000-coding-philosophy.md), [`300`](300-effects-zio-ioresult.md) |
 | Nominal / error / defect | `RudderError` — [`301`](301-error-model.md) |
 | Hot-path cost | the `var` carve-out in [`000`](000-coding-philosophy.md) |
-| Security as a design constraint | [`600`](600-security-in-depth.md), [`601`](601-web-and-output-security.md), [`602`](602-authentication-and-authorization.md) |
+| Security as a design constraint | model: [`security-model`](../rudder-principles/security-model.md); mechanics: [`600`](600-security-in-depth.md), [`601`](601-web-and-output-security.md), [`602`](602-authentication-and-authorization.md) |
 | Tests as a design tool | [`900`](900-testing.md) |
 
 ## Golden rules — Scala-specific (always apply)
