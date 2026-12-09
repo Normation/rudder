@@ -47,7 +47,7 @@ toolchain mechanics. Elm makes several of them structural rather than optional:
 | Don't repeat yourself past twice | shared modules (`ApiError`, `ViewUtils`, …) — [`100`](100-elm-conventions.md) |
 | Nominal / error / defect | a decode failure is nominal (fold into `Ignore`), an API error is an error — never a crash — [`200`](200-http-json-ports.md) |
 | Hot-path cost | rarely applies: derive UI state in `view`, don't cache — [`100`](100-elm-conventions.md) |
-| Security as a design constraint | never surface a raw API body; CSP nonces, no inline scripts — [`200`](200-http-json-ports.md), [`300`](300-javascript-in-templates.md) |
+| Security as a design constraint | never surface a raw API body; CSP nonces, no inline scripts — [`200`](200-http-json-ports.md), [`300`](300-javascript-in-templates.md); model: [`security-model`](../rudder-principles/security-model.md) |
 | Tests as a design tool | unit + acceptance tests for new UI logic — [`900`](900-pr-review-checklist.md) |
 
 Note that Elm has no `null`, no exceptions and no mutation: the "parse at the edge" and

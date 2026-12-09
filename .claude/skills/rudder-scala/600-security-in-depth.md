@@ -1,5 +1,9 @@
 # 600 — Security in depth
 
+The trust model (principals, deliberate design decisions, crypto rules, triage) is in
+[`../rudder-principles/security-model.md`](../rudder-principles/security-model.md); read
+it first.
+
 Security is a **design constraint integrated from the start** — in the API/arch design,
 the implementation, and the system integration — not a layer bolted on at the end. When
 designing or changing anything, ask where the trust boundary is and what enforces it.
@@ -60,6 +64,15 @@ caller's `QueryContext`**:
 - Symmetrically, **maintenance/write paths** (cleaning caches, computing the node set
   a policy applies to) must use `QueryContext.systemQC`, not the actor's qc — or a
   tenant-limited actor would silently drop data of nodes they can't see.
+
+### Close the sibling paths
+
+The most common tenant/authz defect has one shape: the control is applied on the main
+path and **routed around by a sibling path** that reaches the same data or action — a
+job, import or rollback running with `systemQC` or a system actor, a raw LDAP read, an
+unfiltered deprecated reader, a side effect run before the check. When you add or change a control, list every other
+path to the same data or action and check each one, and do the check **before** any
+side effect.
 
 ## Lift snippets: get `QueryContext` safely (ADR 28452)
 
@@ -132,6 +145,10 @@ doubt, deny rather than allow.
 - Is authorization checked at *every* layer that can enforce it, not just the UI
   (endpoint `authz`, `checkRights`, see [`602`](602-authentication-and-authorization.md))?
 - Does data access carry and respect the caller's scope (`QueryContext`/tenants)?
+- Did you check the sibling paths to the same data/action (imports, rollbacks, caches,
+  system-context jobs, deprecated readers)?
+- If you touched a key, certificate, signature, hash or token, did you update
+  `docs/security/cryptography.md`?
 - Is untrusted data escaped on output (no unjustified `JsRaw`)?
 - Do denials fail closed and surface as `SecurityError`?
 - Did you avoid logging secrets (passwords, hashes, tokens) / leaking internal detail in

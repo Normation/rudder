@@ -363,6 +363,20 @@ from the start, not bolted on afterwards:
   authorization, deny. A failure must never widen access.
 - **Never trade a check for performance or convenience** (rule 7), and never weaken an
   existing mitigation to make something work.
+- **Integrity of managed systems first, availability last.** The agent runs as root on
+  every node: doing the wrong privileged thing is worse than doing nothing.
+- **Know who you trust for what.** A vulnerability is a lower-trust principal (tenant
+  user, node, local user, network) gaining a capability of a higher-trust one.
+- **Cryptography changes update
+  [`docs/security/cryptography.md`](../../../docs/security/cryptography.md) in the same
+  change.** Sign the context, not just the payload; a signature gives no freshness; store
+  only what was verified.
+- **Close sibling paths.** A control added on one path is only as good as the other
+  paths to the same data or action.
+
+The model behind these rules (principals, trust establishment, deliberate design
+decisions that are not bugs, crypto rules, triage) is in
+[`security-model.md`](security-model.md). Read it before security-relevant work.
 
 Mechanics: [`rudder-scala/600`](../rudder-scala/600-security-in-depth.md),
 [`601`](../rudder-scala/601-web-and-output-security.md),
@@ -404,3 +418,5 @@ A short self-check before you call a task done — these map to the rules above:
 - Are the new outcomes classified as nominal, error or defect on purpose? (9)
 - Are there tests, and do they cover the root cause? (11)
 - Did I widen access, or leave a failure path that fails open? (12)
+- If I touched a control, did I check its sibling paths? If I touched cryptography,
+  did I update `docs/security/cryptography.md`? (12)
