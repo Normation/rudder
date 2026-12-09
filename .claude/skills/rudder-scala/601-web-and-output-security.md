@@ -63,7 +63,12 @@ escaping, so the value must be escaped *before* it is put in the attribute.
   sending it. Lift forms carry their own CSRF tokens; the session cookie is
   `SameSite=Lax`. Don't disable these mitigations.
 - **CSP.** Content-Security-Policy is **mandatory** and strict (nonce-based) — not a
-  rollout in progress, and not a new-pages-only rule. Never introduce an inline
+  rollout in progress, and not a new-pages-only rule. `Boot.scala` sets
+  `script-src 'nonce-…' 'strict-dynamic'`, `object-src 'none'` and `base-uri 'none'` per
+  request. It is the **primary XSS control**: an injection that cannot run script is
+  rated as markup injection. Known limits: there is no `form-action`, so injected forms
+  still work; and the `with-disabled-csp` snippet swaps in a weak policy
+  (`'unsafe-inline' 'unsafe-eval'`) — no page uses it, keep it that way. Never introduce an inline
   script/style that would force loosening it: carry the nonce, or move the code into a
   served `.js`/`.css` file. Loosening the policy to make something work is a regression,
   not a workaround.
