@@ -29,7 +29,7 @@ of a higher-trust one**.
 
 | Principal | Trusted for | Not trusted for |
 |---|---|---|
-| Root server and the webapp system user | Everything. Before 9.2 the webapp runs as root. From 9.2 it runs as `rudder-webapp`, which is **root-equivalent on the server by design** (owns `hooks.d`, sudo on hooks and `rudder package`, writes `/etc/systemd/system` and `/etc/cron.d`) | n/a: webapp → root on the server is not a finding |
+| Root server and the webapp system user | Everything. The webapp runs as `rudder-webapp`, which is **root-equivalent on the server by design** (owns `hooks.d`, sudo on hooks and `rudder package`, writes `/etc/systemd/system` and `/etc/cron.d`) | n/a: webapp → root on the server is not a finding |
 | Rudder administrator (unrestricted user) | Everything the UI/API offers, including running code on all nodes | n/a |
 | Tenant-restricted user or API account | Objects of their tenants only | Anything outside their tenants. A cross-tenant read or write is a vulnerability |
 | API token | Exactly its account's rights (ACL or owner's rights) | More than that. A service acting for a token (MCP server, plugins) must never add rights |
@@ -80,7 +80,7 @@ explicit design discussion.
   passphrase, which protects nothing: only file permissions can protect it.
 - CFEngine identifies keys by MD5 digest (`ppkeys/root-MD5=…`). It is inherited, not
   to be copied anywhere else.
-- TOTP (since 9.2) uses HMAC-SHA1, as RFC 6238 and authenticator apps expect.
+- TOTP uses HMAC-SHA1, as RFC 6238 and authenticator apps expect.
 - A user or API token with `Node.Write` can set a node's key (`agentKey`), which
   replaces the node's identity: managing node keys is part of managing nodes.
 - Rudder skips TOTP for OIDC and OAuth2 users. Operators who require MFA for these

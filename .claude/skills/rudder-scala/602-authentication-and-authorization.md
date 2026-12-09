@@ -33,12 +33,12 @@ them.
 
 - Use **BouncyCastle for all cryptographic needs** — do **not** use Spring Security's
   crypto implementations. Passwords go through Rudder's custom `PasswordEncoder`.
-- **Passwords** are hashed with **Argon2id** since 9.0 (BouncyCastle; 128 MiB, 3
+- **Passwords** are hashed with **Argon2id** (BouncyCastle; 128 MiB, 3
   iterations, 1 lane by default, `rudder.argon2.*`). **bcrypt** hashes (cost
   `rudder.bcrypt.cost` = 12, BouncyCastle `OpenBSDBCrypt`) created before 9.0 are still
-  verified. Any other format (md5/sha1/sha256/sha512, unsalted) is rejected since 9.0:
+  verified. Any other format (md5/sha1/sha256/sha512, unsalted) is rejected:
   `getFromEncoded` only recognises `$2…$` and `$argon2id`. Don't add a format back.
-- **TOTP** (users of the users file and LDAP users, since 9.2; absent on 9.1): RFC 6238, HMAC-SHA1 as authenticator apps expect. Secrets come
+- **TOTP** (users of the users file and LDAP users): RFC 6238, HMAC-SHA1 as authenticator apps expect. Secrets come
   from a CSPRNG and are only persisted after the first valid code; used codes are kept
   in memory for their validity window so a code cannot be replayed. Every password login path
   (users file, LDAP) must go through the TOTP gate when it is enforced: a password

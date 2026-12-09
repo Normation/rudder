@@ -10,7 +10,7 @@ that enforces them. Weaknesses that are not fixed yet are not described here: th
 
 Paths are relative to the repository named in brackets: `[rudder]`, `[rudder-agent]`,
 `[rudder-agent-windows]`, `[rudder-packages]`, `[rudder-techniques]`. Code references are
-to the 9.2 branches unless stated otherwise.
+to the 10.0 branches unless stated otherwise.
 
 > Keep this document up to date when adding, changing or removing any use of
 > cryptography. A change that is not reflected here is incomplete.
@@ -28,22 +28,14 @@ to the 9.2 branches unless stated otherwise.
 | SHA-2 | 256-bit digest | HTTPS public-key pinning (`sha256//<base64(SHA-256(SPKI DER))>`), node key hash in relayd `nodeslist.json`, agent certificate signature, S/MIME report digest | Current |
 | SHA-2 | 512-bit digest | API token hashing, inventory signatures, plugin `SHA512SUMS`, shared-file signatures (default) | Current |
 | MD5 | | Names of CFEngine key files (`ppkeys/<user>-MD5=<hex>.pub`), used to look up a peer's stored key on the CFEngine protocol | Legacy, inherited from CFEngine |
-| HMAC-SHA1 | TOTP (RFC 6238) | Second factor for users of the users file and of the LDAP backend | Since 9.2 |
-| TLS | 1.3 only | Servers (Apache, `cf-serverd`) and agents (`curl --tlsv1.3`, CFEngine) since 8.0; relayd and `rudder-mcp` clients since 9.2 | Current |
+| HMAC-SHA1 | TOTP (RFC 6238) | Second factor for users of the users file and of the LDAP backend | Current |
+| TLS | 1.3 only | Servers (Apache, `cf-serverd`) and agents (`curl --tlsv1.3`, CFEngine), relayd and `rudder-mcp` clients | Current |
 | ECDSA / EdDSA | P-256…P-521, Ed25519, … | Transport keys when using the "HTTPS + CA" mode, where certificates come from the user's PKI | Optional |
 | bcrypt | cost 12 | Local user passwords created before 9.0 | Legacy, verified only |
-| Argon2id | 128 MiB, 3 iterations | Local user passwords since 9.0 | Current |
-| CSPRNG | `java.security.SecureRandom` | API tokens (32 alphanumeric chars, about 190 bits), TOTP secrets (9.2+) | Current |
+| Argon2id | 128 MiB, 3 iterations | Local user passwords | Current |
+| CSPRNG | `java.security.SecureRandom` | API tokens (32 alphanumeric chars, about 190 bits), TOTP secrets | Current |
 | CSPRNG | `/dev/urandom` → SHA-256 → 30 hex chars (120 bits) | Internal service passwords generated at install (PostgreSQL, OpenLDAP bind, WebDAV) | Current |
 | APR1-MD5 | `htpasswd -b` default | WebDAV basic-auth password file (`htpasswd-webdav`) | Legacy format, shared low-value secret |
-
-### Retired
-
-| What | Retired in |
-|---|---|
-| RSA-1024 RPM signing key | No longer used since 8.3 |
-| MD5, SHA-1 and unsalted SHA-2 hashes for local user passwords | No longer accepted since 9.0 |
-| API tokens stored in clear (v1) | Hashed since 8.1, v1 ignored since 8.3 |
 
 ---
 
@@ -62,7 +54,7 @@ to the 9.2 branches unless stated otherwise.
 | Package and plugin signing key | RSA-4096 OpenPGP, the Rudder release key (`7C16 9817 7904 212D D58C B4D1 9322 C330 474A 19E8`) | Rudder build infrastructure; public keyrings `/opt/rudder/etc/rudder-pkg/rudder_plugins_key.{asc,gpg}`, shipped by the `rudder-relay` package | Rudder team | Offline/infra | Rudder team |
 | Local user password hashes | Argon2id / bcrypt | `rudder-users.xml` | Webapp | | On password change |
 | API token hashes | SHA-512, `v2:` prefix | Database | Webapp | | On token regeneration |
-| TOTP secrets (9.2+) | Base32, 160 bits (otp-java `SecretGenerator` default) | Database | Webapp | | On re-enrollment |
+| TOTP secrets | Base32, 160 bits (otp-java `SecretGenerator` default) | Database | Webapp | | On re-enrollment |
 | Web/API TLS certificate | Agent key and certificate by default; user certificate in split-vhost setups | `agent.cert` / `localhost.priv`, or user paths in the split vhost | Agent, or user | Same as the agent key | Same as the agent key, or user |
 | Internal service passwords (PostgreSQL, OpenLDAP `rootpw`, WebDAV) | Random 120-bit strings | `/opt/rudder/etc/rudder-passwords.conf`, `rudder-web.properties`; `rootpw` in clear in `slapd.conf` | `rudder-init`, `rudder-server-postinst` | File permissions only | Manual |
 | Initial WebDAV credential | Constant `rudder:rudder` | `/opt/rudder/etc/htpasswd-webdav-initial` | Relay postinst | None: public by design | Never |
@@ -128,8 +120,8 @@ provide classical authentication. See the [OpenSSL 3.5 TLS group documentation](
   (`htpasswd-webdav`, `htpasswd-webdav-initial`) plus a network ACL. No client
   certificate is required: authenticity comes from the signatures ([Inventory signature](#inventory-signature),
   [Run reports](#run-reports)).
-- **relayd → upstream / sub-relays**: `reqwest`, HTTPS only, TLS 1.3 minimum (1.2 before
-  9.2). The peer certificate is the *only* trust anchor (`tls_certs_only`), hostname checks are
+- **relayd → upstream / sub-relays**: `reqwest`, HTTPS only, TLS 1.3 minimum. The peer
+  certificate is the *only* trust anchor (`tls_certs_only`), hostname checks are
   disabled. Upstream authentication uses basic auth (`output.upstream.password`).
 
 ### HTTPS + CA (`cert_validation`)
@@ -147,7 +139,7 @@ Experimental. Requires the HTTPS-only mode.
   certificates, operators must also configure revocation checking in Apache, for example
   with current certificate revocation lists and `SSLCARevocationCheck`.
 - relayd uses `peer_authentication = "cert_validation"` with an optional custom CA.
-- `peer_authentication = "dangerous_none"` disables verification and logs a warning.
+- There is no mode without certificate verification.
 
 ### CFEngine protocol (port 5309)
 
@@ -389,12 +381,12 @@ OS packages and plugins are signed with the Rudder release key (see
 
 ### User and API authentication
 
-- **Local passwords**: Argon2id (v1.3, BouncyCastle) since 9.0; bcrypt (cost 12)
-  still verified for older hashes.
+- **Local passwords**: Argon2id (v1.3, BouncyCastle); bcrypt (cost 12) still verified for
+  older hashes. Any other format (MD5, SHA-1, unsalted SHA-2) is rejected.
 - **API tokens**: 32 alphanumeric chars from `SecureRandom`. Stored as
   `v2:` + hex(SHA-512(token)), compared with `MessageDigest.isEqual`. The secret is shown
-  only once.
-- **TOTP** (since 9.2): RFC 6238 with HMAC-SHA1, for users of the users file and of the
+  only once. Tokens stored in clear (v1) are ignored.
+- **TOTP**: RFC 6238 with HMAC-SHA1, for users of the users file and of the
   LDAP backend. Rudder skips TOTP for OIDC and OAuth2 users (`delegatedAuthProviders`
   in `Totp.scala`). Operators who require MFA for these users must enforce it at
   the identity provider. Rudder TOTP secrets are not
@@ -402,17 +394,17 @@ OS packages and plugins are signed with the Rudder release key (see
   replay.
 - **Claims**:
   - A database dump does not allow API calls (tokens are hashed).
-  - Since 9.2, a TOTP code cannot be used twice.
+  - A TOTP code cannot be used twice.
 - **Code**: `[rudder] webapp/sources/rudder/rudder-rest/.../users/Argon2.scala`,
-  `webapp/sources/rudder/rudder-core/.../api/{TokenGenerator,DataStructures}.scala`;
-  from 9.2, `rudder-rest/.../users/TotpService.scala` and `rudder-core/.../users/Totp.scala`.
+  `webapp/sources/rudder/rudder-core/.../api/{TokenGenerator,DataStructures}.scala`,
+  `rudder-rest/.../users/TotpService.scala` and `rudder-core/.../users/Totp.scala`.
 
 ### Browser and API client → Web/API
 
 - **Actors**: `U` (browser or API client) → Apache (TLS) → Jetty (`127.0.0.1:8080`).
 - **Authentication**: server by its TLS certificate (see
   [Web interface and REST API](#web-interface-and-rest-api)). The client authenticates with
-  a session cookie after login (password, with optional TOTP from 9.2, or a plugin backend), or with
+  a session cookie after login (password, with optional TOTP, or a plugin backend), or with
   an API token in `X-API-Token`.
 - **Claims**:
   - Credentials, session cookies and API tokens only travel over TLS.

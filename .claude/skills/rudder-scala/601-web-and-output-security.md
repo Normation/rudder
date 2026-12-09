@@ -64,11 +64,13 @@ escaping, so the value must be escaped *before* it is put in the attribute.
   `SameSite=Lax`. Don't disable these mitigations.
 - **CSP.** Content-Security-Policy is **mandatory** and strict (nonce-based) — not a
   rollout in progress, and not a new-pages-only rule. `Boot.scala` sets
-  `script-src 'nonce-…' 'strict-dynamic'`, `object-src 'none'` and `base-uri 'none'` per
-  request. It is the **primary XSS control**: an injection that cannot run script is
-  rated as markup injection. Known limits: there is no `form-action`, so injected forms
-  still work; and the `with-disabled-csp` snippet swaps in a weak policy
-  (`'unsafe-inline' 'unsafe-eval'`) — no page uses it, keep it that way. Never introduce an inline
+  `script-src 'nonce-…' 'strict-dynamic'`, `object-src 'none'`, `base-uri 'none'`,
+  `form-action 'self'` and `frame-ancestors 'none'` (clickjacking;
+  `X-Frame-Options: DENY` is also sent for browsers without CSP level 2) per request, on
+  every page, with no per-page opt-out. It is
+  the **primary XSS control**: an injection that cannot run script is rated as markup
+  injection. Known limit: `form-action 'self'` only stops injected forms from posting to
+  another origin; an injected form or link to Rudder itself still works. Never introduce an inline
   script/style that would force loosening it: carry the nonce, or move the code into a
   served `.js`/`.css` file. Loosening the policy to make something work is a regression,
   not a workaround.
