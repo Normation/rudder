@@ -194,6 +194,7 @@ impl Cli {
         // Apply transforms
         if let Some(t) = opts.transform {
             aug.srun("transform ".to_owned() + t.as_str())?;
+            aug.load()?;
         }
 
         if let Some(f) = opts.file {
