@@ -10,7 +10,7 @@ that enforces them. Weaknesses that are not fixed yet are not described here: th
 
 Paths are relative to the repository named in brackets: `[rudder]`, `[rudder-agent]`,
 `[rudder-agent-windows]`, `[rudder-packages]`, `[rudder-techniques]`. Code references are
-to the 9.1 branches unless stated otherwise.
+to the 9.2 branches unless stated otherwise.
 
 > Keep this document up to date when adding, changing or removing any use of
 > cryptography. A change that is not reflected here is incomplete.
@@ -29,8 +29,7 @@ to the 9.1 branches unless stated otherwise.
 | SHA-2 | 512-bit digest | API token hashing, inventory signatures, plugin `SHA512SUMS`, shared-file signatures (default) | Current |
 | MD5 | | Names of CFEngine key files (`ppkeys/<user>-MD5=<hex>.pub`), used to look up a peer's stored key on the CFEngine protocol | Legacy, inherited from CFEngine |
 | HMAC-SHA1 | TOTP (RFC 6238) | Second factor for users of the users file and of the LDAP backend | Since 9.2 |
-| TLS | 1.3 only | Servers (Apache, `cf-serverd`) and agents (`curl --tlsv1.3`, CFEngine) since 8.0 | Current |
-| TLS | 1.2 minimum | relayd client: reqwest before 0.13.4 cannot set a TLS 1.3 floor with native-tls. Rudder's own Apache only offers 1.3 | Until 9.2 |
+| TLS | 1.3 only | Servers (Apache, `cf-serverd`) and agents (`curl --tlsv1.3`, CFEngine) since 8.0; relayd and `rudder-mcp` clients since 9.2 | Current |
 | ECDSA / EdDSA | P-256…P-521, Ed25519, … | Transport keys when using the "HTTPS + CA" mode, where certificates come from the user's PKI | Optional |
 | bcrypt | cost 12 | Local user passwords created before 9.0 | Legacy, verified only |
 | Argon2id | 128 MiB, 3 iterations | Local user passwords since 9.0 | Current |
@@ -129,10 +128,8 @@ provide classical authentication. See the [OpenSSL 3.5 TLS group documentation](
   (`htpasswd-webdav`, `htpasswd-webdav-initial`) plus a network ACL. No client
   certificate is required: authenticity comes from the signatures ([Inventory signature](#inventory-signature),
   [Run reports](#run-reports)).
-- **relayd → upstream / sub-relays**: `reqwest`, HTTPS only, TLS 1.2 minimum on the
-  client side in 9.1 and TLS 1.3 from 9.2. In practice 1.3 is negotiated, as Rudder's
-  Apache only offers 1.3. The peer
-  certificate is the *only* trust anchor (`tls_certs_only`), hostname checks are
+- **relayd → upstream / sub-relays**: `reqwest`, HTTPS only, TLS 1.3 minimum (1.2 before
+  9.2). The peer certificate is the *only* trust anchor (`tls_certs_only`), hostname checks are
   disabled. Upstream authentication uses basic auth (`output.upstream.password`).
 
 ### HTTPS + CA (`cert_validation`)
@@ -437,7 +434,7 @@ OS packages and plugins are signed with the Rudder release key (see
   `X-API-Token` on every API call, so Rudder enforces the caller's rights. Listing tools
   needs no token. The token is checked on every tool call and never cached: the service
   is stateless and has no credentials of its own.
-- **Outbound TLS**: `reqwest` with `native-tls` and system CA validation. The API URL must
+- **Outbound TLS**: `reqwest` with `native-tls`, TLS 1.3 minimum and system CA validation. The API URL must
   be `https` unless it is a loopback address (default `http://127.0.0.1:8080`). Redirects
   are disabled so the token cannot be sent to another host. URLs containing credentials
   are rejected.
