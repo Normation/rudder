@@ -1,4 +1,4 @@
-module Onboarding.DataTypes exposing (..)
+module OnboardingOld.DataTypes exposing (..)
 
 import Http exposing (Error)
 import List exposing (..)
