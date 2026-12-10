@@ -207,7 +207,8 @@ class ReportDisplayer(
                     nodeSettings.reportingConfiguration.agentRunInterval.map(_.interval).getOrElse(defaultInterval)
                   val minDate            =
                     info.expectedConfigStart.getOrElse(DateTime.now(DateTimeZone.UTC)).minusMinutes(runIntervalMinutes * 2)
-                  val expiration         = info.expirationDateTime.getOrElse(DateTime.now(DateTimeZone.UTC)).plus(runIntervalMinutes * 2L)
+                  val expiration         =
+                    info.expirationDateTime.getOrElse(DateTime.now(DateTimeZone.UTC)).plusMinutes(runIntervalMinutes * 2)
 
                   if (date.isBefore(minDate)) { // most likely a disconnected node
                     s"The node was reporting on a previous configuration policy, and didn't send reports since a long time: please" +
