@@ -814,6 +814,7 @@ class Boot extends Loggable {
           >> needPerms(Authz.Administration.Write),
         Menu("990-about", <span>About</span>) / "secure" / "administration" / "about"
           >> needPerms(Authz.Administration.Read)
+        //Menu("991-about", <span>Onboarding</span>) / "secure" / "welcome"
       )
     }
     // format: on
@@ -823,6 +824,7 @@ class Boot extends Loggable {
       Menu("010-login") / "index" >> Hidden,
       Menu("020-login-otp") / "secure" / "otp" >> Hidden,
       Menu("030-templates") / "templates" / ** >> Hidden, // allows access to html files used by js
+      Menu("040-onboarding") / "secure" / "welcome" >> Hidden,
       nodeManagerMenu,
       policyMenu,
       administrationMenu,
