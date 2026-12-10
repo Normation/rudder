@@ -1,8 +1,8 @@
-module Onboarding.JsonEncoder exposing (..)
+module OnboardingOld.JsonEncoder exposing (..)
 
 import Json.Encode exposing (Value, object, string)
 import Json.Encode.Extra exposing (maybe)
-import Onboarding.DataTypes exposing (AccountSettings, MetricsState(..))
+import OnboardingOld.DataTypes exposing (AccountSettings, MetricsState(..))
 
 
 encodeAccountSettings : AccountSettings -> Value

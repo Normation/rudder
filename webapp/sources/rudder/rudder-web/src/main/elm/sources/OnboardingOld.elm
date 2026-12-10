@@ -1,14 +1,14 @@
-port module Onboarding exposing (update)
+port module OnboardingOld exposing (update)
 
 import Browser
 import Browser.Navigation
 import List
 import List.Extra
 import Maybe.Extra
-import Onboarding.ApiCalls exposing (..)
-import Onboarding.DataTypes exposing (..)
-import Onboarding.Init exposing (init, subscriptions)
-import Onboarding.View exposing (view)
+import OnboardingOld.ApiCalls exposing (..)
+import OnboardingOld.DataTypes exposing (..)
+import OnboardingOld.Init exposing (init, subscriptions)
+import OnboardingOld.View exposing (view)
 import Process
 import Result
 import Task

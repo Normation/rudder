@@ -1,4 +1,4 @@
-module Onboarding.View exposing (..)
+module OnboardingOld.View exposing (..)
 
 import Dict exposing (..)
 import Html exposing (Html, a, b, button, div, form, h1, h3, i, input, label, li, span, text, ul)
@@ -8,7 +8,7 @@ import Html.Attributes.Extra exposing (autocomplete)
 import Html.Events exposing (onClick, onInput)
 import List exposing (any, intersperse, map, sortWith)
 import List.Extra exposing (minimumWith)
-import Onboarding.DataTypes exposing (..)
+import OnboardingOld.DataTypes exposing (..)
 import String exposing (lines)
 
 

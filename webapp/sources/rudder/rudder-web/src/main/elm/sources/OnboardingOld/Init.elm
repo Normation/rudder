@@ -1,8 +1,8 @@
-module Onboarding.Init exposing (..)
+module OnboardingOld.Init exposing (..)
 
 import List exposing (..)
-import Onboarding.ApiCalls exposing (getAccountSettings)
-import Onboarding.DataTypes exposing (..)
+import OnboardingOld.ApiCalls exposing (getAccountSettings)
+import OnboardingOld.DataTypes exposing (..)
 
 
 subscriptions : Model -> Sub Msg

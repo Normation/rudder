@@ -1,8 +1,8 @@
-module Onboarding.JsonDecoder exposing (..)
+module OnboardingOld.JsonDecoder exposing (..)
 
 import Json.Decode as D exposing (Decoder, andThen, at, fail, string, succeed)
 import Json.Decode.Pipeline exposing (optional, required)
-import Onboarding.DataTypes exposing (..)
+import OnboardingOld.DataTypes exposing (..)
 import String exposing (toLower)
 
 

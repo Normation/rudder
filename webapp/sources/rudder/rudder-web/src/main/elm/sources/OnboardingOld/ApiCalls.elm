@@ -1,10 +1,10 @@
-module Onboarding.ApiCalls exposing (..)
+module OnboardingOld.ApiCalls exposing (..)
 
 import Http exposing (emptyBody, expectJson, header, jsonBody, request)
 import Json.Encode
-import Onboarding.DataTypes exposing (AccountSettings, MetricsState, Model, Msg(..))
-import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetMetricsSettings, decodeSetupDone)
-import Onboarding.JsonEncoder exposing (encodeAccountSettings, encodeMetricsSettings)
+import OnboardingOld.DataTypes exposing (AccountSettings, MetricsState, Model, Msg(..))
+import OnboardingOld.JsonDecoder exposing (decodeGetAccountSettings, decodeGetMetricsSettings, decodeSetupDone)
+import OnboardingOld.JsonEncoder exposing (encodeAccountSettings, encodeMetricsSettings)
 
 
 getUrl : Model -> String -> String
