@@ -54,6 +54,13 @@ init flags =
         zone =
             initTimeZone ()
 
+        initTimeZone =
+            Dict.get flags.timeZone TimeZone.zones
+                |> Maybe.withDefault (\() -> Time.utc)
+
+        zone =
+            initTimeZone ()
+
         initModel =
             { contextPath = flags.contextPath
             , mode = Loading
