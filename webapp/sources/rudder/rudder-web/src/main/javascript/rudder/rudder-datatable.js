@@ -137,13 +137,20 @@ $.fn.extend({
   }
 });
 
+// Sanitize the node score filter from the URL hash
+function parseNodeScoreFilter(hash) {
+  try {
+    const param = JSON.parse(decodeURIComponent(hash.substring(1)));
+    return param !== null ? param : {};
+  } catch(e) {
+    return {};
+  }
+}
+
 $.fn.dataTable.ext.search.push(
     function(settings, data, dataIndex ) {
-        // param needs to be JSON only so we remove the hash tag # at index 0
-
-        var param = filterXSS(decodeURIComponent(window.location.hash.substring(1)));
-        if (param !== "" && window.location.pathname === contextPath + "/secure/nodeManager/nodes") {
-            var obj = JSON.parse(param);
+        if (window.location.pathname === contextPath + "/secure/nodeManager/nodes") {
+            const obj = parseNodeScoreFilter(window.location.hash);
             var score = obj.score
 
             var result = true
@@ -693,6 +700,9 @@ function reloadTable(gridId, nodeIds, scores) {
 
 function createNodeTable(gridId, nodeIds, refresh, scores) {
   var tableWrapper = "#" + gridId + "_wrapper"
+  function isKnownScore(scoreId) {
+    return scores.some((score) => score.id === scoreId);
+  }
   var allColumns = {
       "Node ID" :
       { "data": "id"
@@ -739,7 +749,7 @@ function createNodeTable(gridId, nodeIds, refresh, scores) {
       function(scoreId) {
         var score = scores.find((element) => element.id === scoreId);
         var scoreName = score !== undefined ? score.name : scoreId;
-        var title = scoreName + " Score";
+        const title = escapeHTML(scoreName) + " Score";
         return { "data": function ( row, type, val, meta ) {
                                if (type === 'set') {
                                  return;
@@ -932,7 +942,7 @@ function createNodeTable(gridId, nodeIds, refresh, scores) {
 
 
     var cache = JSON.parse(cacheColumns).filter(function(c) {
-      return c !== null && (allColumnsKeys.includes(c.title) || (c.data !== undefined && c.data.startsWith("software")) || c.title.startsWith("Property") || c.title.endsWith(" Score") )
+      return c !== null && (allColumnsKeys.includes(c.title) || (c.data !== undefined && c.data.startsWith("software")) || c.title.startsWith("Property") || (c.title.endsWith(" Score") && isKnownScore(c.value)) )
     })
     columns = cache.map(function(c) {
       if (c.title.startsWith("Property")) {
@@ -954,30 +964,19 @@ function createNodeTable(gridId, nodeIds, refresh, scores) {
   var colTitle = columns.map(function(c) { return c.title})
   dynColumns = allColumnsKeys.filter(function(c) { return !(colTitle.includes(c))})
 
-  var param = filterXSS(decodeURIComponent(window.location.hash.substring(1)));
-  if (param !== "") {
-    try {
-      var obj = JSON.parse(param);
-      var score = obj.score
-      if (score !== undefined) {
-            var scoreColumn = columns.find(a => a.data == "score.score");
-            if (scoreColumn === undefined) {
-              columns.push(allColumns["Score"])
-            }
+  const obj = parseNodeScoreFilter(window.location.hash);
+  if (obj.score !== undefined) {
+    const scoreColumn = columns.find(a => a.data == "score.score");
+    if (scoreColumn === undefined) {
+      columns.push(allColumns["Score"])
+    }
+  }
+  if (obj.scoreDetails != null) {
+    for (const scoreId of Object.keys(obj.scoreDetails).filter(isKnownScore)) {
+      const scoreColumn = columns.find(a => a.value == scoreId);
+      if (scoreColumn === undefined) {
+        columns.push(allColumns["Score details"](scoreId))
       }
-
-
-      var scoreDetails = obj.scoreDetails
-      if (scoreDetails !== undefined) {
-        for (const [scoreId, value] of Object.entries(scoreDetails)) {
-            var scoreColumn = columns.find(a => a.value == scoreId);
-            if (scoreColumn === undefined) {
-              columns.push(allColumns["Score details"](scoreId))
-            }
-        }
-      }
-    } catch(e) {
-
     }
   }
   var params = {
