@@ -277,10 +277,6 @@ class ArchiveApi(
       }
 
       val headers = List(
-        ("Pragma", "public"),
-        ("Expires", "0"),
-        ("Cache-Control", "must-revalidate, post-check=0, pre-check=0"),
-        ("Cache-Control", "public"),
         ("Content-Description", "File Transfer"),
         ("Content-type", "application/octet-stream"),
         ("Content-Disposition", s"""attachment; filename="${rootDirName}.zip""""),
