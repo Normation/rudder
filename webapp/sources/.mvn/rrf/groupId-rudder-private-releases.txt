@@ -1,0 +1,2 @@
+# rudder-private-releases is queried only for these groupIds (Maven Resolver groupId filter, enabled in ../maven.config)
+com.normation
