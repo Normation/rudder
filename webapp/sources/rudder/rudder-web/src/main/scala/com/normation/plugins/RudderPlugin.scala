@@ -388,7 +388,7 @@ class PluginsServiceImpl(
     rudderPackageService.update()
   }
 
-  override def list(): IOResult[Chunk[Plugin]] = {
+  override def list()(using maxNodes: Option[Int]): IOResult[Chunk[Plugin]] = {
     // We need to merge existing plugins with remote ones. It's completely legit
     // to have purely local plugins, unknown from rudder-package cli.
     rudderPackageService
@@ -435,7 +435,7 @@ class PluginsServiceImpl(
    * Get the list of locally loaded plugins and merge their def
    * with the provided one.
    */
-  private def mergePluginDef(p: RudderPackagePlugin): Plugin = {
+  private def mergePluginDef(p: RudderPackagePlugin)(using maxNodes: Option[Int]): Plugin = {
     implicit val rudderVersion: String = rudderFullVersion
     pluginDefs
       .get(PluginName("rudder-plugin-" + p.name)) // rudder package name does not have the prefix used in names
@@ -447,9 +447,9 @@ class PluginsServiceImpl(
 
         // rudder package only provides license dates, the other fields come from the plugin license when there is one
         val license = pluginDef.currentLicense
-        implicit val softwareId: SoftwareId = license.map(_.softwareId).getOrElse(defaultValues.softwareId)
-        implicit val minVersion: MinVersion = license.map(_.minVersion).getOrElse(defaultValues.minVersion)
-        implicit val maxVersion: MaxVersion = license.map(_.maxVersion).getOrElse(defaultValues.maxVersion)
+        given softwareId: SoftwareId = license.map(_.softwareId).getOrElse(defaultValues.softwareId)
+        given minVersion: MinVersion = license.map(_.minVersion).getOrElse(defaultValues.minVersion)
+        given maxVersion: MaxVersion = license.map(_.maxVersion).getOrElse(defaultValues.maxVersion)
 
         p.transformInto[Plugin]
       }

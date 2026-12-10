@@ -45,10 +45,10 @@ import zio.*
 trait PluginService {
 
   def updateIndex(): IOResult[Option[RudderError]]
-  def list():        IOResult[Chunk[Plugin]]
-  def install(plugins:     Chunk[PluginId]): IOResult[Unit]
-  def remove(plugins:      Chunk[PluginId]): IOResult[Unit]
-  def updateStatus(status: PluginInstallStatus, plugins: Chunk[PluginId]): IOResult[Unit]
+  def list()(using maxNodes: Option[Int]): IOResult[Chunk[Plugin]]
+  def install(plugins:       Chunk[PluginId]): IOResult[Unit]
+  def remove(plugins:        Chunk[PluginId]): IOResult[Unit]
+  def updateStatus(status:   PluginInstallStatus, plugins: Chunk[PluginId]): IOResult[Unit]
 
 }
 
@@ -60,7 +60,7 @@ class InMemoryPluginService(ref: Ref[Map[PluginId, Plugin]]) extends PluginServi
     ZIO.none
   }
 
-  override def list(): UIO[Chunk[Plugin]] = {
+  override def list()(using maxNodes: Option[Int]): UIO[Chunk[Plugin]] = {
     ref.get.map(m => Chunk.fromIterable(m.values))
   }
 

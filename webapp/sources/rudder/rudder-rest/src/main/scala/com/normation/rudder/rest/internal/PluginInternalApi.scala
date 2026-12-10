@@ -107,17 +107,16 @@ class PluginInternalApi(
     val schema:                                                                                                API.ListPlugins.type = API.ListPlugins
     def process0(version: ApiVersion, path: ApiPath, req: Req, params: DefaultParams, authzToken: AuthzToken): LiftResponse         = {
       (for {
+        maxNodes <- maxNodes
         plugins  <- pluginService
-                      .list()
+                      .list()(using maxNodes)
                       .chainError("Could not get plugins list")
                       .tapError(err => ApplicationLoggerPure.Plugin.error(err.fullMsg))
-        maxNodes <- maxNodes
       } yield {
         /*
         'plugins' is obtained from the output of `rudder-package list --all --format=json`, which omits the maxNodes.
         this was the cause of https://issues.rudder.io/issues/28661 ; hence, we need to 'manually' define the maxNodes field
          */
-        given Option[Int] = maxNodes
         PluginsMetadata.fromPlugins[GlobalPluginsLicense.DateCounts](plugins).transformInto[JsonPluginsSystemDetails]
 
       }).toLiftResponseOne(params, schema, None)
