@@ -67,8 +67,10 @@ function createEventLogTable(gridId, data, contextPath, refresh, serverTimezone)
      * http://localhost:8081/rudder-web/secure/nodeManager/nodes#{"query":{"select":"node","composition":"and","where":[]}}
      * http://localhost:8081/rudder-web/secure/configurationManager/directiveManagement#{"directiveId":"1c99b738-742b-4444-a964-0759c9fc5b74"}
      */
-  const param = filterXSS(decodeURIComponent(window.location.hash.substring(1)));
-  const filterCriteria = Object.keys(param).length === 0 ? {} : JSON.parse(param);
+  let filterCriteria = {};
+  try {
+    filterCriteria = JSON.parse(decodeURIComponent(window.location.hash.substring(1))) || {};
+  } catch(e) {}
 
   var columns = [ {
     "width"       : "10%"
