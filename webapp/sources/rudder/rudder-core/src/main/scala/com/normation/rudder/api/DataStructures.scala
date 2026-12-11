@@ -137,6 +137,13 @@ trait CompareToken {
 sealed trait ApiTokenHash extends CompareToken {
   override def toString: String = "[REDACTED ApiTokenHash]"
 
+  def toStringWithVersion: String = {
+    this match {
+      case ApiTokenHash.V2(_) => RedactedApiTokenHash.redactedV2
+      case _                  => RedactedApiTokenHash.redactedV1
+    }
+  }
+
   override def equalsToken(token: ApiTokenHash) = {
     (this, token) match {
       case (ApiTokenHash.V2(a), ApiTokenHash.V2(b)) => MessageDigest.isEqual(a.getBytes(), b.getBytes())
@@ -160,6 +167,14 @@ sealed trait ApiTokenHash extends CompareToken {
       case _                  => 1
     }
   }
+
+  def schemaVersion: ApiAccountSchemaVersion = {
+    this match {
+      case ApiTokenHash.V2(_) => ApiAccountSchemaVersion.V2
+      case _                  => ApiAccountSchemaVersion.V1
+    }
+  }
+
 }
 
 object ApiTokenHash {
@@ -198,6 +213,43 @@ object ApiTokenHash {
 
   def disabled(): ApiTokenHash = {
     Disabled
+  }
+}
+
+sealed trait RedactedApiTokenHash {
+  def schemaVersion: ApiAccountSchemaVersion
+}
+
+object RedactedApiTokenHash {
+  private case class Hash(hash: ApiTokenHash) extends RedactedApiTokenHash {
+    override def toString:      String                  = hash.toStringWithVersion
+    override def schemaVersion: ApiAccountSchemaVersion = hash.schemaVersion
+  }
+  private case object RedactedV1              extends RedactedApiTokenHash {
+    override def toString:      String                  = redactedV1
+    override def schemaVersion: ApiAccountSchemaVersion = ApiAccountSchemaVersion.V1
+  }
+  private case object RedactedV2              extends RedactedApiTokenHash {
+    override def toString:      String                  = redactedV2
+    override def schemaVersion: ApiAccountSchemaVersion = ApiAccountSchemaVersion.V2
+  }
+
+  val redactedV1 = "[REDACTED V1 ApiTokenHash]"
+  val redactedV2 = "[REDACTED V2 ApiTokenHash]"
+
+  def apply(token: String): RedactedApiTokenHash = {
+    token.trim match {
+      case `redactedV1` => RedactedV1
+      case `redactedV2` => RedactedV2
+      case unredacted   => Hash(ApiTokenHash.fromHashValue(unredacted))
+    }
+  }
+
+  def apply(schemaVersion: ApiAccountSchemaVersion): RedactedApiTokenHash = {
+    schemaVersion match {
+      case ApiAccountSchemaVersion.V1 => RedactedV1
+      case ApiAccountSchemaVersion.V2 => RedactedV2
+    }
   }
 }
 
@@ -612,7 +664,7 @@ object ApiAccountSchemaVersion {
 /**
  * An API principal
  */
-final case class ApiAccount(
+final case class ApiAccountWithToken(
     id:   ApiAccountId,
     kind: ApiAccountKind, // Authentication token. It is a mandatory value, and can't be ""
     // If a token should be revoked, use isEnabled = false.
@@ -639,3 +691,31 @@ final case class ApiAccount(
     case _: SystemToken  => creationDate
   }
 }
+
+object ApiAccountWithToken {
+  given transformer: Transformer[ApiAccountWithToken, ApiAccount] = {
+    Transformer
+      .define[ApiAccountWithToken, ApiAccount]
+      .enableMethodAccessors
+      .withFieldComputed(
+        _.tokenSchemaVersion,
+        _.token.authenticationHash.map(_.schemaVersion)
+      )
+      .buildTransformer
+  }
+}
+
+case class ApiAccount(
+    id:                  ApiAccountId,
+    kind:                ApiAccountKind, // Authentication token. It is a mandatory value, and can't be ""
+    // If a token should be revoked, use isEnabled = false.
+    name:                ApiAccountName, // used in event log to know who did actions.
+    // present if the token for this account has been created and None otherwise
+    tokenSchemaVersion:  Option[ApiAccountSchemaVersion],
+    tokenGenerationDate: Instant,
+    description:         String,
+    isEnabled:           Boolean,
+    creationDate:        Instant,
+    lastAuthentication:  AccountLastAuthentication,
+    tenants:             TenantAccessGrant
+) {}

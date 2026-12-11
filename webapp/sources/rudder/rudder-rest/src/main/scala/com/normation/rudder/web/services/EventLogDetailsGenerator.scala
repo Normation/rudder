@@ -312,7 +312,7 @@ class EventLogDetailsGenerator(
               <b class="action">Show</b>
               raw technical details
             </button>
-            <pre id={preId} style="display:none;" class="technical-details">{
+              <pre id={preId} style="display:none;" class="technical-details">{
               event.details.map(n => xmlPretty.format(n) + "\n")
             }</pre>
         }
@@ -1018,7 +1018,16 @@ class EventLogDetailsGenerator(
                     </ul>{
                     (
                       "#name" #> mapSimpleDiff(apiAccountDiff.modName) &
-                      "#token" #> mapSimpleDiff(apiAccountDiff.modToken) &
+                      "#token" #> {
+                        apiAccountDiff.modToken match {
+                          case Some(SimpleDiff("", _)) =>
+                            <ul class="evlogviewpad"><li><b>Token created</b></li></ul>
+                          case Some(_)                 =>
+                            <ul class="evlogviewpad"><li><b>Token regenerated</b></li></ul>
+                          case None                    =>
+                            <ul class="evlogviewpad"><li><b>Token value unchanged</b></li></ul>
+                        }
+                      } &
                       "#description *" #> mapSimpleDiff(apiAccountDiff.modDescription) &
                       "#isEnabled *" #> mapSimpleDiff(apiAccountDiff.modIsEnabled) &
                       "#tokenGenerationDate *" #> mapSimpleDiff(apiAccountDiff.modTokenGenerationDate) &
@@ -1385,7 +1394,6 @@ class EventLogDetailsGenerator(
 
     ("#id" #> apiAccount.id.value &
     "#name" #> apiAccount.name.value &
-    "#token" #> apiAccount.accountToken.flatMap(_.hash).flatMap(_.exposeHash()).getOrElse("") &
     "#description" #> apiAccount.description &
     "#isEnabled" #> apiAccount.isEnabled &
     "#creationDate" #> DateFormaterService.getDisplayDate(apiAccount.creationDate) &
@@ -1517,7 +1525,6 @@ class EventLogDetailsGenerator(
       <ul class="evlogviewpad">
         <li><b>Rudder ID: </b><value id="id"/></li>
         <li><b>Name:&nbsp;</b><value id="name"/></li>
-        <li><b>Token:&nbsp;</b><value id="token"/></li>
         <li><b>Description:&nbsp;</b><value id="description"/></li>
         <li><b>Enabled:&nbsp;</b><value id="isEnabled"/></li>
         <li><b>Creation date:&nbsp;</b><value id="creationDate"/></li>
