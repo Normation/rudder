@@ -575,7 +575,8 @@ enum TargetFilter {
 
 object TargetFilter {
   def parse(req: Req): TargetFilter = {
-    val targets = req.params.getOrElse("targets", List.empty).flatMap(_.split(",").toList)
+    // values in "groups" are really targets, except for special values. We default to a group id otherwise
+    val targets = req.params.getOrElse("groups", List.empty).flatMap(_.split(",").toList)
     if (targets.contains("all")) TargetFilter.All(targets.filterNot(_ == "all").flatMap(parseNonGroupRuleTarget))
     else TargetFilter.Targets(targets.flatMap(parseSimpleTargetOrNodeGroupId(_).toOption))
   }
@@ -599,7 +600,7 @@ private def parseSimpleTargetOrNodeGroupId(str: String): PureResult[SimpleTarget
 }
 
 private def parseNonGroupRuleTarget(str: String): Option[NonGroupRuleTarget] = {
-  // attempt to parse a "target" first because format is more specific
+  // reject some subtypes as there is no parser for the subtype
   RuleTarget.unserOne(str).toOption.flatMap {
     case target: NonGroupRuleTarget => Some(target)
     case _:      GroupTarget        => None

@@ -25,7 +25,7 @@ getGroupsCompliance targetFilter model =
             request
                 { method = "GET"
                 , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
-                , url = getUrl model [ "compliance", "summary", "groups" ] [ string "targets" (targetFilterString targetFilter) ]
+                , url = getUrl model [ "compliance", "summary", "groups" ] [ string "groups" (targetFilterString targetFilter) ]
                 , body = emptyBody
                 , expect = expectJson GetGroupsComplianceResult decodeGetGroupsCompliance
                 , timeout = Nothing
