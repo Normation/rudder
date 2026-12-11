@@ -157,7 +157,6 @@ specialGroupTargetIds category =
     category.elems
         |> List.filterMap (.target >> toGroupId)
         |> List.append (subElems |> List.concatMap specialGroupTargetIds)
-        |> List.append (subElems |> List.concatMap specialGroupTargetIds)
 
 
 targetFilterString : TargetFilterAll -> String
