@@ -49,6 +49,12 @@ impl AgentTestRunner {
             build_info: todo!(),
             force_audit: todo!(),
             policy_server_hash: todo!(),
+            policy_server_ca: todo!(),
+            bin_folder: todo!(),
+            http_cert: todo!(),
+            http_key: todo!(),
+            agent_cert: todo!(),
+            agent_key: todo!(),
         };
         let agent_state = AgentState::new(paths);
 

@@ -30,6 +30,8 @@ pub use output::*;
 pub struct Cli {
     #[command(subcommand)]
     pub command: Commands,
+    #[arg(long, action = clap::ArgAction::Count, global = true)]
+    pub verbose: u8,
 }
 
 #[derive(Subcommand, Debug)]
@@ -39,6 +41,8 @@ pub enum Commands {
         #[command(subcommand)]
         action: AgentAction,
     },
+    /// Rudder client
+    Client(commands::rudder_client::RudderClientArgs),
 }
 
 #[derive(Subcommand, Debug)]
@@ -53,6 +57,12 @@ pub enum AgentAction {
 // List of actions that require the agent to be enabled
 pub fn run() -> Result<ExitCode> {
     let cli = Cli::parse();
+    rudder_cli::logs::init(
+        cli.verbose,
+        false,
+        rudder_cli::logs::OutputFormat::Human,
+        None,
+    )?;
     let state = if std::env::consts::OS == "windows" {
         AgentState::windows()
     } else {
@@ -60,6 +70,26 @@ pub fn run() -> Result<ExitCode> {
     };
 
     match cli.command {
+        Commands::Client(x) => {
+            let out = Output::new(x.output);
+            let spinner = out.spinner("Waiting for policy server response...");
+            match rudder_client::call_curl(&state, &x) {
+                Ok(r) => {
+                    if let Some(s) = spinner {
+                        s.stop_with_symbol("✓");
+                    }
+                    out.msg(&serde_json::to_string_pretty(&r)?);
+                    Ok(ExitCode::SUCCESS)
+                }
+                Err(e) => {
+                    if let Some(s) = spinner {
+                        s.stop_with_symbol("❌");
+                    }
+                    out.error(&format!("{}", e));
+                    Ok(ExitCode::FAILURE)
+                }
+            }
+        }
         Commands::Agent { action } => match action {
             AgentAction::Disable(x) => agent_disable::run(&state, &x),
             AgentAction::Enable(x) => agent_enable::run(&state, &x),

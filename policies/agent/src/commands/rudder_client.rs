@@ -1,9 +1,14 @@
-use crate::{AgentState, Host, NodeId, OutputArgs, PolicyServer, Proxy};
-use anyhow::{Context, Result};
+use crate::{AgentState, Host, NodeId, Output, OutputArgs, PolicyServer, Proxy};
+use anyhow::{Context, Result, bail};
 use clap::Args;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use serde_json::{Deserializer, Serializer};
+use std::collections::HashMap;
 use std::ffi::OsString;
-use std::process::Command;
+use std::process::{Command, ExitCode};
 use std::str::FromStr;
+use tracing::debug;
 
 #[derive(Args, Debug)]
 pub struct RudderClientArgs {
@@ -13,7 +18,7 @@ pub struct RudderClientArgs {
 
     /// <user:password> Force use and password, take it from rudder.json by default
     #[arg(short = 'u')]
-    pub dav_credentials: String,
+    pub dav_credentials: Option<String>,
 
     /// Use ETag file to avoid redownloading unchanged file
     #[arg(short = 't')]
@@ -30,6 +35,10 @@ pub struct RudderClientArgs {
     /// Do not run anything, display the curl command instead
     #[arg(short = 'n')]
     pub dry_run: bool,
+
+    /// JSON format output
+    #[arg(long)]
+    pub json: bool,
 
     /// curl options
     #[arg(last = true)]
@@ -59,13 +68,29 @@ impl CommunicationMode {
     }
 }
 
-pub struct CurlOutput {}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HTTPOutput {
+    pub http_code: u16,
+    #[serde(rename = "exitcode")]
+    pub exit_code: u8,
+    #[serde(rename = "errormsg")]
+    pub error_msg: Option<String>,
+    //#[serde(flatten)]
+    //pub others: HashMap<String, serde_json::Value>
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CurlOutput {
+    pub output: HTTPOutput,
+    pub headers: HashMap<String, serde_json::Value>,
+}
 
-fn get_effective_policy_server_port_and_proxy(state: &AgentState) -> Result<(PolicyServer, Proxy)> {
+fn get_effective_policy_server_port_and_proxy(
+    state: &AgentState,
+) -> Result<(PolicyServer, Option<Proxy>)> {
     let mut ps: PolicyServer = state.policy_server().load()?.context(
         "No policy server configured, please run 'rudder agent policy-server' and retry",
     )?;
-    let mut proxy = Proxy::Disabled;
+    let mut proxy = None;
     if let Some(ac) = state.agent_conf().load()? {
         // The server config from agent.conf takes priority
         if let Some(server) = ac.server {
@@ -109,6 +134,10 @@ fn get_pinned_hash(state: &AgentState) -> Result<Option<String>> {
 }
 
 pub fn call_curl(state: &AgentState, request: &RudderClientArgs) -> Result<CurlOutput> {
+    // Sanity check
+    if request.curl_args.contains(&OsString::from("--output")) {
+        bail!("Rudder client does not support the use of '--output' in the 'curl args' option")
+    }
     // Build the URL
     let root = NodeId::from_str("root")?;
     let node_id = state
@@ -128,28 +157,32 @@ pub fn call_curl(state: &AgentState, request: &RudderClientArgs) -> Result<CurlO
         format!("https://{}{}", policy_server.host, request.endpoint)
     };
 
-    let mut curl = Command::new(state.paths.bin_folder.join("curl"));
+    let mut curl = Command::new("curl");
+    //let mut curl = Command::new(state.paths.bin_folder.join("curl"));
     curl.args([
         "--tlsv1.3",
+        "--silent",
         "--location",
         "--fail",
         "--connect-timeout",
         "10",
+        "--output",
+        "NUL",
         "--write-out",
         "{\"output\":%{json}, \"headers\":%{header_json}}",
     ]);
     match proxy {
-        Proxy::Disabled => {
-            curl.arg("--no-proxy");
+        None => {
+            curl.args(["--noproxy", "*"]);
         }
-        Proxy::Url(s) => {
+        Some(Proxy::Url(s)) => {
             curl.args(["--proxy", &s]);
         }
         _ => (),
     };
 
     let pinned_hash =
-        get_pinned_hash(&state).context("Could not retrieve the policy server pinned hash")?;
+        get_pinned_hash(state).context("Could not retrieve the policy server pinned hash")?;
     let policy_params = &state.policy_params().load()?;
 
     if state.paths.policy_server_ca.exists() {
@@ -175,19 +208,55 @@ pub fn call_curl(state: &AgentState, request: &RudderClientArgs) -> Result<CurlO
             "--key",
             &state.paths.agent_key.display().to_string(),
         ]);
-    } else if !request.dav_credentials.is_empty() {
-        curl.args(["--user", &request.dav_credentials]);
-    } else if let Some(pp) = policy_params {
-        if let (Some(u), Some(p)) = (pp.davuser(), pp.davpassword()) {
-            curl.args(["--user", &format!("{}:{}", u, p)]);
-        }
+    } else if let Some(creds) = &request.dav_credentials {
+        curl.args(["--user", creds]);
+    } else if let Some(pp) = policy_params
+        && let (Some(u), Some(p)) = (pp.davuser(), pp.davpassword())
+    {
+        curl.args(["--user", &format!("{}:{}", u, p)]);
     }
-    match CommunicationMode::new(&state)? {
+    match CommunicationMode::new(state)? {
         CommunicationMode::CertPinning => {
             match pinned_hash {
-                Some(h) => curl.args(["--pinnedpubkey", h, "--insecure"]),
+                Some(h) => curl.args(["--pinnedpubkey", &h, "--insecure"]),
                 None => curl.args(["--insecure"]),
             };
         }
+        CommunicationMode::CertValidation | CommunicationMode::CertValidationWithCustomCA => {
+            let http_cert = &state.paths.http_cert;
+            let http_key = &state.paths.http_key;
+            let default_ca = &state.paths.policy_server_ca;
+            if !(default_ca.exists() && http_cert.exists() && http_key.exists()) {
+                bail!(
+                    r#"Rudder agent communication mode set to https_with_cert_validation but some mandatory configuration files are missing.
+Make sure the following files are correct:'
+  agent HTTP certificate in:    '{}'
+  agent HTTP key in:            '{}'
+  CA chain path:                '{}'
+"#,
+                    http_cert.display(),
+                    http_key.display(),
+                    default_ca.display()
+                )
+            }
+        }
+    }
+
+    curl.args([url]);
+
+    debug!("Running curl command:{curl:?}");
+    let output = &curl.output().context("Failed to run the curl binary")?;
+    debug!("{:#?}", output);
+    match serde_json::from_slice::<CurlOutput>(&output.stdout) {
+        Ok(x) => Ok(x),
+        Err(e) => bail!(
+            "The curl command output could not be parsed: {e}\n\
+            status: {}\n\
+            stdout: {}\n\
+            stderr: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
     }
 }

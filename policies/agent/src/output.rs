@@ -10,7 +10,7 @@ pub struct OutputArgs {
     pub quiet: bool,
 
     /// No color output
-    #[arg(short = 'c')]
+    #[arg(long)]
     pub no_color: bool,
 }
 
@@ -32,6 +32,12 @@ impl Output {
             Some(Animation::start(msg.to_string()))
         } else {
             None
+        }
+    }
+
+    pub fn msg(&self, msg: &str) {
+        if !self.quiet {
+            println!("{}", msg);
         }
     }
 

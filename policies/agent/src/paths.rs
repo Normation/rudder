@@ -31,7 +31,7 @@ impl Paths {
             policy_server_hash: opt.join("lib/ssl/policy_server_hash"),
             disable_agent: opt.join("etc/disable-agent"),
             agent_conf: opt.join("etc/agent.conf"),
-            policy_server: var.join("cf-engine-community/policy_server.dat"),
+            policy_server: var.join("cfengine-community/policy_server.dat"),
             policy_server_ca: var.join("lib/ssl/policy_server_ca.pem"),
             rudder_json: var.join("cfengine-community/inputs/rudder.json"),
             build_info: var.join("share/versions/rudder-agent-version"),

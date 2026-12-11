@@ -29,7 +29,6 @@ impl fmt::Display for RawValue {
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
 #[serde(untagged)]
 pub enum Proxy {
-    Disabled,
     System,
     Url(String),
 }
@@ -39,7 +38,6 @@ impl FromStr for Proxy {
 
     fn from_str(s: &str) -> std::prelude::v1::Result<Self, Self::Err> {
         Ok(match s {
-            "" => Proxy::Disabled,
             "system" => Proxy::System,
             _ => Proxy::Url(s.to_string()),
         })
@@ -52,7 +50,7 @@ pub struct AgentConf {
     pub cert_validation: bool,
     #[serde(default)]
     pub https_port: Option<u16>,
-    pub https_proxy: Proxy,
+    pub https_proxy: Option<Proxy>,
     #[serde(default)]
     pub https_only: bool,
     #[serde(default)]
@@ -63,16 +61,12 @@ pub struct AgentConf {
     pub other: BTreeMap<String, RawValue>,
 }
 
-fn default_https_port() -> u16 {
-    443
-}
-
 impl Default for AgentConf {
     fn default() -> Self {
         AgentConf {
             cert_validation: false,
             https_port: None,
-            https_proxy: Proxy::Disabled,
+            https_proxy: None,
             https_only: true,
             inventory: Some("fusion".to_string()),
             server: None,
@@ -193,11 +187,25 @@ mod tests {
         assert!(a.cert_validation);
         assert_eq!(a.https_port, None);
         assert_eq!(
-            a.https_proxy,
+            a.https_proxy.unwrap(),
             Proxy::Url("https://proxy.example.com:3128".to_string())
         );
         assert!(a.https_only);
         assert_eq!(a.other.get("test").unwrap(), &RawValue::Bool(true));
+    }
+
+    #[test]
+    fn parses_empty_legacy_format() {
+        let a: AgentConf = AgentConf::load(
+            r#"
+# some comments
+"#,
+        )
+        .unwrap();
+        assert!(!a.cert_validation);
+        assert_eq!(a.https_port, None);
+        assert_eq!(a.https_proxy, None);
+        assert!(!a.https_only);
     }
 
     #[test]
@@ -215,7 +223,7 @@ test =    true
         assert!(a.cert_validation);
         assert_eq!(a.https_port, None);
         assert_eq!(
-            a.https_proxy,
+            a.https_proxy.unwrap(),
             Proxy::Url("https://proxy.example.com:3128".to_string())
         );
         assert!(a.https_only);
@@ -264,7 +272,7 @@ inventory=fusion
         assert!(!a.cert_validation);
         assert!(!a.https_only);
         assert_eq!(a.https_port, Some(443));
-        assert_eq!(a.https_proxy, Proxy::Disabled);
+        assert_eq!(a.https_proxy, None);
         assert_eq!(a.inventory, Some("fusion".to_string()));
         assert_eq!(a.server, None);
     }

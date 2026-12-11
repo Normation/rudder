@@ -10,6 +10,7 @@ use std::fs;
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
+use tracing::debug;
 
 /// Generic type to read/write flag files
 #[derive(Debug, Clone)]
@@ -69,8 +70,10 @@ where
     /// Returns Ok(None) if the target file does not exist yet
     pub fn load(&self) -> Result<Option<T>> {
         if !self.path.exists() {
+            debug!("Config file '{}' does not exist", self.path.display());
             Ok(None)
         } else {
+            debug!("Loading config file '{}'", self.path.display());
             let raw = std::fs::read_to_string(&self.path)
                 .with_context(|| format!("Could not read TextFile '{}'", self.path.display()))?;
             let content = raw.trim();
@@ -79,6 +82,7 @@ where
     }
 
     pub fn save(&self, value: &str) -> Result<()> {
+        debug!("Writing config file '{}'", self.path.display());
         std::fs::write(&self.path, value).with_context(|| {
             format!(
                 "Could not write data '{}' to the TextFile '{}'",
