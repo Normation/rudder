@@ -163,10 +163,10 @@ class TestRestPluginInfo extends Specification with JsonSpecMatcher {
       new PluginService {
         override def updateIndex(): IOResult[Option[RudderError]] = ref.set(true).as(None)
 
-        override def list(): IOResult[Chunk[Plugin]] = ???
-        override def install(plugins:     Chunk[PluginId]): IOResult[Unit] = ???
-        override def remove(plugins:      Chunk[PluginId]): IOResult[Unit] = ???
-        override def updateStatus(status: PluginInstallStatus, plugins: Chunk[PluginId]): IOResult[Unit] = ???
+        override def list()(using maxNodes: Option[Int]): IOResult[Chunk[Plugin]] = ???
+        override def install(plugins:       Chunk[PluginId]): IOResult[Unit] = ???
+        override def remove(plugins:        Chunk[PluginId]): IOResult[Unit] = ???
+        override def updateStatus(status:   PluginInstallStatus, plugins: Chunk[PluginId]): IOResult[Unit] = ???
 
       },
       () => ref.get.runNow

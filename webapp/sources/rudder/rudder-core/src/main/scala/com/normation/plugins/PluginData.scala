@@ -218,6 +218,10 @@ sealed abstract class GlobalPluginsLicense[EndDate](
     ) {}
   }
 
+  def withMaxNodes(maxNodes: Option[Int]): GlobalPluginsLicense[EndDate] = {
+    new GlobalPluginsLicense[EndDate](licensees, startDate, endDate, maxNodes) {}
+  }
+
   private def isDefined = licensees.isDefined || startDate.isDefined || endDate.isDefined || maxNodes.isDefined
 }
 

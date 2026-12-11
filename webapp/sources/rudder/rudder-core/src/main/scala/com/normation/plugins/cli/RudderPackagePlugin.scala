@@ -77,11 +77,12 @@ object RudderPackagePlugin {
       * Plugin license information is passed down from Webapp context
       * (registered plugins), as it is not returned by rudder-package
       */
-    implicit def transformer(implicit
+    implicit def transformer(using
         licensee:   Licensee,
         softwareId: SoftwareId,
         minVersion: MinVersion,
-        maxVersion: MaxVersion
+        maxVersion: MaxVersion,
+        maxNodes:   Option[Int]
     ): Transformer[LicenseInfo, PluginLicense] = {
       Transformer
         .define[LicenseInfo, PluginLicense]
@@ -89,7 +90,7 @@ object RudderPackagePlugin {
         .withFieldConst(_.softwareId, softwareId)
         .withFieldConst(_.minVersion, minVersion)
         .withFieldConst(_.maxVersion, maxVersion)
-        .withFieldConst(_.maxNodes, MaxNodes.unlimited)
+        .withFieldConst(_.maxNodes, MaxNodes(maxNodes))
         .withFieldConst(_.others, Map.empty[String, String])
         .buildTransformer
     }

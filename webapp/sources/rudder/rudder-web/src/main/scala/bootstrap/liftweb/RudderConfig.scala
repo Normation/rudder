@@ -2430,7 +2430,7 @@ object RudderConfigInit {
           ),
           new InventoryApi(inventoryWatcher, better.files.File(INVENTORY_DIR_INCOMING)),
           new PluginApi(pluginSettingsService, pluginSystemService, PluginsInfo.pluginJsonInfos.succeed),
-          new PluginInternalApi(pluginSystemService),
+          new PluginInternalApi(pluginSystemService, PluginsInfo.maxNodes.succeed),
           new RecentChangesAPI(recentChangesService),
           new RulesInternalApi(ruleInternalApiService, ruleApiService13),
           new GroupsInternalApi(groupInternalApiService),
