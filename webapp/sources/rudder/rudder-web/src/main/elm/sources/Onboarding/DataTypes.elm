@@ -1,31 +1,21 @@
 module Onboarding.DataTypes exposing (..)
 
-import Http exposing (Error)
-import List exposing (..)
+import Http
+import Onboarding.PluginData exposing (LicenseGlobal, Plugin, PluginMetadata)
 
 
-type Section
+type alias Model =
+    { contextPath : String
+    , currentTab : Tab
+    }
+
+
+type Tab
     = Welcome
-    | Account SectionState AccountSettings {- | Metrics SectionState MetricsState -}
-    | GettingStarted SectionState
-
-
-type SectionState
-    = Default
-    | Visited
-    | Completed
-    | Warning
-
-
-type MetricsState
-    = NotDefined
-
-
-
-{- | NoMetrics
-   | Minimal
-   | Complete
--}
+    | ConfigureLicense AccountSettings
+    | NoLicense
+    | Offline
+    | Success LicenseGlobal (List Plugin)
 
 
 type alias AccountSettings =
@@ -34,22 +24,14 @@ type alias AccountSettings =
     }
 
 
-type alias Model =
-    { contextPath : String
-    , sections : List Section
-    , activeSection : Int
-    , animation : Bool
-    , saveAccountFlag : Bool
-    , saveMetricsFlag : Bool
-    }
-
-
 type Msg
-    = ChangeActiveSection Int
-    | GoToLast
-    | UpdateSection Int Section
-    | GetAccountSettings (Result Error AccountSettings) {- | GetMetricsSettings  (Result Error MetricsState   ) -}
-    | PostAccountSettings (Result Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
-    | SetupDone (Result Error Bool)
-    | SaveAction
-    | Redirect
+    = ApiCall (Cmd Msg)
+    | SkipLicenseConfiguration
+    | ChooseOnlineConfiguration
+    | CheckAccessToRepository (Result Http.Error String)
+    | UpdateAccountSettingsLicenseId String
+    | UpdateAccountSettingsPassword String
+    | SubmitLicenseCredentials
+    | PostAccountSettings (Result Http.Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
+    | ApiGetPlugins (Result Http.Error PluginMetadata)
+    | SetupDone (Result Http.Error Bool)

@@ -1,0 +1,58 @@
+<lift:surround with="common-layout" at="content">
+    <head>
+        <title>Rudder - Onboarding</title>
+        <script data-lift="with-cached-resource" src="/javascript/rudder/elm/rudder-onboarding.js"></script>
+        <link rel="stylesheet" data-lift="with-cached-resource" href="/style/rudder/rudder-settings.css" />
+    </head>
+
+    <div data-lift="administration.Settings.body">
+        <div class="rudder-template">
+            <div class="one-col">
+                <div class="main-header">
+                    <div class="header-title">
+                    </div>
+                </div>
+                <div class="main-navbar">
+                </div>
+                <div class="one-col-main">
+                    <div class="template-main">
+                        <div class="main-container">
+                            <div class="main-details">
+                                <div id="settingsTabContent" class="tab-content">
+                                    <div id="welcomeSetupTab" class="tab-pane active show">
+                                        <div>
+                                            <div class="d-flex h-100">
+                                                <div class="template-sidebar sidebar-left h-100"></div>
+                                                <div class="template-main h-100">
+                                                    <div class="main-container">
+                                                        <div class="main-details pt-5">
+                                                            <div class="wizard-section">
+                                                                <div id="onboarding"></div>
+                                                                <script data-lift="with-nonce">
+                                                                    $(document).ready(function () {
+                                                                        var main = document.getElementById("onboarding")
+                                                                        var initValues = {
+                                                                            contextPath : "/rudder"
+                                                                        };
+                                                                        var app  = Elm.Onboarding.init({node: main, flags: initValues});
+                                                                        app.ports.errorNotification.subscribe(function (str) {
+                                                                            createErrorNotification(str)
+                                                                        });
+                                                                    })
+                                                                </script>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</lift:surround>

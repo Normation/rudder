@@ -1,26 +1,11 @@
-port module Onboarding exposing (update)
+port module Onboarding exposing (..)
 
 import Browser
-import Browser.Navigation
-import List
-import List.Extra
-import Maybe.Extra
-import Onboarding.ApiCalls exposing (..)
-import Onboarding.DataTypes exposing (..)
-import Onboarding.Init exposing (init, subscriptions)
+import Http exposing (Error(..))
+import Onboarding.ApiCalls exposing (getPluginInfos, postAccountSettings)
+import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..), Tab(..))
+import Onboarding.PluginData exposing (LicenseGlobal)
 import Onboarding.View exposing (view)
-import Process
-import Result
-import Task
-
-
-
---
--- Port for interacting with external JS
---
-
-
-port successNotification : String -> Cmd msg
 
 
 port errorNotification : String -> Cmd msg
@@ -35,172 +20,133 @@ main =
         }
 
 
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.none
+
+
+noGlobalLicense : LicenseGlobal
+noGlobalLicense =
+    { licensees = Nothing
+    , startDate = Nothing
+    , endDates = Nothing
+    , maxNodes = Nothing
+    }
+
+
+emptyLicenseCredentials : AccountSettings -> Bool
+emptyLicenseCredentials { username, password } =
+    ((username == Nothing) || (username == Just "")) && ((password == Nothing) || (password == Just ""))
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        ChangeActiveSection index ->
-            let
-                activeSection =
-                    List.Extra.getAt index model.sections
+        ApiCall cmd ->
+            ( model, cmd )
 
-                newSections =
-                    case activeSection of
-                        Just s ->
-                            case s of
-                                Account state settings ->
-                                    let
-                                        newState =
-                                            if state == Default then
-                                                Visited
+        SkipLicenseConfiguration ->
+            ( { model | currentTab = NoLicense }, Cmd.none )
 
-                                            else
-                                                state
+        ChooseOnlineConfiguration ->
+            -- fixme make getRepository work so that we can do (model, (getRepository model |> ApiCall)) instead
+            ( { model | currentTab = ConfigureLicense (AccountSettings Nothing Nothing) }, Cmd.none )
 
-                                        newSection =
-                                            Account newState settings
-                                    in
-                                    List.Extra.setAt index newSection model.sections
+        CheckAccessToRepository (Ok _) ->
+            ( { model | currentTab = ConfigureLicense (AccountSettings Nothing Nothing) }, Cmd.none )
 
-                                {- Metrics state setting  ->
-                                   let
-                                     newState   = if state == Default then Visited else state
-                                     newSection = Metrics newState setting
-                                   in
-                                     List.Extra.setAt index newSection model.sections
-                                -}
-                                _ ->
-                                    model.sections
+        CheckAccessToRepository (Err err) ->
+            processApiError "checking access to repository.rudder.io" err model
 
-                        Nothing ->
-                            model.sections
-            in
-            ( { model | activeSection = index, sections = newSections, animation = False }, Cmd.none )
+        UpdateAccountSettingsLicenseId username ->
+            case model.currentTab of
+                ConfigureLicense accountSettings ->
+                    ( { model | currentTab = ConfigureLicense { accountSettings | username = Just username } }, Cmd.none )
 
-        GoToLast ->
-            ( { model | activeSection = List.length model.sections - 1 }, setupDone model True )
+                _ ->
+                    ( model, Cmd.none )
 
-        UpdateSection index newSection ->
-            let
-                ( newModel, cmd ) =
-                    case ( index, model.animation ) of
-                        ( 2, False ) ->
-                            ( { model | sections = List.Extra.setAt index newSection model.sections, animation = True }, Process.sleep 500 |> Task.perform (always (ChangeActiveSection 3)) )
+        UpdateAccountSettingsPassword password ->
+            case model.currentTab of
+                ConfigureLicense accountSettings ->
+                    ( { model | currentTab = ConfigureLicense { accountSettings | password = Just password } }, Cmd.none )
 
-                        ( 2, True ) ->
-                            ( model, Cmd.none )
+                _ ->
+                    ( model, Cmd.none )
 
-                        _ ->
-                            ( { model | sections = List.Extra.setAt index newSection model.sections }, Cmd.none )
-            in
-            ( newModel, cmd )
+        SubmitLicenseCredentials ->
+            case model.currentTab of
+                ConfigureLicense accountSettings ->
+                    if accountSettings |> emptyLicenseCredentials then
+                        --fixme error section under the form
+                        ( model, errorNotification "Your license credentials are empty" )
 
-        GetAccountSettings res ->
-            case res of
-                Ok s ->
-                    let
-                        newState =
-                            if Maybe.Extra.isNothing s.username && Maybe.Extra.isNothing s.password then
-                                Default
+                    else
+                        ( model, postAccountSettings model accountSettings )
 
-                            else
-                                Completed
+                _ ->
+                    ( model, Cmd.none )
 
-                        newSection =
-                            Account newState (AccountSettings s.username s.password)
+        PostAccountSettings (Ok _) ->
+            ( model, getPluginInfos model )
 
-                        newSections =
-                            List.Extra.setAt 1 newSection model.sections
+        PostAccountSettings (Err err) ->
+            processApiError "posting account settings" err model
 
-                        newModel =
-                            { model | sections = newSections }
-                    in
-                    ( newModel, Cmd.none )
+        ApiGetPlugins (Ok pluginMetadata) ->
+            case pluginMetadata.license of
+                Nothing ->
+                    --fixme error section under the form
+                    ( model, errorNotification "Incorrect license credentials" )
 
-                Err _ ->
-                    ( model, errorNotification "Error while fetching account credentials" )
+                Just license ->
+                    if license == noGlobalLicense then
+                        --fixme error section under the form
+                        ( model, errorNotification "Incorrect license credentials" )
 
-        {-
-           GetMetricsSettings res ->
-             case res of
-               Ok s ->
-                 let
-                   newState    = case s of
-                     NotDefined -> Default
-                     _          -> Completed
-                   newSection  = Metrics newState s
-                   newSections = List.Extra.setAt 2 newSection model.sections
-                   newModel    = {model | sections = newSections}
-                 in
-                   (newModel, Cmd.none)
-               Err _ ->
-                 (model, (errorNotification "Error while fetching metrics"))
-        -}
-        PostAccountSettings res ->
-            let
-                flag =
-                    case res of
-                        Ok _ ->
-                            True
+                    else
+                        ( { model | currentTab = Success license pluginMetadata.plugins }, Cmd.none )
 
-                        Err _ ->
-                            False
-            in
-            ( { model | saveAccountFlag = flag }, setupDone model True )
+        ApiGetPlugins (Err err) ->
+            processApiError "fetching license and plugin settings" err model
 
-        {-
-           PostMetricsSettings res ->
-             let
-               flag = case res of
-                 Ok _  -> True
-                 Err _ -> False
-             in
-               ({ model | saveMetricsFlag = flag}, setupDone model True)
-        -}
-        SetupDone _ ->
-            ( model, Cmd.batch [ actionsAfterSaving model, Task.perform (always Redirect) (Process.sleep 3000) ] )
+        SetupDone (Ok _) ->
+            --todo
+            ( model, Cmd.none )
 
-        Redirect ->
-            ( model, Browser.Navigation.load (model.contextPath ++ "/secure/index.html") )
-
-        SaveAction ->
-            let
-                accountSettings =
-                    case List.Extra.getAt 1 model.sections of
-                        Just s ->
-                            case s of
-                                Account _ settings ->
-                                    settings
-
-                                _ ->
-                                    AccountSettings Nothing Nothing
-
-                        Nothing ->
-                            AccountSettings Nothing Nothing
-
-                listActions =
-                    [ postAccountSettings model accountSettings ]
-            in
-            ( model, Cmd.batch listActions )
+        SetupDone (Err err) ->
+            processApiError "updating rudder_setup_done setting" err model
 
 
-actionsAfterSaving : Model -> Cmd Msg
-actionsAfterSaving model =
-    if model.saveAccountFlag == True && model.saveMetricsFlag == True then
-        -- SAVING SUCCESS
-        successNotification "Your changes have been saved. Redirecting to dashboard in a few seconds ..."
+processApiError : String -> Error -> Model -> ( Model, Cmd Msg )
+processApiError apiName err model =
+    let
+        message =
+            case err of
+                BadUrl url ->
+                    "The URL " ++ url ++ " was invalid"
 
-    else
-        -- ERROR WHILE SAVING
-        let
-            errMessage =
-                case ( model.saveAccountFlag, model.saveMetricsFlag ) of
-                    ( False, True ) ->
-                        "Error while saving account credentials"
+                Timeout ->
+                    "Unable to reach the server, try again"
 
-                    ( True, False ) ->
-                        "Error while saving metrics"
+                NetworkError ->
+                    "Unable to reach the server, check your network connection"
 
-                    _ ->
-                        "Error while saving your changes"
-        in
-        errorNotification errMessage
+                BadStatus 500 ->
+                    "The server had a problem, try again later"
+
+                BadStatus 400 ->
+                    "Verify your information and try again"
+
+                BadStatus _ ->
+                    "Unknown error"
+
+                BadBody errorMessage ->
+                    errorMessage
+    in
+    ( model, errorNotification ("Error when " ++ apiName ++ ", details: \n" ++ message) )
+
+
+init : { contextPath : String } -> ( Model, Cmd Msg )
+init flags =
+    ( Model flags.contextPath Welcome, Cmd.none )

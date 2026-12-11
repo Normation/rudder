@@ -1,9 +1,10 @@
-module Onboarding.JsonDecoder exposing (..)
+module Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginMetadata, decodeSetupDone)
 
-import Json.Decode as D exposing (Decoder, andThen, at, fail, string, succeed)
+import Json.Decode exposing (Decoder, andThen, at, bool, fail, int, list, map, maybe, string, succeed)
+import Json.Decode.Extra exposing (datetime)
 import Json.Decode.Pipeline exposing (optional, required)
-import Onboarding.DataTypes exposing (..)
-import String exposing (toLower)
+import Onboarding.DataTypes exposing (AccountSettings)
+import Onboarding.PluginData exposing (DateCount, LicenseGlobal, LicenseInfo, PluginInfo, PluginInfoError, PluginMetadata, PluginStatus(..), PluginType(..), PluginsInfo, toPlugin)
 
 
 decodeGetAccountSettings : Decoder AccountSettings
@@ -13,40 +14,125 @@ decodeGetAccountSettings =
 
 decodeAccountSettings : Decoder AccountSettings
 decodeAccountSettings =
-    D.succeed AccountSettings
-        |> optional "username" (D.map Just string) Nothing
-        |> optional "password" (D.map Just string) Nothing
-
-
-decodeGetMetricsSettings : Decoder MetricsState
-decodeGetMetricsSettings =
-    at [ "data" ] decodeMetricsSettings
+    succeed AccountSettings
+        |> optional "username" (map Just string) Nothing
+        |> optional "password" (map Just string) Nothing
 
 
 decodeSetupDone : Decoder Bool
 decodeSetupDone =
-    at [ "data", "settings", "rudder_setup_done" ] D.bool
+    at [ "data", "settings", "rudder_setup_done" ] bool
 
 
-decodeMetricsSettings : Decoder MetricsState
-decodeMetricsSettings =
-    at [ "settings" ]
-        (at [ "send_metrics" ] D.string
-            |> D.andThen
-                (\str ->
-                    case str of
-                        _ ->
-                            D.succeed NotDefined
-                 {- "not_defined" ->
-                      D.succeed NotDefined
-                    "no" ->
-                      D.succeed NoMetrics
-                    "minimal" ->
-                      D.succeed Minimal
-                    "complete" ->
-                      D.succeed Complete
-                    incorrectValue ->
-                      D.fail <| "Incorrect value: " ++ incorrectValue
-                 -}
-                )
+
+-- GET /pluginsinternal
+
+
+decodeGetPluginMetadata : Decoder PluginMetadata
+decodeGetPluginMetadata =
+    map
+        (\{ license, plugins } ->
+            { license = license
+            , plugins =
+                List.map toPlugin plugins
+            }
         )
+        decodeGetPluginsInfo
+
+
+decodeGetPluginsInfo : Decoder PluginsInfo
+decodeGetPluginsInfo =
+    at [ "data" ] decodePluginsInfo
+
+
+decodePluginsInfo : Decoder PluginsInfo
+decodePluginsInfo =
+    succeed PluginsInfo
+        |> optional "license" (maybe decodeLicenseGlobal) Nothing
+        |> required "plugins" (list decodePluginInfo)
+
+
+decodeLicenseGlobal : Decoder LicenseGlobal
+decodeLicenseGlobal =
+    succeed LicenseGlobal
+        |> optional "licensees" (maybe (list string)) Nothing
+        |> optional "startDate" (maybe datetime) Nothing
+        |> optional "endDates" (maybe (list decodeDateCount)) Nothing
+        |> optional "maxNodes" (maybe int) Nothing
+
+
+decodePluginInfo : Decoder PluginInfo
+decodePluginInfo =
+    succeed PluginInfo
+        |> required "id" string
+        |> required "name" string
+        |> required "description" string
+        |> required "abiVersion" string
+        |> required "pluginVersion" string
+        |> required "version" string
+        |> required "pluginType" decodePluginType
+        |> required "errors" (list decodePluginError)
+        |> required "status" decodePluginStatus
+        |> optional "statusMessage" (maybe string) Nothing
+        |> optional "license" (maybe decodeLicenseInfo) Nothing
+
+
+decodePluginType : Decoder PluginType
+decodePluginType =
+    string
+        |> andThen
+            (\s ->
+                case s of
+                    "webapp" ->
+                        succeed Webapp
+
+                    "integration" ->
+                        succeed Integration
+
+                    _ ->
+                        fail ("Unknown PluginType: " ++ s)
+            )
+
+
+decodePluginStatus : Decoder PluginStatus
+decodePluginStatus =
+    string
+        |> andThen
+            (\s ->
+                case s of
+                    "enabled" ->
+                        succeed StatusEnabled
+
+                    "disabled" ->
+                        succeed StatusDisabled
+
+                    "uninstalled" ->
+                        succeed StatusUninstalled
+
+                    _ ->
+                        fail ("Unknown PluginStatus: " ++ s)
+            )
+
+
+decodeLicenseInfo : Decoder LicenseInfo
+decodeLicenseInfo =
+    succeed LicenseInfo
+        |> required "licensee" string
+        |> required "allowedNodesNumber" int
+        |> required "supportedVersions" string
+        |> required "startDate" datetime
+        |> required "endDate" datetime
+
+
+decodeDateCount : Decoder DateCount
+decodeDateCount =
+    succeed DateCount
+        |> required "date" datetime
+        |> required "count" int
+
+
+decodePluginError : Decoder PluginInfoError
+decodePluginError =
+    succeed PluginInfoError
+        |> required "error" string
+        |> required "message" string

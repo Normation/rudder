@@ -1,10 +1,10 @@
 module Onboarding.ApiCalls exposing (..)
 
-import Http exposing (emptyBody, expectJson, header, jsonBody, request)
+import Http exposing (emptyBody, expectJson, expectString, header, jsonBody, request)
 import Json.Encode
-import Onboarding.DataTypes exposing (AccountSettings, MetricsState, Model, Msg(..))
-import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetMetricsSettings, decodeSetupDone)
-import Onboarding.JsonEncoder exposing (encodeAccountSettings, encodeMetricsSettings)
+import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..))
+import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginMetadata, decodeSetupDone)
+import Onboarding.JsonEncoder exposing (encodeAccountSettings)
 
 
 getUrl : Model -> String -> String
@@ -12,37 +12,12 @@ getUrl m url =
     m.contextPath ++ "/secure/api" ++ url
 
 
-getAccountSettings : Model -> Cmd Msg
-getAccountSettings model =
-    request
-        { method = "GET"
-        , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
-        , url = getUrl model "/plugins/settings"
-        , body = emptyBody
-        , expect = expectJson GetAccountSettings decodeGetAccountSettings
-        , timeout = Nothing
-        , tracker = Nothing
+getRepository : Model -> Cmd Msg
+getRepository model =
+    Http.get
+        { url = "https://elm-lang.org/assets/public-opinion.txt"
+        , expect = expectString CheckAccessToRepository
         }
-
-
-
-{-
-   getMetricsSettings : Model -> Cmd Msg
-   getMetricsSettings model =
-     let
-       req =
-         request
-           { method          = "GET"
-           , headers         = []
-           , url             = getUrl model "/settings/send_metrics"
-           , body            = emptyBody
-           , expect          = expectJson decodeGetMetricsSettings
-           , timeout         = Nothing
-           , withCredentials = False
-           }
-     in
-       send GetMetricsSettings req
--}
 
 
 postAccountSettings : Model -> AccountSettings -> Cmd Msg
@@ -58,24 +33,17 @@ postAccountSettings model accountSettings =
         }
 
 
-
-{-
-   postMetricsSettings : Model -> MetricsState -> Cmd Msg
-   postMetricsSettings model metrics =
-     let
-       req =
-         request
-           { method          = "POST"
-           , headers         = []
-           , url             = getUrl model "/settings/send_metrics"
-           , body            = jsonBody (encodeMetricsSettings metrics)
-           , expect          = expectJson decodeGetMetricsSettings
-           , timeout         = Nothing
-           , withCredentials = False
-           }
-     in
-       send PostMetricsSettings req
--}
+getPluginInfos : Model -> Cmd Msg
+getPluginInfos model =
+    request
+        { method = "GET"
+        , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
+        , url = getUrl model "/pluginsinternal"
+        , body = emptyBody
+        , expect = expectJson ApiGetPlugins decodeGetPluginMetadata
+        , timeout = Nothing
+        , tracker = Nothing
+        }
 
 
 setupDone : Model -> Bool -> Cmd Msg
