@@ -4,6 +4,7 @@
 mod cli;
 mod engine;
 use crate::cli::Cli;
+pub use engine::render_sandboxed_minijinja;
 use engine::{Engine, Mode};
 use rudder_module_type::ProtocolResult;
 use rudder_module_type::diff::diff;
