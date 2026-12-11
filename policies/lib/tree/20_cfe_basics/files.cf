@@ -251,6 +251,75 @@ bundle edit_line ensure_line_in_ini_section(section_name, line)
       comment       => "Insert line in section ${section_name}";
 }
 
+# Ensure that key=value is set in a section (INI-style)
+# It will create the section if it doesn't exist yet, uncomment a commented
+# definition of the key, or fix the value of an existing definition.
+#
+# Unlike the stdlib set_variable_values_ini:
+# * the region includes the section header, so a section header on the last line
+#   of the file still selects a region (CFEngine refuses an empty region at EOF);
+# * the key is inserted after the last non-empty line of the section, not after
+#   trailing empty lines;
+# * every inner promise reports through class_prefix, because CFEngine does not
+#   propagate inner edit_line results to the outer files promise.
+bundle edit_line ncf_ensure_key_value_in_ini_section(section, key, value, class_prefix)
+{
+  vars:
+      "escaped_section" string => escape("${section}");
+      "escaped_key"     string => escape("${key}");
+      "escaped_value"   string => escape("${value}");
+
+  classes:
+      "pass2" expression => "pass1";
+      "pass1" expression => "any";
+
+  insert_lines:
+      "[${section}]"
+        location => start,
+        classes  => classes_generic("${class_prefix}"),
+        comment  => "Insert section if it doesn't exist";
+
+    # only from the second pass, so that replace_patterns can first fix an existing definition
+    pass2::
+      "${key}=${value}"
+        select_region => ncf_ini_section("${escaped_section}"),
+        location      => ncf_after_last_non_empty_line,
+        classes       => classes_generic("${class_prefix}"),
+        comment       => "Insert ${key} in section ${section}";
+
+  replace_patterns:
+      "^\s*#\s*(${escaped_key}\s*=\s*.*)$"
+        select_region => ncf_ini_section("${escaped_section}"),
+        replace_with  => value("${key}=${value}"),
+        classes       => classes_generic("${class_prefix}"),
+        comment       => "Uncomment ${key} in section ${section} and set its value";
+
+      "^\s*(${escaped_key}\s*=\s*(?!${escaped_value}$).*)$"
+        select_region => ncf_ini_section("${escaped_section}"),
+        replace_with  => value("${key}=${value}"),
+        classes       => classes_generic("${class_prefix}"),
+        comment       => "Fix the value of ${key} in section ${section}";
+}
+
+# INI section [x], header line included: the region is never empty, even when the
+# header is the last line of the file.
+# x must already be escaped for use in a regex.
+body select_region ncf_ini_section(x)
+{
+  select_start            => "\[${x}\]\s*";
+  select_end              => "\[.*\]\s*";
+  include_start_delimiter => "true";
+  select_end_match_eof    => "true";
+}
+
+# Insert after the last non-empty line of the selected region
+body location ncf_after_last_non_empty_line
+{
+  select_line_matching => ".*\S.*";
+  before_after         => "after";
+  first_last           => "last";
+}
+
 # Ensure that a line is present in an xml tag
 # Won't create the tag if not there (we don't know where to put it)
 bundle edit_line ensure_line_in_xml_tag(tag_name, line)
