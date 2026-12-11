@@ -6,8 +6,19 @@ set -e
 
 cd "$(dirname "$0")"
 
+case "$#:${1-}" in
+  0:) loopback=false ;;
+  1:--loopback-only) loopback=true ;;
+  *) echo "Usage: $0 [--loopback-only]" >&2; exit 1 ;;
+esac
+
 echo "Installing /opt/rudder/bin/rudder-mcp"
 install -m 755 rudder-mcp /opt/rudder/bin/rudder-mcp
+# A new main.conf uses local Apache and API endpoints. Existing installations may use remote ones.
+if [ "${loopback}" = true ] || [ ! -e /opt/rudder/etc/rudder-mcp/main.conf ]; then
+  echo "Installing the loopback-only systemd drop-in"
+  install -D -m 644 10-rudder-mcp-loopback.conf /etc/systemd/system/rudder-mcp.service.d/10-rudder-mcp-loopback.conf
+fi
 # Keep the configuration on upgrade. World-readable whatever the umask: the service runs as a
 # throwaway user (DynamicUser)
 install -d -m 755 /opt/rudder/etc/rudder-mcp
