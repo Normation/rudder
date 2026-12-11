@@ -19,6 +19,7 @@ pub mod file_from_template_options_test; //todo windows support
 pub mod file_from_template_type_test;
 
 pub mod file_key_value_parameter_present_in_list_test;
+pub mod file_key_value_present_in_ini_section_test;
 
 pub mod file_replace_lines_test;
 
