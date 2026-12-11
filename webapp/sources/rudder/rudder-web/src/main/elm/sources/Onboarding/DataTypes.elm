@@ -1,5 +1,8 @@
 module Onboarding.DataTypes exposing (..)
 
+import Http
+import Onboarding.PluginData exposing (LicenseGlobal, Plugin, PluginMetadata)
+
 
 type alias Model =
     { contextPath : String
@@ -9,10 +12,26 @@ type alias Model =
 
 type Tab
     = Welcome
-    | ConfigureLicense
+    | ConfigureLicense AccountSettings
+    | NoLicense
     | Offline
-    | Success
+    | Success LicenseGlobal (List Plugin)
+
+
+type alias AccountSettings =
+    { username : Maybe String --- username == License ID
+    , password : Maybe String
+    }
 
 
 type Msg
-    = CheckAccessToRepository
+    = ApiCall (Cmd Msg)
+    | SkipLicenseConfiguration
+    | ChooseOnlineConfiguration
+    | CheckAccessToRepository (Result Http.Error String)
+    | UpdateAccountSettingsLicenseId String
+    | UpdateAccountSettingsPassword String
+    | SubmitLicenseCredentials
+    | PostAccountSettings (Result Http.Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
+    | ApiGetPlugins (Result Http.Error PluginMetadata)
+    | SetupDone (Result Http.Error Bool)

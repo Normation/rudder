@@ -35,6 +35,9 @@
                                                                             contextPath : "/rudder"
                                                                         };
                                                                         var app  = Elm.Onboarding.init({node: main, flags: initValues});
+                                                                        app.ports.errorNotification.subscribe(function (str) {
+                                                                            createErrorNotification(str)
+                                                                        });
                                                                     })
                                                                 </script>
                                                             </div>
