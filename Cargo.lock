@@ -25,9 +25,13 @@ dependencies = [
  "askama",
  "chrono",
  "clap",
+ "colored",
  "hostname",
+ "rstest",
+ "rudder_cli",
  "serde",
  "serde_json",
+ "tempfile",
  "toml",
  "tracing",
 ]

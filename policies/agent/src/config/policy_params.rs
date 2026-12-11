@@ -1,96 +1,101 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use toml::Value;
-
+use serde_json::{Map, Value};
+use std::fmt;
+use std::str::FromStr;
+/// This file is read only and either distributed by the policy server or by the initial policies
+/// The CLI should never modify it. As the format could change and the types are mostly legacy (with
+/// string such as "true" in the JSON), do not type or validate anything.
+/// Add typed field accessors for specific fields so the CLI can access them from an unified API
 #[derive(Deserialize, Serialize, Debug)]
-#[serde(rename_all = "UPPERCASE")]
-pub struct PolicyParams {
-    pub agent_run_interval: String,
-    pub agent_run_schedule: String,
-    pub agent_run_splaytime: String,
-    pub agent_run_starttime: String,
-    pub agent_type: String,
-    pub allowed_networks: Vec<String>,
-    pub cfengine_outputs_ttl: String,
-    pub communityport: String,
-    pub configuration_repository_folder: String,
-    pub davpassword: String,
-    pub davuser: String,
-    pub denybadclocks: String,
-    pub https_policy_distribution_port: String,
-    pub instance_id: String,
-    pub modified_files_ttl: String,
-    pub policy_server_key: String,
-    pub policy_server_key_hash: String,
-    pub relay_sync_method: String,
-    pub relay_sync_promises: String,
-    pub relay_sync_sharedfiles: String,
-    pub reporting_protocol: String,
-    pub rudder_compliance_mode: String,
-    pub rudder_directives_inputs: Vec<String>,
-    pub rudder_directives_sequence: String,
-    pub rudder_heartbeat_interval: String,
-    pub rudder_node_config_id: String,
-    pub rudder_node_groups_classes: String,
-    pub rudder_node_groups_vars: String,
-    pub rudder_node_kind: String,
-    pub rudder_report_mode: String,
-    pub rudder_system_directives_inputs: String,
-    pub rudder_system_directives_sequence: String,
-    pub rudder_verify_certificates: String,
-    //#[deprecated]
-    pub send_metrics: String,
-    pub server_version: String,
-    pub shared_files_folder: String,
-    //#[deprecated]
-    pub tools_folder: String,
-    #[serde(flatten)]
-    pub extra: HashMap<String, Value>,
+pub struct PolicyParams(Map<String, Value>);
+
+impl PolicyParams {
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.0.get(key)
+    }
+
+    pub fn node_kind(&self) -> Option<String> {
+        self.get("RUDDER_NODE_KIND")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn report_mode(&self) -> Option<String> {
+        self.get("RUDDER_REPORT_MODE")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn config_id(&self) -> Option<String> {
+        self.get("RUDDER_NODE_CONFIG_ID")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn run_interval(&self) -> Option<i64> {
+        match self.get("AGENT_RUN_INTERVAL") {
+            None => None,
+            Some(s) => s.as_i64(),
+        }
+    }
+    pub fn policy_server_key_hash(&self) -> Option<String> {
+        self.get("POLICY_SERVER_KEY_HASH")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn cert_validation(&self) -> Option<bool> {
+        match self.get("POLICY_SERVER_CERT_VALIDATION") {
+            None => None,
+            Some(s) => s.as_bool(),
+        }
+    }
+
+    pub fn policy_server_secure_validation(&self) -> Option<bool> {
+        match self.get("POLICY_SERVER_SECURE_VALIDATION") {
+            None => None,
+            Some(s) => s.as_bool(),
+        }
+    }
+
+    pub fn policy_server_cert_ca(&self) -> Option<String> {
+        self.get("POLICY_SERVER_SECURE_VALIDATION")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn davuser(&self) -> Option<String> {
+        self.get("DAVUSER")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
+
+    pub fn davpassword(&self) -> Option<String> {
+        self.get("DAVPASSWORD")
+            .as_ref()
+            .and_then(|v| v.as_str())
+            .map(str::to_owned)
+    }
 }
 
-impl Default for PolicyParams {
-    fn default() -> PolicyParams {
-        PolicyParams {
-            agent_run_interval: "5".to_string(),
-            agent_run_schedule: "".to_string(),
-            agent_run_splaytime: "".to_string(),
-            agent_run_starttime: "".to_string(),
-            agent_type: "dsc".to_string(),
-            allowed_networks: vec![],
-            cfengine_outputs_ttl: "".to_string(),
-            communityport: "".to_string(),
-            configuration_repository_folder: "/var/rudder/configuration-repository".to_string(),
-            davpassword: "".to_string(),
-            davuser: "".to_string(),
-            denybadclocks: "".to_string(),
-            https_policy_distribution_port: "".to_string(),
-            instance_id: "".to_string(),
-            modified_files_ttl: "".to_string(),
-            policy_server_key: "".to_string(),
-            policy_server_key_hash: "".to_string(),
-            relay_sync_method: "".to_string(),
-            relay_sync_promises: "".to_string(),
-            relay_sync_sharedfiles: "".to_string(),
-            reporting_protocol: "HTTPS".to_string(),
-            rudder_compliance_mode: "enforce".to_string(),
-            rudder_directives_inputs: vec![],
-            rudder_directives_sequence: "".to_string(),
-            rudder_heartbeat_interval: "".to_string(),
-            rudder_node_config_id: "0".to_string(),
-            rudder_node_groups_classes: "".to_string(),
-            rudder_node_groups_vars: "".to_string(),
-            rudder_node_kind: "node".to_string(),
-            rudder_report_mode: "full-compliance".to_string(),
-            rudder_system_directives_inputs: "".to_string(),
-            rudder_system_directives_sequence: "".to_string(),
-            rudder_verify_certificates: "".to_string(),
-            send_metrics: "".to_string(),
-            server_version: "".to_string(),
-            shared_files_folder: "/var/rudder/configuration-repository/shared-files".to_string(),
-            tools_folder: "".to_string(),
-            extra: Default::default(),
-        }
+impl FromStr for PolicyParams {
+    type Err = anyhow::Error;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        serde_json::from_str::<PolicyParams>(s).map_err(Into::into)
+    }
+}
+
+impl fmt::Display for PolicyParams {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let json = &serde_json::to_string(self).map_err(|_| fmt::Error)?;
+        f.write_str(json)
     }
 }
