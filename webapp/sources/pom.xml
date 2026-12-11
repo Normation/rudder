@@ -75,19 +75,6 @@ limitations under the License.
 
   <!-- ====================================  PROJECT BUILD  ==================================== -->
 
-  <distributionManagement>
-    <snapshotRepository>
-      <id>snapshots.nexus.normation.com</id>
-      <name>Normation internal nexus repository for snapshots</name>
-      <url>https://nexus.normation.com/nexus/content/repositories/snapshots</url>
-    </snapshotRepository>
-    <repository>
-      <id>releases.nexus.normation.com</id>
-      <name>Normation internal nexus repository for release</name>
-      <url>https://nexus.normation.com/nexus/content/repositories/releases</url>
-    </repository>
-  </distributionManagement>
-
   <reporting>
     <plugins>
       <plugin>
@@ -269,6 +256,16 @@ limitations under the License.
     </plugins>
     <pluginManagement>
     <plugins>
+      <!--
+        No distributionManagement: mvn deploy publishes to the repository given by the
+        altReleaseDeploymentRepository / altSnapshotDeploymentRepository properties (id::url, 3.x only),
+        set in the publisher's settings.xml or with -D, and fails when they are not set.
+      -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-deploy-plugin</artifactId>
+        <version>3.2.0</version>
+      </plugin>
       <!-- configure jar everywhere -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>

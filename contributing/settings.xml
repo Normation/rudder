@@ -1,124 +1,91 @@
 <settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
-    <!-- <mirrors>
-      <mirror>
-            <This sends everything else to /public
-            <id>nexus</id>
-            <mirrorOf>*</mirrorOf>
-            <url>https://nexus.normation.com/nexus/content/groups/public</url>
-          </mirror>
-        </mirrors>
-        -->
-    <localRepository>[PATH TO .m2 DIRECTORY]</localRepository>
-    <profiles>
+  <localRepository>[PATH TO .m2 DIRECTORY]</localRepository>
+  <profiles>
     <profile>
       <id>license-info</id>
       <properties>
         <plugin-resource-publickey>license.pubkey</plugin-resource-publickey>
-	<plugin-resource-license></plugin-resource-license>
+        <plugin-resource-license></plugin-resource-license>
         <plugin-declared-version>4.2-1.1.0</plugin-declared-version>
       </properties>
       <activation>
-          <activeByDefault>true</activeByDefault>
+        <activeByDefault>true</activeByDefault>
       </activation>
     </profile>
+    <!--
+      Deploy targets, only needed to publish artifacts (Rudder organization members).
+      The POMs carry no deploy repository: maven-deploy-plugin reads these properties
+      (format id::url, the id selects the matching <server> below).
+      Activate with -P rudder-deploy, or -P rudder-private-deploy for private artifacts.
+      REPOSILITE_URL, REPOSILITE_TOKEN_NAME and REPOSILITE_TOKEN come from the environment.
+    -->
     <profile>
-      <id>nexus</id>
-      <build>
-         <plugins>
-            <plugin>
-               <groupId>org.sonatype.plugins</groupId>
-               <artifactId>nexus-staging-maven-plugin</artifactId>
-               <version>1.5.1</version>
-               <executions>
-                  <execution>
-                     <id>default-deploy</id>
-                     <phase>deploy</phase>
-                     <goals>
-                        <goal>deploy</goal>
-                     </goals>
-                  </execution>
-               </executions>
-               <configuration>
-                  <serverId>nexus-releases</serverId>
-                  <nexusUrl>https://nexus.normation.com/nexus/</nexusUrl>
-                  <skipStaging>true</skipStaging>
-               </configuration>
-             </plugin>
-                   <plugin>
-        <groupId>org.apache.maven.plugins</groupId>
-        <artifactId>maven-source-plugin</artifactId>
-        <version>3.0.1</version>
-        <executions>
-          <execution>
-            <id>attach-sources</id>
-            <phase>verify</phase>
-            <goals>
-              <goal>jar-no-fork</goal>
-            </goals>
-          </execution>
-        </executions>
-      </plugin>
-         </plugins>
-      </build>
-      <!--      <repositories>
+      <id>rudder-deploy</id>
+      <properties>
+        <altReleaseDeploymentRepository>rudder-releases::${env.REPOSILITE_URL}/releases</altReleaseDeploymentRepository>
+        <altSnapshotDeploymentRepository>rudder-snapshots::${env.REPOSILITE_URL}/snapshots</altSnapshotDeploymentRepository>
+      </properties>
+    </profile>
+    <profile>
+      <id>rudder-private-deploy</id>
+      <properties>
+        <altReleaseDeploymentRepository>rudder-private-releases::${env.REPOSILITE_URL}/private-releases</altReleaseDeploymentRepository>
+        <altSnapshotDeploymentRepository>rudder-private-snapshots::${env.REPOSILITE_URL}/private-snapshots</altSnapshotDeploymentRepository>
+      </properties>
+    </profile>
+    <!--
+      Private repositories (license-lib, for licensed plugin builds with -Dlimited).
+      Active when REPOSILITE_URL is set, so a build without it only uses public repositories.
+      Anonymous read (VPN only), so no token is needed: on a read, Maven sends the <server> credentials only after a 401.
+    -->
+    <profile>
+      <id>rudder-private-repositories</id>
+      <activation>
+        <property><name>env.REPOSILITE_URL</name></property>
+      </activation>
+      <repositories>
         <repository>
-          <id>normation</id>
-          <url>https://nexus.normation.com/nexus/content/repositories/private-releases</url>
+          <id>rudder-private-releases</id>
+          <url>${env.REPOSILITE_URL}/private-releases</url>
           <releases><enabled>true</enabled></releases>
-          <snapshots><enabled>true</enabled></snapshots>
-          </repository>
-          <repository>
-          <id>normation-snapshot</id>
-          <url>https://nexus.normation.com/nexus/content/repositories/snapshots</url>
-          <releases><enabled>true</enabled></releases>
+          <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+        <repository>
+          <id>rudder-private-snapshots</id>
+          <url>${env.REPOSILITE_URL}/private-snapshots</url>
+          <releases><enabled>false</enabled></releases>
           <snapshots><enabled>true</enabled></snapshots>
         </repository>
-
-        <repository>
-          <id>normation-public</id>
-          <url>https://nexus.normation.com/nexus/content/repositories/releases</url>
-          <releases><enabled>true</enabled></releases>
-          <snapshots><enabled>true</enabled></snapshots>
-        </repository>
-
-
-            <repository>
-      <id>rudder-release</id>
-      <url>https://repository.rudder.io/maven/releases/</url>
-      <layout>default</layout>
-      <snapshots><enabled>false</enabled></snapshots>
-    </repository>
-    <repository>
-      <id>rudder-snapshot</id>
-      <url>https://repository.rudder.io/maven/snapshots/</url>
-      <layout>default</layout>
-      <snapshots><enabled>true</enabled></snapshots>
-    </repository>
-
-      </repositories> -->
-      <!--<pluginRepositories>
-        <pluginRepository>
-          <id>normation</id>
-          <url>https://nexus.normation.com/nexus/content/repositories/private-releases</url>
-          <releases><enabled>true</enabled></releases>
-          <snapshots><enabled>true</enabled></snapshots>
-        </pluginRepository>
-      </pluginRepositories>-->
+      </repositories>
     </profile>
   </profiles>
-    <activeProfiles>
-      <activeProfile>nexus</activeProfile>
-    </activeProfiles>
 
-
-<servers>
-  <server>
-    <id>releases.nexus.normation.com</id>
-    <username>[USERNAME: firstname.lastname]</username>
-    <password>[PASSWORD]</password>
-
-  </server>
-</servers>
+  <!--
+    Reposilite access token: username is the token name, password is its secret.
+    Both come from the environment at call time, never stored in this file.
+  -->
+  <servers>
+    <server>
+      <id>rudder-releases</id>
+      <username>${env.REPOSILITE_TOKEN_NAME}</username>
+      <password>${env.REPOSILITE_TOKEN}</password>
+    </server>
+    <server>
+      <id>rudder-snapshots</id>
+      <username>${env.REPOSILITE_TOKEN_NAME}</username>
+      <password>${env.REPOSILITE_TOKEN}</password>
+    </server>
+    <server>
+      <id>rudder-private-releases</id>
+      <username>${env.REPOSILITE_TOKEN_NAME}</username>
+      <password>${env.REPOSILITE_TOKEN}</password>
+    </server>
+    <server>
+      <id>rudder-private-snapshots</id>
+      <username>${env.REPOSILITE_TOKEN_NAME}</username>
+      <password>${env.REPOSILITE_TOKEN}</password>
+    </server>
+  </servers>
 </settings>
