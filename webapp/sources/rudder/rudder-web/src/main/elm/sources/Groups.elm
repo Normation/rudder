@@ -134,7 +134,7 @@ update msg model =
                     case model.groupsCompliance of
                         NoGroupsCompliance ->
                             if treeLoaded then
-                                getGroupsCompliance model
+                                getGroupsCompliance (specialGroupTargetIds model.groupsTree |> TargetFilterAll) model
 
                             else
                                 Cmd.none
@@ -173,7 +173,6 @@ update msg model =
                             }
 
                         -- fetch compliance only when it has not already been fetched (potentially with no rights)
-                        --TODO: this still calls the compliance with an error... maybe tree needs to not be loaded too
                         chainCompliance =
                             case newModel.groupsCompliance of
                                 GroupsCompliance _ ->
@@ -186,7 +185,7 @@ update msg model =
                     , Cmd.batch
                         (initTooltips ()
                             :: (if chainCompliance then
-                                    [ getGroupsCompliance newModel ]
+                                    [ getGroupsCompliance (specialGroupTargetIds newModel.groupsTree |> TargetFilterAll) newModel ]
 
                                 else
                                     []

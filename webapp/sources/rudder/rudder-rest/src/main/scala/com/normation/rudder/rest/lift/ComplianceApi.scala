@@ -358,13 +358,10 @@ class ComplianceApi(
       implicit val qc: QueryContext = authzToken.qc
 
       (for {
-        precision <- extractPercentPrecision(req.params)
-        //TODO: accept an "all" keyword to have all compliance summary
-        targets    = req.params.getOrElse("groups", List.empty).flatMap { nodeGroups =>
-                       nodeGroups.split(",").toList.flatMap(parseSimpleTargetOrNodeGroupId(_).toOption)
-                     }
+        precision   <- extractPercentPrecision(req.params)
+        targetFilter = TargetFilter.parse(req)
 
-        group <- complianceService.getNodeGroupComplianceSummary(targets, precision)
+        group <- complianceService.getNodeGroupComplianceSummary(targetFilter, precision)
       } yield {
         JArray(group.toList.map {
           case (id, (global, targeted)) =>
@@ -565,10 +562,47 @@ class ComplianceApi(
       }
     }
   }
+}
 
-  private def parseSimpleTargetOrNodeGroupId(str: String): PureResult[SimpleTarget] = {
-    // attempt to parse a "target" first because format is more specific
-    RuleTarget.unserOne(str).orElse(NodeGroupId.parse(str).map(GroupTarget(_)).left.map(Inconsistency(_)))
+/**
+ * Query param filter for "groups" in group compliance summary endpoint.
+ * The 'All' case can only know about non-special, so we can still have remaining special ones
+ */
+enum TargetFilter {
+  case All(others: List[NonGroupRuleTarget])
+  case Targets(targets: List[SimpleTarget])
+}
+
+object TargetFilter {
+  def parse(req: Req): TargetFilter = {
+    val targets = req.params.getOrElse("targets", List.empty).flatMap(_.split(",").toList)
+    if (targets.contains("all")) TargetFilter.All(targets.filterNot(_ == "all").flatMap(parseNonGroupRuleTarget))
+    else TargetFilter.Targets(targets.flatMap(parseSimpleTargetOrNodeGroupId(_).toOption))
+  }
+
+  extension (self: TargetFilter)
+    def partitionTargets: (List[NonGroupRuleTarget], List[NodeGroupId]) = {
+      self match {
+        case TargetFilter.All(others)      => (others, List.empty)
+        case TargetFilter.Targets(targets) =>
+          targets.partitionMap {
+            case GroupTarget(groupId) => Right(groupId)
+            case t: NonGroupRuleTarget => Left(t)
+          }
+      }
+    }
+}
+
+private def parseSimpleTargetOrNodeGroupId(str: String): PureResult[SimpleTarget] = {
+  // attempt to parse a "target" first because format is more specific
+  RuleTarget.unserOne(str).orElse(NodeGroupId.parse(str).map(GroupTarget(_)).left.map(Inconsistency(_)))
+}
+
+private def parseNonGroupRuleTarget(str: String): Option[NonGroupRuleTarget] = {
+  // attempt to parse a "target" first because format is more specific
+  RuleTarget.unserOne(str).toOption.flatMap {
+    case target: NonGroupRuleTarget => Some(target)
+    case _:      GroupTarget        => None
   }
 }
 
@@ -1307,8 +1341,8 @@ class ComplianceAPIService(
    * Get global and targeted compliance at level 1 (without any details) with global compliance at left and targeted at right
    */
   def getNodeGroupComplianceSummary(
-      targets:   Seq[SimpleTarget],
-      precision: Option[CompliancePrecision]
+      targetFilter: TargetFilter,
+      precision:    Option[CompliancePrecision]
   )(implicit qc: QueryContext): Box[Map[String, (ByNodeGroupCompliance, ByNodeGroupCompliance)]] = {
     // container class to hold information for global targets
     final case class GlobalTargetInfo(
@@ -1330,13 +1364,13 @@ class ComplianceAPIService(
         t3           <- currentTimeMillis
         _            <- TimingDebugLoggerPure.trace(s"getByNodeGroupCompliance - getFullDirectiveLibrary in ${t3 - t2} ms")
 
-        (nonGroupTargets, nodeGroupIds) = targets.partitionMap {
-                                            case GroupTarget(groupId) => Right(groupId)
-                                            case t: NonGroupRuleTarget => Left(t)
-                                          }
+        (nonGroupTargets, nodeGroupIds) = targetFilter.partitionTargets
         nodeGroupsInfo                 <- {
           for {
-            nodeGroups    <- nodeGroupRepo.getAllByIds(nodeGroupIds)
+            nodeGroups    <- targetFilter match {
+                               case _: TargetFilter.All     => nodeGroupRepo.getAll()
+                               case _: TargetFilter.Targets => nodeGroupRepo.getAllByIds(nodeGroupIds)
+                             }
             nodeGroupInfos = nodeGroups.map(g => g.id.serialize -> (g.name, g.serverList, GroupTarget(g.id))).toMap
 
             systemCategory <- nodeGroupRepo.getGroupCategory(NodeGroupCategoryId("SystemGroups"))

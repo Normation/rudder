@@ -18,14 +18,14 @@ getUrl m url p =
     Url.Builder.relative (m.contextPath :: "secure" :: "api" :: url) p
 
 
-getGroupsCompliance : Model -> Cmd Msg
-getGroupsCompliance model =
+getGroupsCompliance : TargetFilterAll -> Model -> Cmd Msg
+getGroupsCompliance targetFilter model =
     let
         req =
             request
                 { method = "GET"
                 , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
-                , url = getUrl model [ "compliance", "summary", "groups" ] []
+                , url = getUrl model [ "compliance", "summary", "groups" ] [ string "targets" (targetFilterString targetFilter) ]
                 , body = emptyBody
                 , expect = expectJson GetGroupsComplianceResult decodeGetGroupsCompliance
                 , timeout = Nothing

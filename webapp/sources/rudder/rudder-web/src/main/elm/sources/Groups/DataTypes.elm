@@ -105,15 +105,6 @@ type alias Filters =
     }
 
 
-
--- The fixed group category ID for the root group category
-
-
-rootGroupCategoryId : String
-rootGroupCategoryId =
-    "GroupRoot"
-
-
 type Msg
     = OpenModal
     | CloseModal
@@ -130,31 +121,47 @@ type Msg
     | ExportCsvWithCurrentDate Time.Posix
 
 
+{-| The payload to fetch compliance summary: "all" groups + special ones
+-}
+type TargetFilterAll
+    = TargetFilterAll (List GroupId)
 
--- Get all group ids in the tree, sorted the way they are top-down in the tree view : by name
+
+{-| The fixed group category ID for the root group category
+-}
+rootGroupCategoryId : String
+rootGroupCategoryId =
+    "GroupRoot"
 
 
-treeIds : Category Group -> List GroupId
-treeIds category =
+{-| Specialisation of some targets within the group tree: the system ones get merged, so targets are mixed with groups.
+However we want to treat the system targets specifically to get their compliance along with all groups,
+see <https://issues.rudder.io/issues/29893>.
+It is equivalent to parsing RuleTarget's Special sub-case in Rules app: ignore "group:\*" targets
+-}
+specialGroupTargetIds : Category Group -> List GroupId
+specialGroupTargetIds category =
     let
-        sortByName =
-            List.sortWith (\c1 c2 -> N.compare c1.name c2.name)
-
         subElems =
             case category.subElems of
                 SubCategories l ->
-                    sortByName l
+                    l
+
+        toGroupId s =
+            if String.startsWith "group:" s then
+                Nothing
+
+            else
+                Just (GroupId s)
     in
     category.elems
-        |> sortByName
-        |> List.map .id
-        |> List.append (subElems |> List.concatMap treeIds)
+        |> List.filterMap (.target >> toGroupId)
+        |> List.append (subElems |> List.concatMap specialGroupTargetIds)
+        |> List.append (subElems |> List.concatMap specialGroupTargetIds)
 
 
-
--- Get all group ids of the tree, to fetch their compliance summary
-
-
-allGroupIds : Model -> List GroupId
-allGroupIds model =
-    treeIds model.groupsTree
+targetFilterString : TargetFilterAll -> String
+targetFilterString (TargetFilterAll special) =
+    "all"
+        :: List.map .value special
+        |> String.join ","
