@@ -39,9 +39,9 @@ get:
               data:
                 type: object
                 required:
-                  - nodeGroups
+                  - groupCompliance
                 properties:
-                  nodeGroups:
+                  groupCompliance:
                     type: array
                     items:
                       type: object

@@ -850,21 +850,6 @@ response:
       }
     }
 ---
-description: Delete a technique (api version up to 21)
-method: DELETE
-url: /api/21/techniques/test_delete/1.0
-response:
-  code: 200
-  content: >-
-    {
-      "action":"deleteTechnique",
-      "id" : "test_delete",
-      "result":"success",
-      "data":{
-        "techniques":{"id":"test_delete","version":"1.0" }
-       }
-    }
----
 description: Delete a technique (api version from 22 - rudder 9.0)
 method: DELETE
 url: /api/latest/techniques/test_delete/1.0
