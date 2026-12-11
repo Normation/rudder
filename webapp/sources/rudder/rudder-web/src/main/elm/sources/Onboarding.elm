@@ -1,9 +1,14 @@
-module Onboarding exposing (..)
+port module Onboarding exposing (..)
 
 import Browser
-import Browser.Navigation
-import Onboarding.DataTypes exposing (Model, Msg(..), Tab(..))
+import Http exposing (Error(..))
+import Onboarding.ApiCalls exposing (getPluginInfos, postAccountSettings)
+import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..), Tab(..))
+import Onboarding.PluginData exposing (LicenseGlobal)
 import Onboarding.View exposing (view)
+
+
+port errorNotification : String -> Cmd msg
 
 
 main =
@@ -20,12 +25,126 @@ subscriptions model =
     Sub.none
 
 
+noGlobalLicense : LicenseGlobal
+noGlobalLicense =
+    { licensees = Nothing
+    , startDate = Nothing
+    , endDates = Nothing
+    , maxNodes = Nothing
+    }
+
+
+emptyLicenseCredentials : AccountSettings -> Bool
+emptyLicenseCredentials { username, password } =
+    ((username == Nothing) || (username == Just "")) && ((password == Nothing) || (password == Just ""))
+
+
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
-        --todo
-        CheckAccessToRepository ->
+        ApiCall cmd ->
+            ( model, cmd )
+
+        SkipLicenseConfiguration ->
+            ( { model | currentTab = NoLicense }, Cmd.none )
+
+        ChooseOnlineConfiguration ->
+            -- fixme make getRepository work so that we can do (model, (getRepository model |> ApiCall)) instead
+            ( { model | currentTab = ConfigureLicense (AccountSettings Nothing Nothing) }, Cmd.none )
+
+        CheckAccessToRepository (Ok _) ->
+            ( { model | currentTab = ConfigureLicense (AccountSettings Nothing Nothing) }, Cmd.none )
+
+        CheckAccessToRepository (Err err) ->
+            processApiError "checking access to repository.rudder.io" err model
+
+        UpdateAccountSettingsLicenseId username ->
+            case model.currentTab of
+                ConfigureLicense accountSettings ->
+                    ( { model | currentTab = ConfigureLicense { accountSettings | username = Just username } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        UpdateAccountSettingsPassword password ->
+            case model.currentTab of
+                ConfigureLicense accountSettings ->
+                    ( { model | currentTab = ConfigureLicense { accountSettings | password = Just password } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        SubmitLicenseCredentials ->
+            case model.currentTab of
+                ConfigureLicense accountSettings ->
+                    if accountSettings |> emptyLicenseCredentials then
+                        --fixme error section under the form
+                        ( model, errorNotification "Your license credentials are empty" )
+
+                    else
+                        ( model, postAccountSettings model accountSettings )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        PostAccountSettings (Ok _) ->
+            ( model, getPluginInfos model )
+
+        PostAccountSettings (Err err) ->
+            processApiError "posting account settings" err model
+
+        ApiGetPlugins (Ok pluginMetadata) ->
+            case pluginMetadata.license of
+                Nothing ->
+                    --fixme error section under the form
+                    ( model, errorNotification "Incorrect license credentials" )
+
+                Just license ->
+                    if license == noGlobalLicense then
+                        --fixme error section under the form
+                        ( model, errorNotification "Incorrect license credentials" )
+
+                    else
+                        ( { model | currentTab = Success license pluginMetadata.plugins }, Cmd.none )
+
+        ApiGetPlugins (Err err) ->
+            processApiError "fetching license and plugin settings" err model
+
+        SetupDone (Ok _) ->
+            --todo
             ( model, Cmd.none )
+
+        SetupDone (Err err) ->
+            processApiError "updating rudder_setup_done setting" err model
+
+
+processApiError : String -> Error -> Model -> ( Model, Cmd Msg )
+processApiError apiName err model =
+    let
+        message =
+            case err of
+                BadUrl url ->
+                    "The URL " ++ url ++ " was invalid"
+
+                Timeout ->
+                    "Unable to reach the server, try again"
+
+                NetworkError ->
+                    "Unable to reach the server, check your network connection"
+
+                BadStatus 500 ->
+                    "The server had a problem, try again later"
+
+                BadStatus 400 ->
+                    "Verify your information and try again"
+
+                BadStatus _ ->
+                    "Unknown error"
+
+                BadBody errorMessage ->
+                    errorMessage
+    in
+    ( model, errorNotification ("Error when " ++ apiName ++ ", details: \n" ++ message) )
 
 
 init : { contextPath : String } -> ( Model, Cmd Msg )

@@ -1,17 +1,59 @@
 module Onboarding.ApiCalls exposing (..)
 
-import Http exposing (emptyBody, request)
-import Onboarding.DataTypes exposing (Model, Msg)
+import Http exposing (emptyBody, expectJson, expectString, header, jsonBody, request)
+import Json.Encode
+import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..))
+import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginMetadata, decodeSetupDone)
+import Onboarding.JsonEncoder exposing (encodeAccountSettings)
 
 
-accessRepository : Model -> Cmd Msg
-accessRepository model =
+getUrl : Model -> String -> String
+getUrl m url =
+    m.contextPath ++ "/secure/api" ++ url
+
+
+getRepository : Model -> Cmd Msg
+getRepository model =
+    Http.get
+        { url = "https://elm-lang.org/assets/public-opinion.txt"
+        , expect = expectString CheckAccessToRepository
+        }
+
+
+postAccountSettings : Model -> AccountSettings -> Cmd Msg
+postAccountSettings model accountSettings =
+    request
+        { method = "POST"
+        , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
+        , url = getUrl model "/plugins/settings"
+        , body = jsonBody (encodeAccountSettings accountSettings)
+        , expect = expectJson PostAccountSettings decodeGetAccountSettings
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+getPluginInfos : Model -> Cmd Msg
+getPluginInfos model =
     request
         { method = "GET"
-        , headers = Debug.todo ""
-        , url = Debug.todo ""
+        , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
+        , url = getUrl model "/pluginsinternal"
         , body = emptyBody
-        , expect = Debug.todo ""
+        , expect = expectJson ApiGetPlugins decodeGetPluginMetadata
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+setupDone : Model -> Bool -> Cmd Msg
+setupDone model res =
+    request
+        { method = "POST"
+        , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
+        , url = getUrl model "/settings/rudder_setup_done"
+        , body = jsonBody (Json.Encode.object [ ( "value", Json.Encode.bool res ) ])
+        , expect = expectJson SetupDone decodeSetupDone
         , timeout = Nothing
         , tracker = Nothing
         }
