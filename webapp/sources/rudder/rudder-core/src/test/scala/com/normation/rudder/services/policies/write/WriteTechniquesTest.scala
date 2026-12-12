@@ -75,7 +75,6 @@ import com.normation.rudder.services.policies.NodeConfigData.factRoot
 import com.normation.rudder.services.policies.NodeConfigData.root
 import com.normation.rudder.services.policies.NodeConfigData.rootNodeConfig
 import com.normation.rudder.services.policies.NodeConfiguration
-import com.normation.rudder.services.policies.ParameterForConfiguration
 import com.normation.rudder.services.policies.Policy
 import com.normation.rudder.services.policies.TestNodeConfiguration
 import com.normation.rudder.services.policies.write.PolicyWriterServiceImpl.filepaths
@@ -239,14 +238,12 @@ class TestSystemData {
       nodeInfo = fr,
       policies = policies(fr, baseRootDrafts),
       nodeContext = getSystemVars(fr, Map(fr.id -> fr), groupLib),
-      parameters = Set(ParameterForConfiguration("rudder_file_edit_header", "### Managed by Rudder, edit with care ###")),
       schedules = List(testSchedule)
     )
   }
 
   val cfeNodeConfig: NodeConfiguration = NodeConfigData.node1NodeConfig.copy(
     nodeInfo = factCfe,
-    parameters = Set(ParameterForConfiguration("rudder_file_edit_header", "### Managed by Rudder, edit with care ###")),
     schedules = List(testSchedule)
   )
 
@@ -373,13 +370,7 @@ class WriteSystemTechniquesTest extends TechniquesTest {
     ) = {
       val cfg = baseRootNodeConfig(Chunk(NodeProperty("hidden", "hiddenValue".toConfigValue, None, None).withVisibility(Hidden)))
       val rnc = cfg.copy(
-        policies = policies(cfg.nodeInfo, baseRootDrafts ++ userDrafts), // testing escape of "
-
-        // the hidden parameter must be in the `rudder_parameters` string-template bundle
-        // (common/1.0/rudder-parameters.cf) but NOT in rudder-parameters.json
-        parameters = cfg.parameters
-          + ParameterForConfiguration("ntpserver", """pool."ntp".org""")
-          + ParameterForConfiguration("hiddenParam", "hiddenParamValue", Hidden)
+        policies = policies(cfg.nodeInfo, baseRootDrafts ++ userDrafts) // testing escape of "
       )
 
       // Actually write the promise files for the root node
@@ -500,8 +491,7 @@ class WriteSystemTechniquesTest extends TechniquesTest {
       // the root node configuration
       rootNodeConfig.copy(
         policies = policies(rootNodeConfig.nodeInfo, List(common(root.id, allNodesInfo_rootOnly)) ++ allRootPolicies),
-        nodeContext = systemVariables,
-        parameters = Set(ParameterForConfiguration("rudder_file_edit_header", "### Managed by Rudder, edit with care ###"))
+        nodeContext = systemVariables
       )
     }
 
@@ -562,8 +552,7 @@ class WriteSystemTechniquesTest extends TechniquesTest {
 
     val rnc = rootNodeConfig.copy(
       policies = policies(rootNodeConfig.nodeInfo, List(common(root.id, allNodesInfo_cfeNode)) ++ allRootPolicies),
-      nodeContext = getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib),
-      parameters = Set(ParameterForConfiguration("rudder_file_edit_header", "### Managed by Rudder, edit with care ###"))
+      nodeContext = getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib)
     )
 
     val p     = policies(cfeNodeConfig.nodeInfo, List(common(cfeNode.id, allNodesInfo_cfeNode), inventoryAll, pkg, ncf1))
@@ -604,8 +593,7 @@ class WriteSystemTechniquesTest extends TechniquesTest {
 
     val rnc = rootNodeConfig.copy(
       policies = policies(rootNodeConfig.nodeInfo, List(common(root.id, allNodesInfo_cfeNode)) ++ allRootPolicies),
-      nodeContext = getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib),
-      parameters = Set(ParameterForConfiguration("rudder_file_edit_header", "### Managed by Rudder, edit with care ###"))
+      nodeContext = getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib)
     )
 
     val cfeNC = cfeNodeConfig.copy(
@@ -665,7 +653,6 @@ class WriteSystemTechniques500Test extends TechniquesTest {
       policies =
         policies(rootNodeConfig.nodeInfo, List(common(root.id, allNodesInfo_cfeNode)) ++ allRootPolicies ++ List(test18205)),
       nodeContext = forceBooleanToFalse(getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib)),
-      parameters = Set(ParameterForConfiguration("rudder_file_edit_header", "### Managed by Rudder, edit with care ###")),
       schedules = List(testSchedule)
     )
 
@@ -699,8 +686,7 @@ class WriteSystemTechniques500Test extends TechniquesTest {
     val rnc = rootNodeConfig.copy(
       policies =
         policies(rootNodeConfig.nodeInfo, List(common(root.id, allNodesInfo_cfeNode)) ++ allRootPolicies ++ techniqueList),
-      nodeContext = getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib),
-      parameters = Set(ParameterForConfiguration("rudder_file_edit_header", "### Managed by Rudder, edit with care ###"))
+      nodeContext = getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib)
     )
 
     val p     = policies(cfeNodeConfig.nodeInfo, List(common(cfeNode.id, allNodesInfo_cfeNode), inventoryAll) ++ techniqueList)
@@ -741,8 +727,7 @@ class WriteSystemTechniqueWithRevisionTest extends TechniquesTest {
   val parallelism: Int               = Integer.max(1, java.lang.Runtime.getRuntime.availableProcessors() / 2)
   val rnc:         NodeConfiguration = rootNodeConfig.copy(
     policies = policies(rootNodeConfig.nodeInfo, List(common(root.id, allNodesInfo_cfeNode)) ++ allRootPolicies),
-    nodeContext = getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib),
-    parameters = Set(ParameterForConfiguration("rudder_file_edit_header", "### Managed by Rudder, edit with care ###"))
+    nodeContext = getSystemVars(factRoot, allNodeFacts_cfeNode, groupLib)
   )
 
   val cfeNC: NodeConfiguration = cfeNodeConfig.copy(
@@ -789,9 +774,7 @@ class WriteSystemTechniqueWithRevisionTest extends TechniquesTest {
 
     def writeNodeConfigWithUserDirectives(promiseWriter: PolicyWriterService, userDrafts: BoundPolicyDraft*) = {
       val rnc = baseRootNodeConfig(Chunk.empty).copy(
-        policies = policies(baseRootNodeConfig(Chunk.empty).nodeInfo, baseRootDrafts ++ userDrafts), // testing escape of "
-
-        parameters = baseRootNodeConfig(Chunk.empty).parameters + ParameterForConfiguration("ntpserver", """pool."ntp".org""")
+        policies = policies(baseRootNodeConfig(Chunk.empty).nodeInfo, baseRootDrafts ++ userDrafts) // testing escape of "
       )
 
       // Actually write the promise files for the root node
@@ -971,7 +954,6 @@ class DebugNodeConfigurationLoggerTest extends Specification with JsonSpecMatche
             "policies": [],
             "runHooks": [],
             "nodeContext": {},
-            "parameters": [],
             "schedules": [
               {
                 "id" : "rudder-daily-on-4-utc",

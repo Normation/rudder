@@ -394,7 +394,7 @@ bundle edit_line setNtpServer(serverlist)
       "server.*";
 
   insert_lines:
-      "${rudder_parameters.rudder_file_edit_header}"
+      "${node.properties[rudder_file_edit_header]}"
         location => start,
         insert_type => "preserve_block";
 
@@ -406,7 +406,7 @@ bundle edit_line EditCentOSTimezone(tz)
 {
 
   insert_lines:
-      "${rudder_parameters.rudder_file_edit_header}"
+      "${node.properties[rudder_file_edit_header]}"
         location => start,
         insert_type => "preserve_block";
 
@@ -433,7 +433,7 @@ bundle edit_line EditSuSETimezone(tz)
 {
 
   insert_lines:
-      "${rudder_parameters.rudder_file_edit_header}"
+      "${node.properties[rudder_file_edit_header]}"
         location => start,
         insert_type => "preserve_block";
 

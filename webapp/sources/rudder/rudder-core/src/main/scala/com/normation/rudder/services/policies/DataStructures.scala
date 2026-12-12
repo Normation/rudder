@@ -76,8 +76,6 @@ import com.normation.rudder.domain.policies.GlobalPolicyMode
 import com.normation.rudder.domain.policies.PolicyMode
 import com.normation.rudder.domain.policies.PolicyTypes
 import com.normation.rudder.domain.policies.RuleId
-import com.normation.rudder.domain.properties.GlobalParameter
-import com.normation.rudder.domain.properties.Visibility
 import com.normation.rudder.domain.reports.NodeModeConfig
 import com.normation.rudder.facts.nodes.CoreNodeFact
 import com.normation.rudder.reports.ComplianceMode
@@ -167,13 +165,7 @@ final case class InterpolationContext(
     globalPolicyMode: GlobalPolicyMode,
     // environment variable for that server
     // must be a case insensitive Map !!!!
-    nodeContext:      TreeMap[String, Variable],
-    // global parameters for that node, with their value expanded for it.
-    // They are NOT interpolable anymore (see PropertyParser#removedParameter): they are only kept
-    // here to be written down in the node `rudder-parameters.json` file.
-    // Can be removed along with the `rudder-parameters.json` in Rudder 10.0.
-    // must be a case SENSITIVE Map !!!!
-    parameters:       Map[String, GlobalParameter]
+    nodeContext:      TreeMap[String, Variable]
 ) extends GenericInterpolationContext
 
 object InterpolationContext {
@@ -184,53 +176,10 @@ object InterpolationContext {
   def apply(
       nodeInfo:         CoreNodeFact,
       policyServerInfo: CoreNodeFact,
-      globalPolicyMode: GlobalPolicyMode,      // environment variable for that server
-      // must be a case insensitive Map !!!!
-
-      nodeContext:      Map[String, Variable], // global parameters for that node
-      // must be a case SENSITIVE Map !!!!
-
-      parameters:       Map[String, GlobalParameter]
-  ) = new InterpolationContext(nodeInfo, policyServerInfo, globalPolicyMode, TreeMap(nodeContext.toSeq*), parameters)
-}
-
-/*
- * A global parameter, as it is written down in the node `rudder-parameters.json` file.
- * Visibility is kept because hidden parameters are not written in that file.
- */
-final case class ParameterForConfiguration(
-    name:       String,
-    value:      String,
-    visibility: Visibility = Visibility.default
-)
-
-/**
- * A Parameter Entry has a Name and a Value, and can be freely used within the promises
- * We need the get methods for StringTemplate, since it needs
- * get methods, and @Bean doesn't seem to do the trick
- */
-final case class ParameterEntry(
-    parameterName: String,
-    escapedValue:  String,
-    agentType:     AgentType
-) {
-
-  val escapedParameterName = parameterName.replaceAll("""[^\p{Alnum}_]""", "_")
-  // returns the escaped name of the parameter
-  def getEscapedParameterName(): String = {
-    escapedParameterName
-  }
-
-  // returns the name of the parameter
-  def getParameterName(): String = {
-    parameterName
-  }
-
-  // returns the _escaped_ value of the parameter,
-  // compliant with the syntax of CFEngine
-  def getEscapedValue(): String = {
-    escapedValue
-  }
+      globalPolicyMode: GlobalPolicyMode,
+      // environment variable for that server, case insensitive
+      nodeContext:      Map[String, Variable]
+  ) = new InterpolationContext(nodeInfo, policyServerInfo, globalPolicyMode, TreeMap(nodeContext.toSeq*))
 }
 
 object NodeRunHook {
@@ -263,7 +212,6 @@ final case class NodeConfiguration(
     runHooks:    List[NodeRunHook],
     // environment variable for that server
     nodeContext: Map[String, Variable],
-    parameters:  Set[ParameterForConfiguration],
     // the list of schedules for directives in that node - on schedule can be referred in several policies
     schedules:   List[JsonDirectiveSchedule]
 ) {
@@ -326,11 +274,8 @@ object NodeConfiguration {
     given JsonEncoder[CoreNodeFact]   = DeriveJsonEncoder.gen[CoreNodeFact]
     given JsonEncoder[NodeModeConfig] = DeriveJsonEncoder.gen[NodeModeConfig]
 
-    given JsonEncoder[NodeRunHook.ReportOn]      = DeriveJsonEncoder.gen[NodeRunHook.ReportOn]
-    given JsonEncoder[NodeRunHook]               = DeriveJsonEncoder.gen[NodeRunHook]
-    given JsonEncoder[Visibility]                = JsonEncoder[String].contramap(_.entryName)
-    given JsonEncoder[ParameterForConfiguration] =
-      DeriveJsonEncoder.gen[ParameterForConfiguration]
+    given JsonEncoder[NodeRunHook.ReportOn] = DeriveJsonEncoder.gen[NodeRunHook.ReportOn]
+    given JsonEncoder[NodeRunHook]          = DeriveJsonEncoder.gen[NodeRunHook]
   }
   import DebugEncoders.given
 

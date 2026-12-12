@@ -39,7 +39,6 @@ package com.normation.rudder.domain
 
 import com.normation.cfclerk.domain.Variable
 import com.normation.inventory.ldap.core.LDAPConstants.*
-import com.normation.rudder.services.policies.ParameterForConfiguration
 import com.normation.utils.Utils
 import net.liftweb.common.Loggable
 import scala.util.matching.Regex
@@ -382,14 +381,6 @@ object RudderLDAPConstants extends Loggable {
             policyVariableToString(v.spec.name, i, s, v.spec.constraint.mayBeEmpty)
         }
     }.toSeq
-  }
-
-  /**
-   * Serialize the parameters into a sequence of string in
-   * the expected format for an LDAP attribute values
-   */
-  def parametersToSeq(targets: Seq[ParameterForConfiguration]): Seq[String] = {
-    targets.map(p => policyVariableToString(p.name, 0, p.value, mayBeEmpty = true))
   }
 
 }

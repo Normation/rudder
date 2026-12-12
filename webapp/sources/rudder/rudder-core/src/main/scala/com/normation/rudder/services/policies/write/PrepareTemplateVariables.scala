@@ -53,7 +53,6 @@ import com.normation.rudder.domain.policies.PolicyMode.Enforce
 import com.normation.rudder.domain.reports.NodeConfigId
 import com.normation.rudder.schedule.DirectiveScheduleEvent
 import com.normation.rudder.services.policies.NodeConfiguration
-import com.normation.rudder.services.policies.ParameterEntry
 import com.normation.rudder.services.policies.Policy
 import com.normation.rudder.services.policies.SystemVariableService.*
 import com.normation.templates.STVariable
@@ -65,7 +64,6 @@ import zio.syntax.*
 
 case class PrepareTemplateTimer(
     buildBundleSeq:  Ref[Long],
-    buildAgentVars:  Ref[Long],
     prepareTemplate: Ref[Long]
 )
 
@@ -73,8 +71,7 @@ object PrepareTemplateTimer {
   def make(): ZIO[Any, Nothing, PrepareTemplateTimer] = for {
     a <- Ref.make(0L)
     b <- Ref.make(0L)
-    c <- Ref.make(0L)
-  } yield PrepareTemplateTimer(a, b, c)
+  } yield PrepareTemplateTimer(a, b)
 }
 
 trait PrepareTemplateVariables {
@@ -193,44 +190,27 @@ class PrepareTemplateVariablesImpl(
     }
 
     for {
-      res                        <- for {
-                                      t0           <- currentTimeMillis
-                                      bundleVars   <- buildBundleSequence.prepareBundleVars(
-                                                        agentNodeProps,
-                                                        agentNodeConfig.config.nodeInfo.rudderSettings.policyMode,
-                                                        globalPolicyMode,
-                                                        agentNodeConfig.config.policies,
-                                                        agentNodeConfig.config.runHooks
-                                                      )
-                                      t1           <- currentTimeMillis
-                                      _            <- timer.buildBundleSeq.update(_ + t1 - t0)
-                                      parameters   <- ZIO.foreach(agentNodeConfig.config.parameters) { x =>
-                                                        agentRegister
-                                                          .findMap(agentNodeProps) { (agent, g) =>
-                                                            Right(
-                                                              ParameterEntry(x.name, g.escape(x.value), agentNodeConfig.agentInfo.agentType)
-                                                            )
-                                                          }
-                                                          .toIO
-                                                      }
-                                      allSystemVars = systemVariables ++ bundleVars
-                                      t2           <- currentTimeMillis
-                                      _            <- timer.buildAgentVars.update(_ + t2 - t1)
-                                    } yield {
-                                      (parameters, allSystemVars)
-                                    }
-      (parameters, allSystemVars) = res
-      t2                         <- currentTimeMillis
-      preparedTemplate           <- prepareTechniqueTemplate(
-                                      agentNodeProps,
-                                      agentNodeConfig.config.policies,
-                                      parameters.toList,
-                                      allSystemVars,
-                                      templates,
-                                      generationTime.getMillis
-                                    )
-      t3                         <- currentTimeMillis
-      _                          <- timer.prepareTemplate.update(_ + t3 - t2)
+      t0               <- currentTimeMillis
+      bundleVars       <- buildBundleSequence.prepareBundleVars(
+                            agentNodeProps,
+                            agentNodeConfig.config.nodeInfo.rudderSettings.policyMode,
+                            globalPolicyMode,
+                            agentNodeConfig.config.policies,
+                            agentNodeConfig.config.runHooks
+                          )
+      t1               <- currentTimeMillis
+      _                <- timer.buildBundleSeq.update(_ + t1 - t0)
+      allSystemVars     = systemVariables ++ bundleVars
+      t2               <- currentTimeMillis
+      preparedTemplate <- prepareTechniqueTemplate(
+                            agentNodeProps,
+                            agentNodeConfig.config.policies,
+                            allSystemVars,
+                            templates,
+                            generationTime.getMillis
+                          )
+      t3               <- currentTimeMillis
+      _                <- timer.prepareTemplate.update(_ + t3 - t2)
     } yield {
       AgentNodeWritableConfiguration(
         agentNodeProps,
@@ -247,15 +227,12 @@ class PrepareTemplateVariablesImpl(
   private def prepareTechniqueTemplate(
       agentNodeProps:      AgentNodeProperties,
       policies:            List[Policy],
-      parameters:          Seq[ParameterEntry],
       systemVars:          Map[String, Variable],
       allTemplates:        Map[(TechniqueResourceId, AgentType), TechniqueTemplateCopyInfo],
       generationTimestamp: Long
   ): IOResult[Seq[PreparedTechnique]] = {
 
-    val rudderParametersVariable =
-      STVariable(PARAMETER_VARIABLE, mayBeEmpty = true, values = parameters.to(ArraySeq), isSystem = true)
-    val generationVariable       =
+    val generationVariable =
       STVariable("GENERATIONTIMESTAMP", mayBeEmpty = false, values = ArraySeq(generationTimestamp), isSystem = true)
 
     for {
@@ -312,7 +289,7 @@ class PrepareTemplateVariablesImpl(
 
                                 PreparedTechnique(
                                   techniqueTemplates,
-                                  variables :+ rudderParametersVariable :+ generationVariable,
+                                  variables :+ generationVariable,
                                   files,
                                   reportId
                                 )

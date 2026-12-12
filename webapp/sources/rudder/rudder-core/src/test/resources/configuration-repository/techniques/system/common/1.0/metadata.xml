@@ -32,7 +32,6 @@
       <OUTPATH>rudder_promises_generated</OUTPATH>
       <INCLUDED>false</INCLUDED>
     </TML>
-    <TML name="rudder-parameters"/>
     <TML name="run_interval">
       <OUTPATH>run_interval</OUTPATH>
       <INCLUDED>false</INCLUDED>

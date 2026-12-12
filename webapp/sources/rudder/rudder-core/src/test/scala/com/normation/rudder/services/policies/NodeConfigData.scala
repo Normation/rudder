@@ -427,7 +427,6 @@ object NodeConfigData {
     runHooks = List(),
     policies = List[Policy](),
     nodeContext = Map[String, Variable](),
-    parameters = Set[ParameterForConfiguration](),
     schedules = Nil
   )
 
@@ -437,7 +436,6 @@ object NodeConfigData {
     runHooks = List(),
     policies = List[Policy](),
     nodeContext = Map[String, Variable](),
-    parameters = Set[ParameterForConfiguration](),
     schedules = Nil
   )
 
@@ -447,7 +445,6 @@ object NodeConfigData {
     runHooks = List(),
     policies = List[Policy](),
     nodeContext = Map[String, Variable](),
-    parameters = Set[ParameterForConfiguration](),
     schedules = Nil
   )
 

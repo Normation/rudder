@@ -58,7 +58,6 @@ import com.normation.rudder.domain.logger.PolicyGenerationLoggerPure
 import com.normation.rudder.domain.policies.GlobalPolicyMode
 import com.normation.rudder.domain.policies.PolicyTypeName
 import com.normation.rudder.domain.properties.NodeProperty
-import com.normation.rudder.domain.properties.Visibility
 import com.normation.rudder.domain.reports.NodeConfigId
 import com.normation.rudder.facts.nodes.CoreNodeFact
 import com.normation.rudder.hooks.HookEnvPairs
@@ -69,7 +68,6 @@ import com.normation.rudder.schedule.DirectiveScheduleEvent
 import com.normation.rudder.schedule.DirectiveScheduleEvents
 import com.normation.rudder.services.policies.BundleOrder
 import com.normation.rudder.services.policies.NodeConfiguration
-import com.normation.rudder.services.policies.ParameterEntry
 import com.normation.rudder.services.policies.Policy
 import com.normation.rudder.services.policies.PolicyId
 import com.normation.templates.FillTemplateTimer
@@ -314,30 +312,6 @@ class PolicyWriterServiceImpl(
     } yield ()
   }
 
-  private def writeRudderParameterFile(agentNodeConfig: AgentNodeConfiguration): IOResult[Unit] = {
-    def generateParametersJson(parameters: Set[ParameterEntry]): Json = {
-      import com.normation.rudder.domain.properties.JsonPropertySerialisation.*
-      Json.Obj("parameters" -> parameters.toDataJson)
-    }
-
-    val file             = File(agentNodeConfig.paths.newFolder, Constants.GENERATED_PARAMETER_FILE)
-    // hidden parameters are not written in that file: they are only used internally (typically by
-    // plugins) and are already distributed to the node as node properties, no need to duplicate them.
-    val jsonParameters   = generateParametersJson(
-      agentNodeConfig.config.parameters
-        .filter(_.visibility == Visibility.Displayed)
-        .map(x => ParameterEntry(x.name, x.value, agentNodeConfig.agentInfo.agentType))
-    )
-    val parameterContent = jsonParameters.toJsonPretty
-
-    for {
-      _ <- PolicyGenerationLoggerPure.trace(s"Create parameter file '${agentNodeConfig.paths.newFolder}/${file.name}'")
-      _ <- file
-             .createParentsAndWrite(parameterContent, agentNodeConfig.config.isRootServer)
-             .chainError(s"could not write file: ' ${file.name}'")
-    } yield ()
-  }
-
   /*
    * For all the writing part, we want to limit the number of concurrent workers on two aspects:
    * - we want an I/O thread-pool, which knows what to do when a thread is blocked for a long time,
@@ -570,10 +544,10 @@ class PolicyWriterServiceImpl(
                                                                    _                     <-
                                                                      timingLogger.debug(s"Policy templates prepared in ${preparedTemplatesTime - readTemplateTime2} ms") *> {
                                                                        ZIO.when(timingLogger.logEffect.isTraceEnabled) {
-                                                                         (prepareTimer.buildBundleSeq.get <*> prepareTimer.buildAgentVars.get <*> prepareTimer.prepareTemplate.get)
+                                                                         (prepareTimer.buildBundleSeq.get <*> prepareTimer.prepareTemplate.get)
                                                                            .flatMap(t => {
                                                                              timingLogger.trace(
-                                                                               s" -> bundle sequence built in ${t._1} ms | agent system variables built in ${t._2} ms | policy template prepared in ${t._3} ms"
+                                                                               s" -> bundle sequence built in ${t._1} ms | policy template prepared in ${t._2} ms"
                                                                              )
                                                                            })
                                                                        }
@@ -628,16 +602,6 @@ class PolicyWriterServiceImpl(
       propertiesWrittenTime <- currentTimeMillis
       _                     <- timingLogger.debug(s"Properties written in ${propertiesWrittenTime - beforePropertiesTime} ms")
 
-      parametersWritten <- parallelSequence(configAndPaths) {
-                             case agentNodeConfig =>
-                               writeRudderParameterFile(agentNodeConfig).chainError(
-                                 s"An error occurred while writing parameter file for Node ${agentNodeConfig.config.nodeInfo.fqdn} (id: ${agentNodeConfig.config.nodeInfo.id.value}"
-                               )
-                           }
-
-      parametersWrittenTime <- currentTimeMillis
-      _                     <- timingLogger.debug(s"Parameters written in ${parametersWrittenTime - propertiesWrittenTime} ms")
-
       /// perhaps that should be a post-hook somehow ?
       // and perhaps we should have an AgentSpecific global pre/post write
       preMvHooksName  = "policy-generation-node-ready"
@@ -681,7 +645,7 @@ class PolicyWriterServiceImpl(
 
       movedPromisesTime1 <- currentTimeMillis
       _                  <- timingLogger.hooks.debug(
-                              s"Hooks for policy-generation-node-ready executed in ${movedPromisesTime1 - parametersWrittenTime} ms"
+                              s"Hooks for policy-generation-node-ready executed in ${movedPromisesTime1 - propertiesWrittenTime} ms"
                             )
       movedPromises      <- movePromisesToFinalPosition(pathsInfo, maxParallelism)
       movedPromisesTime2 <- currentTimeMillis

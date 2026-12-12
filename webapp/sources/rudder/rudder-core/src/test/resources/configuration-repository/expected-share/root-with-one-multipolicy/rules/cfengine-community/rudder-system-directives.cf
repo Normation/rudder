@@ -15,7 +15,6 @@ body file control {
     "rudder-directives.cf",
     "rudder-system-directives.cf",
     "rudder-system-directives-end.cf",
-    "common/1.0/rudder-parameters.cf",
     "common/1.0/rudder-groups.cf",
     "common/1.0/hooks.cf",
     "common/1.0/rpm-key.cf",

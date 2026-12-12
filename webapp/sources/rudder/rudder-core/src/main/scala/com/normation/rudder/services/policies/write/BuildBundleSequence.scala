@@ -625,7 +625,6 @@ object CfengineBundleVariables {
    *     "common/1.0/update.cf",
    *     "rudder-directives.cf",
    *     "rudder-system-directives.cf",
-   *     "common/1.0/rudder-parameters.cf",
    * """
    */
   def formatBundleFileInputFiles(x: Seq[String]): List[String] = {

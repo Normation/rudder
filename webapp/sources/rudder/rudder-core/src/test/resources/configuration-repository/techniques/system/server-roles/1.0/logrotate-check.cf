@@ -17,7 +17,7 @@ bundle agent root_logrotate_check
     pass1.!duration_configured::
       "logrotate_duration" string => "30";
     pass1.duration_configured::
-      "logrotate_duration" string => "${rudder_parameters.log_duration}";
+      "logrotate_duration" string => "${node.properties[log_duration]}";
 
     ubuntu::
       "syslog_user"             string => "syslog";
@@ -38,7 +38,7 @@ bundle agent root_logrotate_check
   classes:
       "pass2" expression => "pass1";
       "pass1" expression => "any";
-      "duration_configured" expression => isvariable("rudder_parameters.log_duration");
+      "duration_configured" expression => isvariable("node.properties[log_duration]");
 
   files:
     pass2::

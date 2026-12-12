@@ -477,13 +477,10 @@ impl Expression {
                 x.insert(0, Expression::Scalar("node.inventory".to_string()));
                 Expression::GenericVar(x.to_vec()).fmt(target)
             }
-            Self::GlobalParameter(p) => {
-                let a = *p.to_owned();
-                let key = a.fmt(target);
-                match target {
-                    Target::Unix => format!("${{rudder.parameters[{key}]}}"),
-                    Target::Windows => nustache_render(&format!("{{{{rudder.parameters.{key}}}}}")),
-                }
+            Self::GlobalParameter(_) => {
+                unreachable!(
+                    "global parameters are rejected by `compiler::read_technique` before formatting"
+                )
             }
             Self::Sys(e) => match target {
                 Target::Unix => {

@@ -114,7 +114,7 @@ parameter. Failing closed here is preferable to silently substituting the unscop
 * The tenant leak and the fleet-wide bloat are fixed for any producer of partial configuration, not
   only for security benchmarks.
 * Combined with the removal of the parameter distribution channel (`rudder-parameters.json` and the
-  `rudder_parameters` bundle, planned for the next major), the `parameterHash` term of the
+  `rudder_parameters` bundle, done in 10.0 by #30189), the `parameterHash` term of the
   node-configuration hash disappears and a scoped-parameter change only regenerates the nodes in its
   scope. Scoping alone does not achieve that: the two changes are worth sequencing together.
 * The property JSON contract gains a `target` kind in the inheritance hierarchy. This is additive,

@@ -56,7 +56,6 @@ import com.normation.rudder.domain.logger.PolicyGenerationLoggerPure
 import com.normation.rudder.domain.logger.TimingDebugLogger
 import com.normation.rudder.domain.nodes.NodeState
 import com.normation.rudder.domain.policies.*
-import com.normation.rudder.domain.properties.*
 import com.normation.rudder.domain.reports.BlockExpectedReport
 import com.normation.rudder.domain.reports.ComponentExpectedReport
 import com.normation.rudder.domain.reports.DirectiveExpectedReports
@@ -830,10 +829,6 @@ object BuildNodeConfiguration extends BuildNodeConfigurationService {
                               ),
                               policies = policies,
                               nodeContext = context.nodeContext,
-                              parameters = context.parameters.map {
-                                case (k, v) =>
-                                  ParameterForConfiguration(k, GenericProperty.serializeToHocon(v.value), v.visibility)
-                              }.toSet,
                               schedules = nodeSchedules
                             )
                             nodeConfig
