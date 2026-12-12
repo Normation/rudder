@@ -511,7 +511,16 @@ Do so manually or replace `<user>` by the actual user of the machine and use the
 cp rudder/contributing/settings.xml /home/<user>/.m2/settings.xml
 sed -i "s/\[PATH TO \.m2 DIRECTORY\]/\/home\/<user>\//g" /home/<user>/.m2/settings.xml
 ```
-> If **you are in the Rudder's Organization** put your `Username` and `Password` in the relative fields (\[CAPS\]) of the very same `settings.xml` file.
+> If **you are in the Rudder's Organization** and need to publish artifacts: neither the repository URL nor the token is written in `settings.xml`. The deploy profiles and the `<server>` entries read them from the `REPOSILITE_URL` (internal repository URL, see the internal documentation), `REPOSILITE_TOKEN_NAME` and `REPOSILITE_TOKEN` environment variables, to set at call time, the token from your password manager, for example:
+>
+> ```
+> REPOSILITE_URL=<internal repository URL> \
+> REPOSILITE_TOKEN_NAME=<token name> \
+> REPOSILITE_TOKEN="$(secret-tool lookup service reposilite user <token name>)" \
+> mvn deploy -P rudder-deploy
+> ```
+>
+> Use `-P rudder-private-deploy` for private artifacts. Licensed plugin builds (`make licensed`) need only `REPOSILITE_URL` and the VPN: the `rudder-private-repositories` profile is active when `REPOSILITE_URL` is set, and the private repositories allow anonymous reads. Do not put the token on the command line (`-D` or in the URL): the command line is visible to every user of the machine (`ps`), and Maven prints repository URLs in its logs. When a variable is unset, Maven sends the literal `${env.…}` and the repository answers 401.
 
 #### Import dependencies
 To import dependencies that Rudder use you will have to run :
