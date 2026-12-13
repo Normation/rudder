@@ -127,6 +127,44 @@ concurrency primitives:
   [`302`](302-bridging-toio-runnow.md). Example:
   `rudder-core/.../nodeconfig/NodeConfigurationCacheRepository.scala`.
 
+## Use the ZIO construct, don't rebuild it
+
+[Principle 8](../rudder-principles/SKILL.md#use-the-framework-dont-re-implement-it) in ZIO
+terms. For each need, the construct to use:
+
+| Need | ZIO construct |
+|---|---|
+| acquire, use, release whatever the exit | `ZIO.acquireReleaseWith`, `ZIO.acquireReleaseExitWith` (release sees the `Exit`) |
+| resource with a lifetime longer than one call | `ZIO.acquireRelease` + `Scope` |
+| run cleanup on exit | `ensuring`, `onExit` |
+| retry on failure, repeat on success, with delay or bound | `retry`/`repeat` + `Schedule` (`spaced`, `exponential`, `recurs`, `recurWhile`) |
+| time bound | `timeout`, `timeoutFail` |
+| mutual exclusion, try-lock | `Semaphore.withPermit`, `Semaphore.tryWithPermit` |
+| atomic test-and-set of shared state | `Ref.modify` |
+| one-shot signal between fibers | `Promise` |
+| background work | `fork`/`forkDaemon` + `Fiber` (`join`, `interrupt`) |
+| bounded parallelism | `ZIO.foreachPar` + `withParallelism` |
+| accumulate errors | `accumulate*` (`ZioCommons.scala`), `ZIO.validate` |
+
+Red flags in a diff, each needing one of the three accepted reasons in a comment:
+
+- `uninterruptibleMask`/`uninterruptible` with `restore` in service code: a bracket being
+  rebuilt;
+- a recursive effect with `.delay`, or a loop re-running an effect until a condition
+  holds: a `Schedule`;
+- a `Ref[Boolean]` or `Ref[Option[_]]` used as a lock without `Ref.modify`: a race;
+- a `foldLeft` threading `Either`/`List[RudderError]`: an `accumulate`.
+
+```scala
+// no: the body of acquireReleaseExitWith, inlined
+ZIO.uninterruptibleMask { restore =>
+  acquire.flatMap(lock => restore(work).onExit(release(lock, _)))
+}
+
+// yes
+ZIO.acquireReleaseExitWith(acquire)(release)(_ => work)
+```
+
 ## Don't
 
 - Don't run the effect (`.runNow`) deep inside business logic — keep it as a value and
