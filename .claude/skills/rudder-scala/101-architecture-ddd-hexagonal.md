@@ -1,13 +1,13 @@
 # 101 — Architecture: pragmatic DDD & hexagonal
 
-We are **attached but not integrist** about Domain-Driven Design and hexagonal
+We are attached but not integrist about Domain-Driven Design and hexagonal
 architecture. We use them to get *clear responsibilities and loose coupling*, not to
 generate ceremony.
 
 ## The aspiration: pure, isolation-testable domain logic
 
-The goal everything else serves: **business logic that is pure and can be tested in
-isolation**, with **invariants we can identify and enforce**.
+The goal everything else serves: business logic that is pure and can be tested in
+isolation, with invariants we can identify and enforce.
 
 - **Pure.** Domain logic is a function of its inputs — no I/O, no hidden state, no
   clock/randomness baked in. Effects are pushed to the edges (repositories, services'
@@ -31,7 +31,7 @@ toward it.
 
 - **Bounded contexts.** Code is organized around business domains (nodes, rules,
   directives, campaigns, plugins, compliance/reports, properties, …). Each context
-  owns its domain types and its repositories, **colocated in one package per context**
+  owns its domain types and its repositories, colocated in one package per context
   — see [`100`](100-package-layout.md) for the directory layout.
 - **Domain at the center.** Pure domain types and logic don't depend on
   infrastructure. Infrastructure (LDAP, git, DB, HTTP) depends on the domain via
@@ -57,7 +57,7 @@ toward it.
 
 - New concept that other code reasons about → a domain `case class`/ADT in the
   relevant bounded context.
-- Need to read/write that concept somewhere → a **repository trait** + impl
+- Need to read/write that concept somewhere → a repository trait + impl
   ([`200`](200-persistence-repositories.md)).
 - Crossing a boundary (API, file, LDAP, CLI) → parse into domain types on the way in,
   serialize on the way out ([`201`](201-parse-dont-validate.md),
@@ -67,8 +67,8 @@ toward it.
 
 ## Services
 
-"**Service**" is a naming convention with a precise meaning here: a **stateless**,
-**single-instance** class that holds **domain logic** in the usual DDD sense — behaviour
+"Service" is a naming convention with a precise meaning here: a stateless,
+single-instance class that holds domain logic in the usual DDD sense — behaviour
 that doesn't naturally belong to a single entity/value object (it orchestrates several
 of them, or implements a domain operation/policy). It is *not* a catch-all for "any
 class".
@@ -80,7 +80,7 @@ class".
 - **Single instance.** There is exactly one, created as a `lazy val` in `RudderConfig`
   and wired by constructor ([`102`](102-traits-and-dependency-injection.md)) — not
   instantiated ad hoc at call sites.
-- **Trait + impl.** Like everything else, a service is a **trait** (the API) with an
+- **Trait + impl.** Like everything else, a service is a trait (the API) with an
   implementation; effectful methods return `IOResult` ([`300`](300-effects-zio-ioresult.md)).
 - **Naming.** The type is suffixed `Service` (`NodePropertiesService`,
   `WorkflowLevelService`, …); impls follow the usual `*Impl`/`Default*` forms.

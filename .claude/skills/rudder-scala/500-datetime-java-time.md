@@ -1,7 +1,7 @@
 # 500 — Date & time: `java.time`
 
-We are **migrating off Joda-Time** (`org.joda.time`), which is no longer maintained.
-New and changed code uses the **`java.time`** standard library and its Scala-friendly
+We are migrating off Joda-Time (`org.joda.time`), which is no longer maintained.
+New and changed code uses the `java.time` standard library and its Scala-friendly
 wrapper.
 
 > Source of truth: ADR [`28515-use-java-time`](../../../adr/webapp/28515-use-java-time.md)
@@ -13,10 +13,10 @@ wrapper.
 - **Default to `Instant`** — a UTC timestamp, naturally offset-free. Use it for "a
   moment in time" almost everywhere (it dominates the codebase). It's also what our
   storage bindings expect.
-- **`LocalDateTime`** only when you must compute in **days/months or larger** (calendar
+- **`LocalDateTime`** only when you must compute in days/months or larger (calendar
   math, DST awareness) — `Instant` has no calendar concept.
 - **Avoid `ZonedDateTime`/`OffsetDateTime`.** When a timezone genuinely matters, keep it
-  as a **separate field/context** alongside an `Instant`, rather than carrying a zoned
+  as a separate field/context alongside an `Instant`, rather than carrying a zoned
   type around. (`ZonedDateTime` survives in some places like `PluginLicense`, but it's
   not the pattern to reach for.)
 - Zones/offsets → `java.time.ZoneId` / `ZoneOffset` when needed.
@@ -61,11 +61,11 @@ import com.normation.zio.currentOffsetDateTimeUTC   // UIO[OffsetDateTime]
 
 ## Serialization & display: explicit timezone, UTC (per ADR 27084)
 
-Every serialized date carries an **explicit timezone**, and the format is
-**RFC 3339-compatible**:
+Every serialized date carries an explicit timezone, and the format is
+RFC 3339-compatible:
 
-- **REST API** — parse strictly RFC 3339 on input; output in **UTC with the `Z`
-  offset**. Use the ISO formatters via `DateFormaterService` (built on
+- **REST API** — parse strictly RFC 3339 on input; output in UTC with the `Z`
+  offset. Use the ISO formatters via `DateFormaterService` (built on
   `DateTimeFormatter.ISO_INSTANT` / `ISO_OFFSET_DATE_TIME`), e.g.
   `DateFormaterService.serializeZDT(...)` / the `Instant` serializers — don't hand-roll
   a format string and never emit a date without an offset.

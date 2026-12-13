@@ -1,7 +1,7 @@
 # Rudder security model and assumptions
 
-This is the reference for **what Rudder protects, against whom, and which design choices
-are deliberate**. Read it before any security-relevant design, change or review, in any
+This is the reference for what Rudder protects, against whom, and which design choices
+are deliberate. Read it before any security-relevant design, change or review, in any
 language. The language skills hold the mechanics; this file holds the model they apply.
 
 Sources of truth, which win over any summary here:
@@ -24,17 +24,17 @@ Sources of truth, which win over any summary here:
 
 ## 2. Principals and trust levels
 
-From most to least trusted. A finding is a **lower-trust principal gaining a capability
-of a higher-trust one**.
+From most to least trusted. A finding is a lower-trust principal gaining a capability
+of a higher-trust one.
 
 | Principal | Trusted for | Not trusted for |
 |---|---|---|
-| Root server and the webapp system user | Everything. Before 9.2 the webapp runs as root. From 9.2 it runs as `rudder-webapp`, which is **root-equivalent on the server by design** (owns `hooks.d`, sudo on hooks and `rudder package`, writes `/etc/systemd/system` and `/etc/cron.d`) | n/a: webapp → root on the server is not a finding |
+| Root server and the webapp system user | Everything. Before 9.2 the webapp runs as root. From 9.2 it runs as `rudder-webapp`, which is root-equivalent on the server by design (owns `hooks.d`, sudo on hooks and `rudder package`, writes `/etc/systemd/system` and `/etc/cron.d`) | n/a: webapp → root on the server is not a finding |
 | Rudder administrator (unrestricted user) | Everything the UI/API offers, including running code on all nodes | n/a |
 | Tenant-restricted user or API account | Objects of their tenants only | Anything outside their tenants. A cross-tenant read or write is a vulnerability |
 | API token | Exactly its account's rights (ACL or owner's rights) | More than that. A service acting for a token (MCP server, plugins) must never add rights |
 | Relay | Forwarding for its subtree, plus everything an accepted node is trusted for | Nodes outside its subtree. A compromised relay is assumed to compromise its subtree, not the root |
-| Accepted node | Its **own** identity: its inventory, its reports, the files it shares | Any other node's identity, data or policies |
+| Accepted node | Its own identity: its inventory, its reports, the files it shares | Any other node's identity, data or policies |
 | Pending node | Proof of possession of the key it presents | Its claimed identity, until a human (or an auto-accept rule) accepts it |
 | Local unprivileged user on a node or server | Nothing | Influencing anything root does: paths, symlinks, races, environment |
 | Network attacker | Nothing. Assumed active (read, drop, replay, inject) | |
@@ -55,7 +55,7 @@ of a higher-trust one**.
   - the first inventory of a new node. For an accepted node, resetting the key
     authorizes the next valid inventory to establish its replacement. The node stays accepted;
   - `trustkeysfrom` on root and relays, permanently open to the allowed networks.
-  **Node acceptance is the human trust decision.** Registering a node key through the
+  Node acceptance is the human trust decision. Registering a node key through the
   API (node creation, or node update with `agentKey`) is also a trust decision, made by
   the API caller: it pre-provisions nodes and rotates keys without trust on first use
   (`cryptography.md`, *Inventory signature*). `Node.Write` is enough to set a node's
@@ -63,7 +63,7 @@ of a higher-trust one**.
   silently, and never make an existing one wider.
 - **Two transport modes**, chosen by configuration, never downgraded silently:
   certificate pinning (default) and the user's PKI ("HTTPS + CA"). Under pinning,
-  hostname checks are irrelevant and chain building is disabled **on purpose**.
+  hostname checks are irrelevant and chain building is disabled on purpose.
 
 ## 4. Deliberate design decisions: not bugs
 
@@ -124,8 +124,8 @@ explicit design discussion.
 
 ## 6. Authorization: close the sibling paths
 
-The most frequent security defect shape in Rudder is **a control applied on one path
-and bypassed by a sibling path**: a tenant or authz check in the API but not in an
+The most frequent security defect shape in Rudder is a control applied on one path
+and bypassed by a sibling path: a tenant or authz check in the API but not in an
 import, a rollback, a cache filled with a system context, a raw LDAP read or a
 deprecated reader. When you add or change a control:
 
