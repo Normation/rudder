@@ -282,6 +282,38 @@ Mechanics — the local-mutability carve-outs and their limits:
   type-level machinery in business code. If you are fighting the type system, step back
   and take the boring solution.
 
+### Use the framework; don't re-implement it
+
+We take frameworks and libraries (zio, cats, doobie, chimney, Elm core, tokio…) so that
+the code we read and maintain stays small. Code that rebuilds what a framework in the
+build already provides — a resource bracket from `uninterruptibleMask`, a retry loop from
+recursion and `delay`, an error accumulation from a fold, a lock from a flag — is a
+serious defect, not a style point: the reader has to re-prove a protocol the framework
+already proved, the name that says what the code does is lost, and the copy misses the
+framework's later fixes. Inlining the body of a library function counts as
+re-implementing it.
+
+Before writing a control structure (resource or lock lifecycle, retry or repeat, timeout,
+parallelism, error accumulation, caching, parsing, encoding), name the framework
+construct that does it, and use it.
+
+Hand-written code in place of a framework construct is accepted for one of these reasons
+only, stated in a comment at the site:
+
+- **bug workaround**: the construct has a known bug that bites here; link the upstream
+  issue;
+- **weight**: the hand-written code is shorter than the framework-based one for the
+  constraints actually at hand, with every failure mode of that case handled correctly
+  (errors, interruption, concurrency, resource release). The narrower case may need much
+  less handling than the general one the framework covers; say which constraints make it
+  narrower and what was compared (e.g. "single fiber, no interruption possible here: a
+  `try`/`finally` of 3 lines vs a `Scope` setup of 8");
+- **demonstrated limit**: the construct was tried and cannot express a property we need;
+  name the property, and keep the hand-written part to that property only.
+
+"It was quick to write" is not a reason. For an agent, writing forty lines costs nothing;
+the team pays for reading them for years.
+
 ## 9. Classify outcomes deliberately: nominal / error / defect
 
 Three different things, three different mechanisms. Conflating them is how error handling
@@ -414,6 +446,8 @@ A short self-check before you call a task done — these map to the rules above:
   zero-cost typed form exists, did I **propose** it with its clarity-versus-performance
   trade-off? (6)
 - Did my **plan** say whether this is a hot path, and name the cost if it is? (7)
+- Did I write a control structure the framework already provides — and if I kept it,
+  does a comment give one of the three accepted reasons? (8)
 - Does every signature I wrote tell the whole truth? (5)
 - Are the new outcomes classified as nominal, error or defect on purpose? (9)
 - Are there tests, and do they cover the root cause? (11)
