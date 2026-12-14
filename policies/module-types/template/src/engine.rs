@@ -75,6 +75,13 @@ impl Engine {
     }
 }
 
+/// Renders inline MiniJinja source as the module would, in sandboxed mode (no filesystem
+/// access, bounded compute). For untrusted templates rendered outside the agent. Neither output
+/// size nor memory is bounded.
+pub fn render_sandboxed_minijinja(template: &str, data: &Value) -> Result<String> {
+    minijinja::MiniJinjaEngine::default().render(None, Some(template), data, Mode::Sandboxed)
+}
+
 pub trait TemplateEngine {
     /// With `Mode::Sandboxed`, implementations must keep the render a pure
     /// function of the template and `data`: no filesystem reads besides the

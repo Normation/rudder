@@ -16,6 +16,7 @@ mod get_technique;
 mod list_nodes;
 mod node;
 mod policy_mode;
+mod render_template;
 mod technique;
 
 use anyhow::{Context, ensure};
@@ -52,6 +53,7 @@ impl Rudder {
             + Self::get_node_compliance_router()
             + Self::list_nodes_router()
             + Self::get_technique_router()
+            + Self::render_template_router()
     }
 }
 

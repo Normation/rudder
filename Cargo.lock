@@ -4061,6 +4061,7 @@ dependencies = [
  "pretty_assertions",
  "reqwest",
  "rmcp",
+ "rudder-module-template",
  "rudder_cli",
  "secrecy",
  "serde",
