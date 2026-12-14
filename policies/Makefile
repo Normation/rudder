@@ -14,6 +14,7 @@ check: lint check-modules
 	$(MAKE) cargo-test PACKAGE=agentd
 	$(MAKE) cargo-test PACKAGE=rudder_cli
 	$(MAKE) cargo-test PACKAGE=rudder_commons
+	$(MAKE) cargo-test PACKAGE=rudder_crypto FEATURES=rustcrypto
 	$(MAKE) cargo-test PACKAGE=rudder-report
 
 check-modules:
