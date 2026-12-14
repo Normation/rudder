@@ -66,6 +66,7 @@ import com.normation.rudder.git.GitCommitId
 import com.normation.rudder.git.GitRepositoryProvider
 import com.normation.rudder.ncf.BundleName
 import com.normation.rudder.ncf.EditorTechnique
+import com.normation.rudder.ncf.TechniqueVersionFiles
 import com.normation.rudder.ncf.TechniqueWriter
 import com.normation.rudder.ncf.eventlogs.*
 import com.normation.rudder.ncf.yaml.YamlTechniqueSerializer
@@ -621,6 +622,8 @@ private object ItemRollbackRepositoryImplTest {
     override def writeTechniques(techniques: List[EditorTechnique])(implicit
         cc: ChangeContext
     ): IOResult[List[EditorTechnique]] = techniques.succeed
+
+    override def writeTechniqueFiles(technique: TechniqueVersionFiles)(implicit cc: ChangeContext): IOResult[Unit] = ZIO.unit
   }
 
   val writeLog: UIO[TechniqueWriterLog] = for {

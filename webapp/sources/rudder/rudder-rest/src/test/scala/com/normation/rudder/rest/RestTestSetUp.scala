@@ -114,6 +114,7 @@ import com.normation.rudder.ncf.ResourceFileService
 import com.normation.rudder.ncf.ResourceFileState
 import com.normation.rudder.ncf.TechniqueParameter
 import com.normation.rudder.ncf.TechniqueSerializer
+import com.normation.rudder.ncf.TechniqueVersionFiles
 import com.normation.rudder.ncf.TechniqueWriter
 import com.normation.rudder.reports.execution.AgentRunWithNodeConfig
 import com.normation.rudder.reports.execution.AgentRunWithoutCompliance
@@ -919,6 +920,8 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
 
     override def writeTechniques(techniques: List[EditorTechnique])(implicit cc: ChangeContext): IOResult[List[EditorTechnique]] =
       techniques.succeed
+
+    override def writeTechniqueFiles(technique: TechniqueVersionFiles)(implicit cc: ChangeContext): IOResult[Unit] = ZIO.unit
   }
 
   val resourceFileService: ResourceFileService = null
@@ -933,7 +936,9 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
       mockRules.ruleRepo,
       mockRules.ruleCategoryRepo,
       mockDirectives.directiveRepo,
-      mockTechniques.techniqueRepo
+      mockTechniques.techniqueRepo,
+      mockNodes.nodeFactRepo,
+      mockTenants.checkTenant
     )
 
     // archive name in a Ref to make it simple to change in tests
