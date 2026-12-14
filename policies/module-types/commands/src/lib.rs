@@ -436,7 +436,8 @@ impl Commands {
 
         let elapsed = start_time.elapsed();
         let report = json!({
-            "command": format!("{:?}", command),
+            // Not `{command:?}`: `Command`'s `Debug` includes env var values, which can be secrets
+            "command": get_used_cmd(p),
             "exit_code": exit_code,
             "status": status,
             "stdout": stdout,
@@ -1207,6 +1208,47 @@ mod tests {
         assert!(stdout.contains("SUPER_ENV_TEST=MY_VAR"));
         assert!(stdout.contains("MY_SECOND_VAR=MY_SECOND_VALUE"));
         assert!(stdout.contains("BOUM3=PAF3"));
+    }
+
+    #[test]
+    #[cfg(target_family = "unix")]
+    fn test_report_command_does_not_contain_env_var_values() {
+        use super::*;
+
+        let cmd = CommandsParameters {
+            command: "printenv".to_string(),
+            args: vec!["MY_SECRET".to_string()],
+            run_in_audit_mode: false,
+            in_shell: false,
+            shell_path: "/bin/sh".to_string(),
+            chdir: None,
+            timeout: "30".to_string(),
+            stdin: None,
+            stdin_add_newline: true,
+            compliant_codes: None,
+            repaired_codes: "0".to_string(),
+            output_to_file: None,
+            strip_output: false,
+            uid: None,
+            gid: None,
+            user: None,
+            group: None,
+            umask: None,
+            env_vars: indexmap! {
+               "MY_SECRET".to_string() => "S3CR3T_VALUE".to_string(),
+            },
+            show_content: true,
+        };
+
+        let out = Commands::run(&cmd, false).unwrap();
+
+        // The variable is passed to the command...
+        let stdout = out.get("stdout").unwrap().as_str().unwrap();
+        assert!(stdout.contains("S3CR3T_VALUE"));
+        // ...but its value is not copied into the reported command line
+        let command = out.get("command").unwrap().as_str().unwrap();
+        assert!(!command.contains("S3CR3T_VALUE"));
+        assert_eq!(command, get_used_cmd(&cmd));
     }
 
     #[test]
