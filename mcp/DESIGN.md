@@ -49,6 +49,15 @@ server. It is being built in small steps; this page describes what exists today.
   logs, and marked sensitive in the header forwarded to Rudder (`X-API-Token`).
 - **HTTPS to Rudder** (TLS 1.3 only), plain HTTP only to a local (loopback) server, checked at
   startup. Redirects are not followed, so tokens never leave the configured server.
+- **Accepted risk: `render_template` can exhaust the server's memory.** Its instruction budget
+  bounds compute, not memory: one expression (`'x' * 1000000000`) or a loop can allocate
+  gigabytes, and the rendered text is returned whole, however large. Any caller with a valid
+  token can do it, whatever its rights, as the tool needs none. The impact is availability, not
+  data: the process is OOM-killed and every client's calls fail until the systemd unit restarts
+  it (`Restart=on-failure`). The unit sets no `MemoryMax=`, so until then the memory pressure
+  is the whole host's, the Rudder server's when they share it. Accepted because the caller is
+  authenticated and its call logged with its account, the server keeps no state to lose, and an
+  output cap would not close it: allocation happens inside expressions, before any output.
 
 ## Tools
 
@@ -162,6 +171,13 @@ every failed one, as each can need a different right.
   several, the error lists them. The id and version are checked as plain path segments before
   any call, so the error is the caller's rather than Rudder's.
 
+- `render_template`: renders inline MiniJinja source with a JSON object of variables, to preview
+  what the template module would write. No Rudder call: it runs in the MCP server, with the
+  module's own engine (filters, strict undefined variables, whitespace settings) in its
+  sandboxed mode: no filesystem access (no `include` or `lookup`) and a bounded instruction
+  budget, as the template is the model's input. Output size and memory are not bounded: an
+  accepted risk, see [Security model](#security-model).
+
 ### Designating a node
 
 Users name nodes by hostname, Rudder by id. Every tool working on a node takes a single `node`
@@ -203,6 +219,7 @@ Every tool only reads (`GET`). What the caller's token needs depends on its kind
 | `get_node_compliance` | `nodes` (hostname only); `compliance/nodes/{id}` | `node_read` (hostname only), `compliance_read` |
 | `get_node_policies` | `nodes` (hostname only), `compliance/nodes/{id}`; for the overview, `groups`, `nodes/{id}/inheritedProperties`; for details, `directives/{id}`, `techniques/{name}/{version}` | `node_read`, `compliance_read`; for the overview, `group_read`; for details, `directive_read`, `technique_read` |
 | `get_technique` | `techniques/{id}` (no version given), `techniques/{id}/{version}` | `technique_read` |
+| `render_template` | none | none |
 
 The rights are those of each endpoint's `authz` in the webapp's `EndpointsDefinition.scala`
 (any one of them is enough). The tools pass the same names to `CallerApi::get`, which reports
