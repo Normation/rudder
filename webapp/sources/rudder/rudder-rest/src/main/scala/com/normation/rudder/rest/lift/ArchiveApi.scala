@@ -82,6 +82,7 @@ import com.normation.rudder.domain.policies.RuleTarget
 import com.normation.rudder.domain.policies.RuleUid
 import com.normation.rudder.domain.properties.PropertyProvider
 import com.normation.rudder.domain.properties.Visibility
+import com.normation.rudder.facts.nodes.VisibleNodes
 import com.normation.rudder.git.ZipUtils
 import com.normation.rudder.git.ZipUtils.Zippable
 import com.normation.rudder.ncf.ResourceFile
@@ -716,8 +717,8 @@ class ZipArchiveBuilderService(
         // we only archive non-system NodeGroups, other kind of special targets are ignored
         groups = cat.targetInfos.collect { case FullRuleTargetInfo(FullGroupTarget(_, g), _, _, _, false, _) => g }
         _     <- ZIO.foreach(groups) { g =>
-                   // archive export is an admin/system operation: no tenant node filtering (visibleNodes = None)
-                   val json = JRGroup.fromGroup(g, cat.id, None, None).toJsonPretty
+                   // archive export is an admin/system operation: no tenant node filtering
+                   val json = JRGroup.fromGroup(g, cat.id, None, VisibleNodes.All).toJsonPretty
                    for {
                      name <- findName(g.name, ".json", usedNames, basePath)
                      path  = basePath + "/" + name

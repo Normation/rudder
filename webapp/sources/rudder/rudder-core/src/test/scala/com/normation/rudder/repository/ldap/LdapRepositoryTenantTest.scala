@@ -39,7 +39,9 @@ package com.normation.rudder.repository.ldap
 
 import com.normation.GitVersion
 import com.normation.cfclerk.domain.TechniqueName
+import com.normation.errors.*
 import com.normation.eventlog.EventActor
+import com.normation.inventory.domain.NodeId
 import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.Constants.ROOT_ACTIVE_TECHNIQUES
 import com.normation.rudder.domain.nodes.NodeGroup
@@ -62,6 +64,7 @@ import com.normation.rudder.tenants.TenantAccessGrant
 import com.normation.rudder.tenants.TenantId
 import com.normation.rudder.tenants.TenantPermission
 import com.normation.zio.*
+import com.softwaremill.quicklens.*
 import org.junit.runner.*
 import org.specs2.mutable.*
 import org.specs2.runner.*
@@ -305,6 +308,67 @@ class LdapRepositoryTenantTest extends Specification with SetupLdapRepositories 
     "still let an admin update that system group" in {
       given cc: ChangeContext = ChangeContext.newForRudder()
       woGroupRepo.updateSystemGroup(sysGroup("v3-by-admin")).either.runNow must beRight
+    }
+  }
+
+  // node0 is in zoneA, node2 in zoneB (see inventory-sample-data.ldif)
+  "[Groups] The members of a group tagged zoneA" should {
+    val mixedId  = NodeGroupId(NodeGroupUid("zoneA-mixed-members"))
+    val zoneATag = Some(SecurityTag.ByTenants(Chunk(TenantId("zoneA"))))
+    val node0    = NodeId("node0")
+    val node2    = NodeId("node2")
+    val unknown  = NodeId("not-an-accepted-node")
+    val mixed    = newGroup(mixedId.uid.value, zoneATag)
+      .modify(_.isDynamic)
+      .setTo(false)
+      .modify(_.serverList)
+      .setTo(Set(node0, node2, unknown))
+
+    def stored: Set[NodeId] = (for {
+      con   <- rwLdap
+      entry <- ldapRoGroupRepo.getSGEntry(con, mixedId).notOptional(s"group ${mixedId.serialize} is not stored")
+      group <- ldapMapper.entry2NodeGroup(entry).toIO
+    } yield group.serverList).runNow
+
+    // bypasses the repository, so that the stored list holds a node of zoneB
+    def storeAsIs: Unit = (for {
+      con    <- rwLdap
+      parent <- ldapRoGroupRepo.getCategoryEntry(con, rootCat).notOptional("no root category")
+      _      <- con.save(ldapMapper.nodeGroupToLdap(mixed, parent.dn))
+    } yield ()).runNow
+
+    "be stored without the zoneB node and the unknown one at creation" in {
+      given cc: ChangeContext = ChangeContext.newForRudder()
+      woGroupRepo.create(mixed, rootCat).runNow
+      stored must beEqualTo(Set(node0))
+    }
+    "be stored without the zoneB node and the unknown one at update" in {
+      given cc: ChangeContext = ChangeContext.newForRudder()
+      storeAsIs
+      woGroupRepo.update(mixed.modify(_.description).setTo("updated")).runNow
+      stored must beEqualTo(Set(node0))
+    }
+    "be stored without the zoneB node and the unknown one when the list changes, stored or added" in {
+      given cc: ChangeContext = ChangeContext.newForRudder()
+      storeAsIs
+      woGroupRepo.updateDiffNodes(mixedId, add = List(node2, unknown), delete = Nil).runNow
+      stored must beEqualTo(Set(node0))
+    }
+    "be read without the zoneB node and the unknown one, whatever the read" in {
+      given qc: QueryContext = QueryContext.systemQC
+      storeAsIs
+      val expected = Set(node0)
+      (stored must beEqualTo(Set(node0, node2, unknown))) and
+      (roGroupRepo.getNodeGroupOpt(mixedId).runNow.map(_._1.serverList) must beSome(expected)) and
+      (roGroupRepo.getAll().runNow.find(_.id == mixedId).map(_.serverList) must beSome(expected)) and
+      (roGroupRepo.getAllByIds(Seq(mixedId)).runNow.map(_.serverList) must beEqualTo(Seq(expected))) and
+      (roGroupRepo.getAllNodeIds().runNow.get(mixedId) must beSome(expected)) and
+      (roGroupRepo.getAllNodeIdsChunk().runNow.get(mixedId).map(_.toSet) must beSome(expected)) and
+      (roGroupRepo.getFullGroupLibrary().runNow.allGroups.get(mixedId).map(_.nodeGroup.serverList) must beSome(expected))
+    }
+    "still be found on the stored list by a member search, for the clean-up of a node" in {
+      given qc: QueryContext = QueryContext.systemQC
+      roGroupRepo.findGroupWithAnyMember(Seq(node2)).runNow must contain(mixedId)
     }
   }
 

@@ -61,6 +61,7 @@ import com.normation.rudder.domain.properties.GenericProperty.StringToConfigValu
 import com.normation.rudder.domain.properties.GroupProperty
 import com.normation.rudder.domain.properties.Visibility.Displayed
 import com.normation.rudder.domain.properties.Visibility.Hidden
+import com.normation.rudder.facts.nodes.VisibleNodes
 import com.normation.rudder.git.ZipUtils
 import com.normation.rudder.ncf.ResourceFile
 import com.normation.rudder.ncf.ResourceFileState
@@ -1049,7 +1050,7 @@ class ArchiveApiTest extends Specification with AfterAll with Loggable {
       // hidden properties are not copied in archive
       .map((g, id) => (g.copy(properties = g.properties.filter(_.visibility == Displayed)), id))
       .runNow
-    val serializedGroup     = JRGroup.fromGroup(group, categoryId, None, None).transformInto[JRGroupV21]
+    val serializedGroup     = JRGroup.fromGroup(group, categoryId, None, VisibleNodes.All).transformInto[JRGroupV21]
     // same file name as the exported group, so that the archive holds only the old format
     (dest / "groups" / "category_1" / "Real_nodes.json").overwrite(serializedGroup.toJsonPretty)
 
@@ -1087,7 +1088,8 @@ class ArchiveApiTest extends Specification with AfterAll with Loggable {
       .withDescription("a hidden property")
       .withVisibility(Hidden)
     val group                = stored.copy(properties = List(displayed, hidden))
-    (dest / "groups" / "category_1" / "Real_nodes.json").overwrite(JRGroup.fromGroup(group, categoryId, None, None).toJsonPretty)
+    (dest / "groups" / "category_1" / "Real_nodes.json")
+      .overwrite(JRGroup.fromGroup(group, categoryId, None, VisibleNodes.All).toJsonPretty)
 
     val zip = File(dest.pathAsString + ".zip")
     dest.zipTo(zip)

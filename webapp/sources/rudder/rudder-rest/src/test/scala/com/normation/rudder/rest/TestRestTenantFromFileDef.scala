@@ -41,6 +41,7 @@ import better.files.*
 import com.normation.GitVersion
 import com.normation.errors.*
 import com.normation.inventory.domain.NodeId
+import com.normation.rudder.MockNodes
 import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.nodes.NodeGroup
 import com.normation.rudder.domain.nodes.NodeGroupId
@@ -139,6 +140,19 @@ class TestRestTenantFromFileDef extends ZIOSpecDefault {
     security = Some(tenantTag)
   )
 
+  // A zoneA+zoneB group whose stored list holds one node of every tenant case ("0" to "6", see
+  // `MockNodes.tenantNodeFacts`). It is written to the mock storage directly, so that the stored list keeps the nodes
+  // the group does not reach (the ones without tenant, and the zoneD one).
+  val membersGroup: NodeGroup = tenantGroup
+    .modify(_.id)
+    .setTo(NodeGroupId(NodeGroupUid("tenant-members-group")))
+    .modify(_.name)
+    .setTo("Tenant members group")
+    .modify(_.description)
+    .setTo("a group with a node of every tenant case")
+    .modify(_.serverList)
+    .setTo(MockNodes.nodeIds)
+
   // We restrict an *existing* active technique + directive to zoneA + zoneB rather than the ones
   // used by `tenantRule` (clockConfiguration / directive1), so that the rule application status
   // assertions stay stable. We tag `rpmPackageInstallation` and its `directive2`.
@@ -174,44 +188,50 @@ class TestRestTenantFromFileDef extends ZIOSpecDefault {
   override def spec: Spec[TestEnvironment & Scope, Any] = {
     suite("Tenant-aware REST API tests (multi-user)") {
       for {
-        _      <- restTestSetUp.mockParameters.paramsRepo.paramsMap.update(_ + (tenantParam.name -> tenantParam))
-        _      <- restTestSetUp.mockRules.ruleRepo.rulesMap.update(_ + (tenantRule.id -> tenantRule))
-        _      <- restTestSetUp.mockRules.ruleRepo.rulesMap.update(_ + (lawRule.id -> lawRule))
+        _       <- restTestSetUp.mockParameters.paramsRepo.paramsMap.update(_ + (tenantParam.name -> tenantParam))
+        _       <- restTestSetUp.mockRules.ruleRepo.rulesMap.update(_ + (tenantRule.id -> tenantRule))
+        _       <- restTestSetUp.mockRules.ruleRepo.rulesMap.update(_ + (lawRule.id -> lawRule))
         // seeding must be idempotent: `spec` may be evaluated more than once by the test runner
-        exists <- restTestSetUp.mockNodeGroups.groupsRepoImpl.categories.get.map(_.allGroups.contains(tenantGroup.id))
-        _      <-
+        exists  <- restTestSetUp.mockNodeGroups.groupsRepoImpl.categories.get.map(_.allGroups.contains(tenantGroup.id))
+        _       <-
           ZIO.unless(exists)(
             restTestSetUp.mockNodeGroups.groupsRepoImpl
               .create(tenantGroup, Constants.ROOT_GROUP_CATEGORY)(using ChangeContext.newForRudder(Some("seed tenant group")))
           )
+        members <- restTestSetUp.mockNodeGroups.groupsRepoImpl.categories.get.map(_.allGroups.contains(membersGroup.id))
+        _       <- {
+          given ChangeContext = ChangeContext.newForRudder(Some("seed tenant members group"))
+          if (members) restTestSetUp.mockNodeGroups.groupsRepoImpl.update(membersGroup)
+          else restTestSetUp.mockNodeGroups.groupsRepoImpl.create(membersGroup, Constants.ROOT_GROUP_CATEGORY)
+        }
         // restore directive2 if a previous evaluation deleted it, then (re)apply the tenant tags
-        dirOk  <- restTestSetUp.mockDirectives.directiveRepoImpl
-                    .getActiveTechniqueAndDirective(DirectiveId(DirectiveUid("directive2")))(using QueryContext.systemQC)
-                    .map(_.isDefined)
-        _      <- ZIO.unless(dirOk)(
-                    ZIO.foreachDiscard(origDirective2.toList) {
-                      case (atId, d) =>
-                        restTestSetUp.mockDirectives.directiveRepoImpl
-                          .saveDirective(atId, d)(using ChangeContext.newForRudder(Some("restore directive2")))
-                    }
-                  )
-        _      <- restTestSetUp.mockNodes.nodeFactRepo.setSecurityTag(NodeId("node1"), Some(tenantTag))(using
-                    ChangeContext.newForRudder(Some("seed tenant node"))
-                  )
-        _      <- restTestSetUp.mockDirectives.rootActiveTechniqueCategory.update(tagTenantTree)
-        _      <- restTestSetUp.mockTenants.tenantRepo.setTenantEnabled(true)
-        s      <- TraitTestApiFromYamlFiles.doTest(
-                    "api-tenant",
-                    tmpTenantTemplate,
-                    restTestSetUp.liftRules,
-                    restTestSetUp.userService,
-                    Nil,
-                    Map.empty
-                  )
-        _      <- effectUioUnit(
-                    if (java.lang.System.getProperty("tests.clean.tmp") != "false") IOResult.attempt(restTestSetUp.cleanup())
-                    else ZIO.unit
-                  )
+        dirOk   <- restTestSetUp.mockDirectives.directiveRepoImpl
+                     .getActiveTechniqueAndDirective(DirectiveId(DirectiveUid("directive2")))(using QueryContext.systemQC)
+                     .map(_.isDefined)
+        _       <- ZIO.unless(dirOk)(
+                     ZIO.foreachDiscard(origDirective2.toList) {
+                       case (atId, d) =>
+                         restTestSetUp.mockDirectives.directiveRepoImpl
+                           .saveDirective(atId, d)(using ChangeContext.newForRudder(Some("restore directive2")))
+                     }
+                   )
+        _       <- restTestSetUp.mockNodes.nodeFactRepo.setSecurityTag(NodeId("node1"), Some(tenantTag))(using
+                     ChangeContext.newForRudder(Some("seed tenant node"))
+                   )
+        _       <- restTestSetUp.mockDirectives.rootActiveTechniqueCategory.update(tagTenantTree)
+        _       <- restTestSetUp.mockTenants.tenantRepo.setTenantEnabled(true)
+        s       <- TraitTestApiFromYamlFiles.doTest(
+                     "api-tenant",
+                     tmpTenantTemplate,
+                     restTestSetUp.liftRules,
+                     restTestSetUp.userService,
+                     Nil,
+                     Map.empty
+                   )
+        _       <- effectUioUnit(
+                     if (java.lang.System.getProperty("tests.clean.tmp") != "false") IOResult.attempt(restTestSetUp.cleanup())
+                     else ZIO.unit
+                   )
       } yield s
     } @@ TestAspect.sequential
   }

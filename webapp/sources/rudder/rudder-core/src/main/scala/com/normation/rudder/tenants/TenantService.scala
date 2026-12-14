@@ -380,8 +380,8 @@ trait TenantCheckLogic {
 
   /*
    * Check that the actor may perform an admin-only operation.
-   * Used for system operations that have no `HasSecurityTag` object to check (e.g. policy server targets).
-   * Fails unless the grant is all-tenants.
+   * Used for system operations that have no `HasSecurityTag` object to check (e.g. policy server targets, archive
+   * restore). Fails unless the grant is all-tenants, so it never fails when the tenant feature is disabled.
    */
   def checkAdmin(using cc: ChangeContext): IOResult[Unit]
 

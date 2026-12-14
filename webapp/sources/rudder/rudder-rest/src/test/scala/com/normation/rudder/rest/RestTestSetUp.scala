@@ -425,7 +425,7 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
         commiter:         PersonIdent,
         rollbackedEvents: Seq[EventLog],
         target:           EventLog
-    ): IOResult[GitCommitId] = fakeGitCommitId.succeed
+    )(using cc: ChangeContext): IOResult[GitCommitId] = fakeGitCommitId.succeed
   }
   val eventLogDetailGenerator: EventLogDetailsGenerator = new EventLogDetailsGenerator(
     eventLogDetailsService,

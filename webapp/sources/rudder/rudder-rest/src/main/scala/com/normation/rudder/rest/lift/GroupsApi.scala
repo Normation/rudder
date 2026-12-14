@@ -38,7 +38,6 @@
 package com.normation.rudder.rest.lift
 
 import com.normation.errors.*
-import com.normation.inventory.domain.NodeId
 import com.normation.rudder.api.ApiVersion
 import com.normation.rudder.apidata.JsonQueryObjects.*
 import com.normation.rudder.apidata.JsonResponseObjects.*
@@ -55,6 +54,7 @@ import com.normation.rudder.domain.properties.SuccessNodePropertyHierarchy
 import com.normation.rudder.domain.properties.Visibility.Displayed
 import com.normation.rudder.domain.reports.CompliancePrecision
 import com.normation.rudder.facts.nodes.NodeFactRepository
+import com.normation.rudder.facts.nodes.VisibleNodes
 import com.normation.rudder.properties.NodePropertiesService
 import com.normation.rudder.properties.PropertiesRepository
 import com.normation.rudder.repository.CategoryAndNodeGroup
@@ -707,13 +707,9 @@ class GroupApiService14(
     queryProcessor:       QueryProcessor
 ) {
 
-  // The set of node ids the caller may see, used to filter the serialized group member ids (`nodeIds`) so a
-  // group visible to a tenant does not leak node ids from tenants it can not see. `None` = no filter
-  // (admin / all-tenants grant), which also avoids materialising the whole fleet's id set.
-  private def visibleNodeIds(implicit qc: QueryContext): IOResult[Option[Set[NodeId]]] = {
-    if (qc.accessGrant == TenantAccessGrant.All) None.succeed
-    else nodeFactRepo.getNodeAndServerIds().map(v => Some(v.nodeIds))
-  }
+  // used to filter the serialized group member ids (`nodeIds`), so a group visible to a tenant does not leak node ids
+  // from tenants it can not see
+  private def visibleNodes(implicit qc: QueryContext): IOResult[VisibleNodes] = nodeFactRepo.getVisibleNodes()
 
   private def createChangeRequest(
       diff:   ChangeRequestNodeGroupDiff,
@@ -722,7 +718,7 @@ class GroupApiService14(
   )(implicit cc: ChangeContext) = {
     for {
       workflow <- workflowLevelService.getForNodeGroup(cc.actor, change)
-      visible  <- visibleNodeIds(using cc.toQC)
+      visible  <- visibleNodes(using cc.toQC)
       cr        = ChangeRequestService.createChangeRequestFromNodeGroup(
                     params.changeRequestName.getOrElse(s"${change.action.name} group '${change.newGroup.name}' from API"),
                     params.changeRequestDescription.getOrElse(""),
@@ -748,7 +744,7 @@ class GroupApiService14(
 
   def listGroups()(implicit qc: QueryContext): IOResult[Seq[JRGroup]] = {
     for {
-      visible <- visibleNodeIds
+      visible <- visibleNodes
       groups  <- readGroup.getGroupsByCategory(true).chainError("Could not fetch Groups")
     } yield {
       groups.values.flatMap { case CategoryAndNodeGroup(c, gs) => gs.map(JRGroup.fromGroup(_, c.id, None, visible)) }.toSeq
@@ -768,7 +764,7 @@ class GroupApiService14(
         saveDiff <- writeGroup.create(change.newGroup, cat)
         // after group creation, its properties should be computed and resolved
         _        <- propertiesService.updateAll()
-        visible  <- visibleNodeIds(using cc.toQC)
+        visible  <- visibleNodes(using cc.toQC)
       } yield {
         if (saveDiff.needDeployment) {
           // Trigger a deployment only if it is needed
@@ -860,7 +856,7 @@ class GroupApiService14(
 
   def groupDetails(id: NodeGroupId)(implicit qc: QueryContext): IOResult[JRGroup] = {
     for {
-      visible <- visibleNodeIds
+      visible <- visibleNodes
       gc      <- readGroup.getNodeGroup(id)
     } yield {
       JRGroup.fromGroup(gc._1, gc._2, None, visible)
@@ -886,7 +882,7 @@ class GroupApiService14(
               .chainError(s"Could not reload Group ${sid} details")
 
           case None =>
-            visibleNodeIds(using qc).map(visible => JRGroup.fromGroup(group, cat, None, visible)(using qc))
+            visibleNodes(using qc).map(visible => JRGroup.fromGroup(group, cat, None, visible)(using qc))
         }
     }
   }
@@ -939,7 +935,7 @@ class GroupApiService14(
       }
     }
     for {
-      visible <- visibleNodeIds
+      visible <- visibleNodes
       c       <- readGroup.getFullGroupLibrary()
     } yield {
       JRFullGroupCategory.fromCategory(filterSystem(c), None, visible)(using qc)
