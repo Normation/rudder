@@ -35,7 +35,6 @@ bundle agent file_key_value_present_in_ini_section(path, section, name, value)
   vars:
       "class_prefix"                 string => canonify("file_key_value_present_in_ini_section_${path}");
       "inner_class_prefix"           string => "${report_data.method_id}_inner";
-      "content[${section}][${name}]" string => "${value}";
 
   classes:
       "pass3"        expression => "pass2";
@@ -54,7 +53,7 @@ bundle agent file_key_value_present_in_ini_section(path, section, name, value)
         if            => "!file_present";
 
       "${path}"
-        edit_line     => set_variable_values_ini("file_key_value_present_in_ini_section.content", "${section}"),
+        edit_line     => ncf_ensure_key_value_in_ini_section("${section}", "${name}", "${value}", "${inner_class_prefix}"),
         edit_defaults => ncf_empty_select("false"),
         classes       => classes_generic("${inner_class_prefix}"),
         comment       => "Editing file ${path} to set ${name} = ${value} in section ${section}";
