@@ -78,12 +78,12 @@ class RuleApplicationStatusServiceImpl extends RuleApplicationStatusService {
     if (rule.isEnabled) {
       val isAllTargetsEnabled = rule.targets.flatMap(groupLib.allTargets.get(_)).filter(!_.isEnabled).isEmpty
       // apply the rule<->node tenant boundary, exactly like policy generation does in RuleValService: keep a
-      // node only if the rule's tenant scope can see the node's tenant. For an untagged/Open rule the scope is
-      // `All` (fromSecurityScope), so this is a no-op for non-tenant setups.
-      val ruleScope           = TenantAccessGrant.fromSecurityScope(rule.security)
+      // node only if the rule reaches it. An untagged/Open rule reaches every node, so this is a no-op for
+      // non-tenant setups.
+      val ruleReach           = TenantReach.of(rule.security)
       val nodesList           = appliedOnNodes
         .getOrElse(groupLib.getNodeIds(rule.targets, nodeAndServerIds))
-        .filter(nodeId => ruleScope.canSee(nodeSecurity.getOrElse(nodeId, None)))
+        .filter(nodeId => ruleReach.reaches(nodeSecurity.getOrElse(nodeId, None)))
       if (nodesList.nonEmpty) {
         if (isAllTargetsEnabled) {
           val disabled = (rule.directiveIds

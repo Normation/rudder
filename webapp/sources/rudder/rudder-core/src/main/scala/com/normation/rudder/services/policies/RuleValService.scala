@@ -47,7 +47,7 @@ import com.normation.rudder.domain.policies.Rule
 import com.normation.rudder.domain.policies.RuleId
 import com.normation.rudder.repository.FullActiveTechniqueCategory
 import com.normation.rudder.repository.FullNodeGroupCategory
-import com.normation.rudder.tenants.TenantAccessGrant
+import com.normation.rudder.tenants.TenantReach
 import java.time.Instant
 import zio.syntax.*
 
@@ -207,13 +207,13 @@ class RuleValServiceImpl(
       nodes:    Map[NodeId, NodeSecurityInfo]
   ): Set[NodeId] = {
     // Tenant boundary: the tenants on a rule direct which objects and nodes it actually reaches.
-    val ruleScope = TenantAccessGrant.fromSecurityScope(rule.security)
+    val ruleReach = TenantReach.of(rule.security)
 
     // (d) target-level filter: drop simple targets the rule can't see - foreign groups, and admin-only
     // special targets (AllTarget, etc: security `None`) which must not be usable by a tenant-scoped rule.
     // Composite targets (union/intersection/exclusion) are not in `allTargets`; they pass through and are
     // contained by the node-level filter below.
-    val scopedTargets = rule.targets.filter(t => groupLib.allTargets.get(t).forall(info => ruleScope.canSee(info.security)))
+    val scopedTargets = rule.targets.filter(t => groupLib.allTargets.get(t).forall(info => ruleReach.reaches(info.security)))
 
     val nodeAndServerIds = NodeAndServerIds(nodes.keySet, nodes.filter(_._2.isPolicyServer).keySet)
 
@@ -230,7 +230,7 @@ class RuleValServiceImpl(
 
     // (node level, load-bearing) whatever the targets resolved to, keep only the nodes the rule's tenants
     // can see. This contains composite targets and any node wrongly present in a group's serverList.
-    val nodeIds = presentNodeIds.filter(id => ruleScope.canSee(nodes.get(id).flatMap(_.security)))
+    val nodeIds = presentNodeIds.filter(id => ruleReach.reaches(nodes.get(id).flatMap(_.security)))
     if (nodeIds.size != presentNodeIds.size) {
       logger.logEffect.trace(
         s"Rule '${rule.name}' (${rule.id.serialize}) targeted nodes filtered by tenant: excluded " +
@@ -246,14 +246,14 @@ class RuleValServiceImpl(
       groupLib:     FullNodeGroupCategory,
       nodes:        Map[NodeId, NodeSecurityInfo]
   ): IOResult[RuleVal] = {
-    val ruleScope = TenantAccessGrant.fromSecurityScope(rule.security)
+    val ruleReach = TenantReach.of(rule.security)
     val nodeIds   = getTargetedNodes(rule, groupLib, nodes)
 
     // (e) directive-level filter: a tenant-scoped rule only applies directives it shares a tenant with.
     // Foreign or admin-only (`None`) directives referenced by a tenant rule are dropped. Untagged/admin
     // rules (scope `All`) see every directive, so non-tenant setups are unaffected.
     val scopedDirectiveIds = rule.directiveIds.toList.filter { id =>
-      directiveLib.allDirectives.get(id).forall { case (_, directive) => ruleScope.canSee(directive.security) }
+      directiveLib.allDirectives.get(id).forall { case (_, directive) => ruleReach.reaches(directive.security) }
     }
 
     for {

@@ -1022,9 +1022,16 @@ response:
   content: >-
     {
       "node-dsc" : "1.0",
+      "4" : "1.0",
+      "5" : "1.0",
+      "0" : "1.0",
+      "2" : "1.0",
+      "3" : "1.0",
       "node2" : "1.0",
       "node1" : "1.0",
-      "root" : "1.0"
+      "root" : "1.0",
+      "6" : "1.0",
+      "1" : "1.0"
     }
 ---
 description: Getting data to build a Node table
@@ -1671,6 +1678,81 @@ response:
         },
         "origval" : "some string"
       },
+      "4" : {
+        "name" : "stringParam",
+        "value" : "some string",
+        "description" : "a simple string param",
+        "provider" : "inherited",
+        "hierarchy" : "<p>from <b>global property 'stringParam'</b> with inherit mode 'moo':<pre>&quot;some string&quot;</pre></p>",
+        "hierarchyStatus" : {
+          "hasChildTypeConflicts" : false,
+          "fullHierarchy" : {
+            "kind" : "global",
+            "valueType" : "String"
+          }
+        },
+        "origval" : "some string"
+      },
+      "5" : {
+        "name" : "stringParam",
+        "value" : "some string",
+        "description" : "a simple string param",
+        "provider" : "inherited",
+        "hierarchy" : "<p>from <b>global property 'stringParam'</b> with inherit mode 'moo':<pre>&quot;some string&quot;</pre></p>",
+        "hierarchyStatus" : {
+          "hasChildTypeConflicts" : false,
+          "fullHierarchy" : {
+            "kind" : "global",
+            "valueType" : "String"
+          }
+        },
+        "origval" : "some string"
+      },
+      "0" : {
+        "name" : "stringParam",
+        "value" : "some string",
+        "description" : "a simple string param",
+        "provider" : "inherited",
+        "hierarchy" : "<p>from <b>global property 'stringParam'</b> with inherit mode 'moo':<pre>&quot;some string&quot;</pre></p>",
+        "hierarchyStatus" : {
+          "hasChildTypeConflicts" : false,
+          "fullHierarchy" : {
+            "kind" : "global",
+            "valueType" : "String"
+          }
+        },
+        "origval" : "some string"
+      },
+      "2" : {
+        "name" : "stringParam",
+        "value" : "some string",
+        "description" : "a simple string param",
+        "provider" : "inherited",
+        "hierarchy" : "<p>from <b>global property 'stringParam'</b> with inherit mode 'moo':<pre>&quot;some string&quot;</pre></p>",
+        "hierarchyStatus" : {
+          "hasChildTypeConflicts" : false,
+          "fullHierarchy" : {
+            "kind" : "global",
+            "valueType" : "String"
+          }
+        },
+        "origval" : "some string"
+      },
+      "3" : {
+        "name" : "stringParam",
+        "value" : "some string",
+        "description" : "a simple string param",
+        "provider" : "inherited",
+        "hierarchy" : "<p>from <b>global property 'stringParam'</b> with inherit mode 'moo':<pre>&quot;some string&quot;</pre></p>",
+        "hierarchyStatus" : {
+          "hasChildTypeConflicts" : false,
+          "fullHierarchy" : {
+            "kind" : "global",
+            "valueType" : "String"
+          }
+        },
+        "origval" : "some string"
+      },
       "node2" : {
         "name" : "stringParam",
         "value" : "stringsome string",
@@ -1753,6 +1835,36 @@ response:
         "origval" : "some string"
       },
       "378740d3-c4a9-4474-8485-478e7e52db52" : {
+        "name" : "stringParam",
+        "value" : "some string",
+        "description" : "a simple string param",
+        "provider" : "inherited",
+        "hierarchy" : "<p>from <b>global property 'stringParam'</b> with inherit mode 'moo':<pre>&quot;some string&quot;</pre></p>",
+        "hierarchyStatus" : {
+          "hasChildTypeConflicts" : false,
+          "fullHierarchy" : {
+            "kind" : "global",
+            "valueType" : "String"
+          }
+        },
+        "origval" : "some string"
+      },
+      "6" : {
+        "name" : "stringParam",
+        "value" : "some string",
+        "description" : "a simple string param",
+        "provider" : "inherited",
+        "hierarchy" : "<p>from <b>global property 'stringParam'</b> with inherit mode 'moo':<pre>&quot;some string&quot;</pre></p>",
+        "hierarchyStatus" : {
+          "hasChildTypeConflicts" : false,
+          "fullHierarchy" : {
+            "kind" : "global",
+            "valueType" : "String"
+          }
+        },
+        "origval" : "some string"
+      },
+      "1" : {
         "name" : "stringParam",
         "value" : "some string",
         "description" : "a simple string param",

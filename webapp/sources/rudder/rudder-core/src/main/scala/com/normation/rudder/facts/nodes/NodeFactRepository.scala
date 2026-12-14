@@ -145,6 +145,17 @@ trait NodeFactRepository {
     getAll()(using qc, SelectNodeStatus.Accepted).map(NodeAndServerIds.fromFacts(_))
   }
 
+  // the tenant tag of each accepted node visible in the query context
+  def getNodeSecurityTags()(implicit qc: QueryContext): IOResult[MapView[NodeId, Option[SecurityTag]]] = {
+    getAll()(using qc, SelectNodeStatus.Accepted).map(_.mapValues(_.rudderSettings.security))
+  }
+
+  // the accepted nodes visible in the query context
+  def getVisibleNodes()(implicit qc: QueryContext): IOResult[VisibleNodes] = {
+    if (qc.accessGrant == TenantAccessGrant.All) VisibleNodes.All.succeed
+    else getNodeAndServerIds().map(v => VisibleNodes.Only(v.nodeIds))
+  }
+
   /*
    * Get node on given status
    */
