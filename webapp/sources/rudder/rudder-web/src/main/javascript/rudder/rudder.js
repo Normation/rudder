@@ -728,14 +728,23 @@ function initDatePickers(id, action, endDate = new Date(), timezone = null, hour
  * Adjust time component of the date to have the time of the given IANA timezone name, without updating the date Zone.
  * WARNING: this means the Date object is not with the right time. Temporal API is long awaited : https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal
  * Use toLocaleString() (without options) on this date object to obtain localized date with the provided timezone
+ *
+ * @param {boolean} revertDiff Controls the conversion direction.
+ * By default, the date is converted from the browser's time zone to the server's time zone (IANA).
+ * When set to true, the conversion is reversed: from the server's time zone (IANA) to the browser's time zone.
  */
-function changeTimezone(date, ianatz) {
+function changeTimezone(date, ianatz, revertDiff = false) {
   const invdate = new Date(date.toLocaleString('en-US', {
     timeZone: ianatz
   }))
+
   const diff = date.getTime() - invdate.getTime()
-  return new Date(date.getTime() - diff);
+  if (revertDiff) return new Date(date.getTime() + diff);
+  else return new Date(date.getTime() - diff);
 }
+
+
+
 
 /*
  * Get the date almost like the ISO8601, except that it's for display and it needs no millis
