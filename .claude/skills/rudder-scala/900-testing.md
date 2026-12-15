@@ -4,7 +4,7 @@ Two frameworks coexist; pick by what you're testing.
 
 ## specs2 — the established style
 
-Most tests are **specs2** `mutable.Specification`, run under JUnit so they integrate
+Most tests are specs2 `mutable.Specification`, run under JUnit so they integrate
 with Maven/surefire:
 
 ```scala
@@ -25,13 +25,13 @@ class BundleOrderTest extends Specification {
 - The `@RunWith(classOf[JUnitRunner])` annotation is required for these to run.
 - For JSON assertions, use the project matcher `JsonSpecMatcher` / `beEqualToJson`
   (`rudder-core/.../JsonSpecMatcher.scala`) rather than comparing raw strings. These
-  tests **lock the user-facing serialization contract** — assert the exact JSON of REST
+  tests lock the user-facing serialization contract — assert the exact JSON of REST
   responses and persisted forms so a format change can't slip in unnoticed (see
   [`404`](404-serialization-contracts.md)).
 
 ## zio-test — preferred for new pure / ZIO code
 
-For new code that is pure or returns `IOResult`, prefer **zio-test**
+For new code that is pure or returns `IOResult`, prefer zio-test
 `ZIOSpecDefault` — tests are values, effects compose, no `.runNow` needed:
 
 ```scala
@@ -52,12 +52,12 @@ object TechniqueGenerationModeTest extends ZIOSpecDefault {
 }
 ```
 
-Guideline: **new pure/effectful logic → zio-test**; extending an existing specs2 suite
+Guideline: new pure/effectful logic → zio-test; extending an existing specs2 suite
 → stay in specs2 to match the file.
 
 ## Test doubles
 
-There is **no mocking library** (no mockito/scalamock). A test double is just another
+There is no mocking library (no mockito/scalamock). A test double is just another
 implementation of the trait, passed via the constructor (see
 [`102`](102-traits-and-dependency-injection.md)) — e.g. an in-memory repository
 implementing the repository trait. This is a direct payoff of programming to traits.

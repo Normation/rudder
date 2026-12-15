@@ -1,7 +1,7 @@
 # 403 — Updating immutable data with quicklens
 
-To produce a modified copy of a case class — especially a **nested** one — use
-softwaremill **quicklens**, not `.copy`.
+To produce a modified copy of a case class — especially a nested one — use
+softwaremill quicklens, not `.copy`.
 
 ```scala
 import com.softwaremill.quicklens.*
@@ -42,5 +42,3 @@ obj.modify(_.field).using(old => f(old))         // compute from old value
   consistency.
 - For *building* a different type from this one, that's a mapping job → use
   [chimney](402-chimney-transformers.md), not quicklens.
-
-(This is a standing team preference — see the `prefer-quicklens-over-copy` memory.)

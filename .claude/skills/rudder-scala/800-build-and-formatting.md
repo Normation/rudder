@@ -3,35 +3,29 @@
 The Scala lives in `webapp/sources` (Maven multi-module, Scala 3, Java 25). This file
 captures the gotchas that bite when building/formatting here.
 
-## Building (this devcontainer/sandbox)
+## Building
 
-- **Maven isn't on PATH.** Install once with `mise install maven`, then run from
-  `webapp/sources` as `mise exec maven -- mvn ...`.
-- **Skip the frontend** (no node/npm here): add `-Dexec.skip=true` so the
-  `build-frontend` exec step doesn't fail.
-- **Offline (`-o`) is reliable once deps are cached.** If offline resolution breaks on
-  stale metadata, delete `~/.m2/repository/**/_remote.repositories` and
-  `*.jar.lastUpdated`, then run **online once** (omit `-o`) to fetch, and go offline.
+Run Maven from `webapp/sources`.
+
 - **Targeted test run:**
   ```
-  mvn -o -pl rudder/rudder-core -am test -Dtest=SomeSpec \
-      -Dsurefire.failIfNoSpecifiedTests=false -Dexec.skip=true
+  mvn -pl rudder/rudder-core -am test -Dtest=SomeSpec \
+      -Dsurefire.failIfNoSpecifiedTests=false
   ```
-- Building the reactor: prefer
-  `-pl rudder/rudder-core,rudder/rudder-rest,rudder/rudder-web -am`
-  (the root pulls in `rudder-templates-cli`, which needs `scopt_3`, often uncached).
-
-(See the `build-env-maven` memory for the full detail.)
+- **Without node/npm**, add `-Dexec.skip=true` so the `build-frontend` exec step is
+  skipped.
+- **Building the reactor**: `-pl rudder/rudder-core,rudder/rudder-rest,rudder/rudder-web -am`
+  builds the webapp without `rudder-templates-cli`, which the root also pulls in.
 
 ## Formatting & lint — must pass
 
-- **Spotless** (wrapping **scalafmt**) is bound before compile and is enforced. Fix
+- **Spotless** (wrapping scalafmt) is bound before compile and is enforced. Fix
   formatting with:
   ```
-  mvn -o -pl <module> spotless:apply
+  mvn -pl <module> spotless:apply
   ```
-- **`-Werror` is on.** Warnings fail the build. In particular **unused imports are
-  fatal** — keep imports tight (which also aligns with our "minimize imports" style,
+- **`-Werror` is on.** Warnings fail the build. In particular unused imports are
+  fatal — keep imports tight (which also aligns with our "minimize imports" style,
   see [`001`](001-scala3-idioms.md)).
 
 ## Style: what the formatter decides, and what you must write
@@ -45,7 +39,7 @@ on syntax.
 
 scalafmt parses with `runner.dialect = scala213Source3`: Scala 3 *features* are enabled
 one by one (`given`/`using`, `extension`, `opaque type`, `derives`, trait parameters…),
-but the optional-brace **syntax** is not. A braceless block fails the build at the
+but the optional-brace syntax is not. A braceless block fails the build at the
 *formatting* step, with an error that doesn't look like a syntax policy:
 
 ```
@@ -63,7 +57,7 @@ Alignment (of `:`, `=`, `<-`), `import x._` → `import x.*`, import expansion a
 sorting, modifier order (`private final` → `final private`), `for (a; b)` → `for { … }`,
 unicode arrows (`⇒` → `=>`), braces around a one-line lambda → parens.
 
-Write it plainly and run `mvn -o -pl <module> spotless:apply`. Don't hand-align columns,
+Write it plainly and run `mvn -pl <module> spotless:apply`. Don't hand-align columns,
 don't sort imports by hand, don't reorder modifiers, and don't "fix" what it produced.
 
 ### What it does *not* fix — write it right the first time
@@ -80,16 +74,16 @@ don't sort imports by hand, don't reorder modifiers, and don't "fix" what it pro
 
 ## License header on every file
 
-Every new `.scala` file starts with a copyright header. **The header must match the
-repository's root `LICENSE` file and be consistent within that repo.**
+Every new `.scala` file starts with a copyright header. The header must match the
+repository's root `LICENSE` file and be consistent within that repo.
 
-- For all `rudder` projects the rule is the **GPLv3 "with the Additional permissions"
-  (Related Module) exception** — the long block beginning:
+- For all `rudder` projects the rule is the GPLv3 "with the Additional permissions"
+  (Related Module) exception — the long block beginning:
   ```
   /*
-   *************************************************************************************
+   *****************
    * Copyright <YEAR> Normation SAS
-   *************************************************************************************
+   *****************
    *
    * This file is part of Rudder.
    *
@@ -102,10 +96,10 @@ repository's root `LICENSE` file and be consistent within that repo.**
    */
   ```
   Copy it verbatim from a neighbouring file and set the current year.
-- Some **dependency-style modules can be ASL2** (Apache-2.0) instead — e.g. `utils`
-  (see `ZioCommons.scala`). Use Apache **only** where the surrounding module already
+- Some dependency-style modules can be ASL2 (Apache-2.0) instead — e.g. `utils`
+  (see `ZioCommons.scala`). Use Apache only where the surrounding module already
   does and its `LICENSE` says so.
-- Rule of thumb: **match the neighbouring files / the repo's root `LICENSE`.** Don't mix
+- Rule of thumb: match the neighbouring files / the repo's root `LICENSE`. Don't mix
   licenses within a repo, and don't invent a header — when unsure, ask.
 
 ## Before you call a change done

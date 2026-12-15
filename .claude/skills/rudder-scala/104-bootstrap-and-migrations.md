@@ -1,7 +1,7 @@
 # 104 — Bootstrap checks & self-managed migrations
 
-Rudder manages its **own** integrity: schema and data migrations, consistency checks,
-and one-time initialisations run **inside the application at startup**, not from external
+Rudder manages its own integrity: schema and data migrations, consistency checks,
+and one-time initialisations run inside the application at startup, not from external
 scripts. The mechanism is the `BootstrapChecks` pipeline under
 `rudder-web/.../bootstrap/liftweb/checks/`.
 
@@ -26,12 +26,12 @@ so one failure doesn't abort the whole sequence. Log through `BootstrapLogger`
 
 ### `earlyconfig/` — during `RudderConfig` instantiation, before services
 
-Packages `checks.earlyconfig.db` and `checks.earlyconfig.ldap`. These run **as soon as
-the DB/LDAP connection exists and before the repositories/services are built**, because
+Packages `checks.earlyconfig.db` and `checks.earlyconfig.ldap`. These run as soon as
+the DB/LDAP connection exists and before the repositories/services are built, because
 those services may depend on the changes. Wired in `RudderConfig` as immediate sequences
 (e.g. `earlyDbChecks` / `earlyLdapChecks`, run with `.checks()` right there).
 
-Use early checks for: **evolving database schemas and data layout**, LDAP layout, and
+Use early checks for: evolving database schemas and data layout, LDAP layout, and
 consistency that later components rely on (create/alter tables, enforce a schema,
 add columns, drop obsolete tables…).
 
@@ -39,10 +39,10 @@ add columns, drop obsolete tables…).
 
 Packages `checks.endconfig.{action,consistency,migration,onetimeinit}`. Collected into
 `allBootstrapChecks` in `RudderConfig` and run from `RudderConfig.init()` via
-`allBootstrapChecks.checks()` — deliberately **outside** Lift's `boot()` (which is
+`allBootstrapChecks.checks()` — deliberately outside Lift's `boot()` (which is
 wrapped in a try/catch that would swallow failures).
 
-Use end checks for: **converging data**, triggering the start of things, one-time
+Use end checks for: converging data, triggering the start of things, one-time
 initialisations (default templates, instance UUID, technique-library reload…), and
 migrations that need the domain services to already exist.
 
@@ -53,7 +53,7 @@ A long-lived service that should start once the webapp is up (not a check) is st
 
 ## Self-managed, convergent migrations
 
-We do **not** ship external migration scripts — the app migrates itself on startup. That
+We do not ship external migration scripts — the app migrates itself on startup. That
 puts two requirements on every migration:
 
 - **Convergent, idempotent, restartable.** A check may run on every boot and may be
@@ -61,7 +61,7 @@ puts two requirements on every migration:
   `ADD COLUMN IF NOT EXISTS`, guard on current state, and design so an interrupted
   migration simply resumes next boot.
 - **Minimise blocking / transaction time.** Boot must not hang on a long migration.
-  **Prefer async**: do the heavy work on a forked daemon fiber so boot continues, e.g.
+  Prefer async: do the heavy work on a forked daemon fiber so boot continues, e.g.
   (`checks/earlyconfig/db/CreateTableNodeFacts.scala`):
 
   ```scala
@@ -75,30 +75,30 @@ puts two requirements on every migration:
   }
   ```
 
-  This is one of the **sanctioned `.runNow`** boundaries (see
+  This is one of the sanctioned `.runNow` boundaries (see
   [`302`](302-bridging-toio-runnow.md)): the `checks()` method is a `Unit` boot hook, so
   it forks the effect and returns. The forked migration is "convergent and asynchronous:
   it does not block boot, and can be interrupted and restarted afterward."
 
-## Schema files vs migrations — change **both**
+## Schema files vs migrations — change both
 
 A DDL change has two audiences, and forgetting either breaks one of them:
 
 - **fresh installs** read the canonical schema, `rudder-core/src/main/resources/reportsSchema.sql` (Postgres)
   — add the column/table/constraint there;
-- **existing installs** never re-run that file — they only get the change from an **idempotent bootstrap
-  migration** (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, …).
+- **existing installs** never re-run that file — they only get the change from an idempotent bootstrap
+  migration (`ADD COLUMN IF NOT EXISTS`, `CREATE TABLE IF NOT EXISTS`, …).
 
-So a column added to a table means: edit `reportsSchema.sql` **and** add a migration, and keep the two
+So a column added to a table means: edit `reportsSchema.sql` and add a migration, and keep the two
 consistent (same name, type, nullability). A migration without the schema edit leaves fresh installs missing
 the column on the next release; a schema edit without the migration leaves every upgraded instance missing it.
 If new code reads the column immediately (e.g. every insert now writes it), the migration must be
-**synchronous** so the column exists before that code runs.
+synchronous so the column exists before that code runs.
 
 ## The hard balance
 
-Async is the default, but **when correctness depends on the migration finishing before
-the data is used, it must be synchronous** (blocking) — e.g. a schema change a service
+Async is the default, but when correctness depends on the migration finishing before
+the data is used, it must be synchronous (blocking) — e.g. a schema change a service
 needs the moment it starts. Split the work: do the *minimal* integrity-critical part
 synchronously (and early), and fork the bulk (back-filling rows, rewriting large tables)
 to run in the background. Document, per migration, what is sync and why.

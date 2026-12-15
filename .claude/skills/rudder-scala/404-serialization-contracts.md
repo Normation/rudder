@@ -1,15 +1,15 @@
 # 404 — Serialization contracts & DTOs
 
-Anything we serialize **for someone outside the code** — REST API responses/requests,
+Anything we serialize for someone outside the code — REST API responses/requests,
 persisted files, DB JSON, anything a user's scripts, monitoring, or another system reads
-— is a **contract**. The internal business model is not.
+— is a contract. The internal business model is not.
 
 These two have opposite lifecycles, and keeping them separate is the point:
 
 | | Business model | Serialized contract |
 |---|---|---|
 | Who depends on it | our code | users, ops, other systems, stored data |
-| Change policy | **change freely & often** to model the domain accurately/efficiently | **never change unintentionally**; backward-compatible, bridged if needed |
+| Change policy | change freely & often to model the domain accurately/efficiently | never change unintentionally; backward-compatible, bridged if needed |
 | Lifecycle | fast, dev-driven | slow, spans several minor versions |
 
 This is the macro "pure core / stable adapter" boundary (see
@@ -27,11 +27,11 @@ Don't build a translation layer before you need it. The progression:
 2. **But pin the output in tests immediately.** Even with no DTO, the user-facing
    serialization is a contract: assert the exact JSON in REST API tests (and
    file/persistence tests) with the JSON matcher (`beEqualToJson`, see
-   [`900`](900-testing.md)). These tests are the **guardrail** that makes an accidental
+   [`900`](900-testing.md)). These tests are the guardrail that makes an accidental
    format change fail loudly.
 3. **Introduce a DTO when the business model needs to evolve** (which happens often).
    Add a dedicated serialization type — `XxxDto`/`JsonXxx`/`RestXxx` — and map
-   **to/from** the business object with **chimney** ([`402`](402-chimney-transformers.md)).
+   to/from the business object with chimney ([`402`](402-chimney-transformers.md)).
    The business object is now free to change; the DTO absorbs it.
 4. **Then evolve the contract on its own path.** Changes to the DTO are deliberate and
    backward-compatible: add optional fields, keep old ones, bridge/migrate, version at
@@ -39,8 +39,8 @@ Don't build a translation layer before you need it. The progression:
    A breaking change is a versioned, intentional act — never a side effect of a core
    refactor.
 
-So the trigger to add a DTO is **"the business model wants to move but the wire form
-must not"** — not dogma. Until then, the directly-serialized object plus its locked-down
+So the trigger to add a DTO is "the business model wants to move but the wire form
+must not" — not dogma. Until then, the directly-serialized object plus its locked-down
 test is the simpler, preferred design.
 
 ## Stable serialized tokens
