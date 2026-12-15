@@ -1,8 +1,8 @@
 # 302 — Bridging legacy code: `.toIO`, `.toBox`, `.runNow`
 
-Rudder has **no single effect entry point**. Effects are run in many places,
+Rudder has no single effect entry point. Effects are run in many places,
 especially where ZIO code meets historical, non-effect-managed code (Lift web layer,
-Java callers). We bridge with thin wrappers and we **minimize `.runNow`**.
+Java callers). We bridge with thin wrappers and we minimize `.runNow`.
 
 All of these live in `com.normation.errors` / `com.normation.box` / `com.normation.zio`
 (`utils/.../ZioCommons.scala`).
@@ -22,14 +22,14 @@ chimneyResult.toIO         // chimney partial.Result[A] => IOResult[A]
 Use `.toIO` to *stay* in `IOResult` as long as possible — that's how we keep effect
 management consistent.
 
-**Lift late, stay at the least powerful level.** `.toIO` is a one-way step *up* in
+Lift late, stay at the least powerful level. `.toIO` is a one-way step *up* in
 power: a `PureResult` keeps its "no side effects" promise, an `IOResult` doesn't. So
 keep pure logic as `PureResult` (or plain values) and call `.toIO` only at the point you
 actually need to compose with an effect — don't widen a whole pipeline to `IOResult`
 just because one step at the end is effectful (see
 [`300`](300-effects-zio-ioresult.md#when-to-use-which--prefer-the-least-powerful)).
 
-When you lift across a **sub-system boundary**, add context with `chainError` so the
+When you lift across a sub-system boundary, add context with `chainError` so the
 error stays meaningful to its new audience instead of leaking a raw lower-level cause
 (each layer contributes a hint — see [`301`](301-error-model.md)):
 
@@ -59,19 +59,21 @@ ioResult.runNowLogError(logger)         // Unit        (logs RudderError, discar
 ioResult.runOrDie(err => new Exc(...))  // A           (throws your exception on error)
 ```
 
-**Every `.runNow` breaks the global consistency of effect management.** Treat each one
+Every `.runNow` breaks the global consistency of effect management. Treat each one
 as a small debt:
 
-- It belongs at a **true boundary** — a Lift snippet/REST handler edge, a Java-called
+- It belongs at a true boundary — a Lift snippet/REST handler edge, a Java-called
   shim, app bootstrap — never in the middle of a service.
 - When you find yourself wanting `.runNow` mid-logic, the fix is almost always to
   return `IOResult` and let the caller compose; push the run further out.
 - Prefer `.toBox`/`.runNowLogError` at Lift edges over a bare `.runNow` so errors are
   turned into something the UI/log can use rather than thrown.
-- When touching legacy code, **reduce** the number of `.runNow` if you reasonably can;
+- When touching legacy code, reduce the number of `.runNow` if you reasonably can;
   don't add new ones casually.
 
 ## Resources
 
-For acquire/release use `IOManaged` / `ZIO.acquireRelease` (in `com.normation.box`),
-not manual try/finally.
+Acquire/release: see the construct table in
+[`300`](300-effects-zio-ioresult.md#use-the-zio-construct-dont-rebuild-it). `IOManaged`
+(`com.normation.box`) is the `IOResult` form of a scoped resource: `IOManaged.make`
+wraps a throwing acquire and a release in `ZIO.acquireRelease`.

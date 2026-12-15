@@ -1,10 +1,10 @@
 # 402 — Mapping with chimney
 
 When converting between two representations of the same data (domain ⇆ API DTO,
-domain ⇆ storage, wrapper ⇆ underlying), use **chimney** instead of hand-written
+domain ⇆ storage, wrapper ⇆ underlying), use chimney instead of hand-written
 field-by-field copying. Less boilerplate, and the compiler checks completeness.
 
-The main use is mapping a business object to/from a **DTO** so the serialized contract
+The main use is mapping a business object to/from a DTO so the serialized contract
 can evolve independently of the domain model — see [`404`](404-serialization-contracts.md).
 
 ## Inline transformation
@@ -27,10 +27,10 @@ Define a `Transformer` in the companion so it's found without imports and reused
 
 ```scala
 object PluginId {
-  implicit val transformer: Transformer[PluginId, String] = Transformer.derive[PluginId, String]
+  given Transformer[PluginId, String] = _.value
 }
 object MaxNodes {
-  implicit val transformer: Transformer[MaxNodes, Option[Int]] = _.value
+  given Transformer[MaxNodes, Option[Int]] = _.value
 }
 ```
 (`rudder-core/.../plugins/PluginData.scala`)
