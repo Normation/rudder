@@ -2,23 +2,23 @@
 
 Two clearly separated concerns, with one firm split:
 
-- **Authentication** (who are you?) is structured **entirely around Spring Security**.
-- **Authorization** (what may you do?) is **entirely Rudder's own** — Spring Security's
+- **Authentication** (who are you?) is structured entirely around Spring Security.
+- **Authorization** (what may you do?) is entirely Rudder's own — Spring Security's
   authorization features are *not* used.
 
 Keep that boundary when you touch either side.
 
 ## Authentication — go through Spring Security
 
-We do **not** write HTTP authentication logic, session-consistency checks, or protocol
-handling (LDAP, OIDC, OAuth2) ourselves — we delegate to **Spring Security** and only
+We do not write HTTP authentication logic, session-consistency checks, or protocol
+handling (LDAP, OIDC, OAuth2) ourselves — we delegate to Spring Security and only
 plug into its configuration points (it's popular, audited, and maintained). When you
 need to change authentication, extend the Spring configuration/filters, don't reinvent
 them.
 
 - Providers are tried by `RudderProviderManager` in the order of the
   `rudder.auth.provider` property (the in-memory `rootAdmin` fallback is always tried
-  first). External backends (LDAP/OIDC/OAuth2) are registered by the **auth-backends**
+  first). External backends (LDAP/OIDC/OAuth2) are registered by the auth-backends
   plugin.
 - The authenticated user is mapped to a Rudder `RudderUserDetail` (status, roles, API
   authz, tenant/`NodeSecurityContext`). In Lift, the request-scoped `CurrentUser` holds
@@ -31,10 +31,10 @@ them.
 
 ### Cryptography: BouncyCastle, and the right hash for the job
 
-- Use **BouncyCastle for all cryptographic needs** — do **not** use Spring Security's
+- Use BouncyCastle for all cryptographic needs — do not use Spring Security's
   crypto implementations. Passwords go through Rudder's custom `PasswordEncoder`.
-- **Passwords** are hashed with **Argon2id** (BouncyCastle; 128 MiB, 3
-  iterations, 1 lane by default, `rudder.argon2.*`). **bcrypt** hashes (cost
+- **Passwords** are hashed with Argon2id since 9.0 (BouncyCastle; 128 MiB, 3
+  iterations, 1 lane by default, `rudder.argon2.*`). bcrypt hashes (cost
   `rudder.bcrypt.cost` = 12, BouncyCastle `OpenBSDBCrypt`) created before 9.0 are still
   verified. Any other format (md5/sha1/sha256/sha512, unsalted) is rejected:
   `getFromEncoded` only recognises `$2…$` and `$argon2id`. Don't add a format back.
@@ -46,10 +46,10 @@ them.
   users (`delegatedAuthProviders` in `Totp.scala`). Operators who require MFA for
   these users must enforce it at the identity provider.
 - **API tokens** are 32 random alphanumeric chars from `SecureRandom` (~190 bits),
-  stored as a **SHA-512** hash prefixed `v2:`. A fast unsalted hash is correct *here*
+  stored as a SHA-512 hash prefixed `v2:`. A fast unsalted hash is correct *here*
   precisely because the secret is high-entropy random — unlike a password. Don't confuse
   the two cases: bcrypt for human-chosen secrets, fast hash for high-entropy random ones.
-- Token value is shown to the user **once**, at creation, then only its hash is stored.
+- Token value is shown to the user once, at creation, then only its hash is stored.
 
 ### Public vs internal API authentication
 
@@ -60,9 +60,9 @@ them.
 
 ## Authorization — Rudder's RBAC + ACL
 
-The atom is a **unitary right**: an object kind (`authzKind`) plus an `action`
+The atom is a unitary right: an object kind (`authzKind`) plus an `action`
 (`read` / `edit` / `write`). It is modelled as `AuthorizationType`
-(`rudder-core/.../Authorizations.scala`), an **enumeratum** enum
+(`rudder-core/.../Authorizations.scala`), an enumeratum enum
 (see [`401`](401-json-zio-json.md#enums)):
 
 ```scala
@@ -76,13 +76,13 @@ object Administration extends Enum[Administration] {
 // id = s"${authzKind}_${action}", e.g. "administration_write"
 ```
 
-The **same** `AuthorizationType` drives both:
+The same `AuthorizationType` drives both:
 
 - **Users → RBAC.** Roles are named sets of rights (built-in roles, or custom roles in
   the `rudder-users.xml` file). Rights/roles are declared in the users file.
 - **API accounts → ACL.** Per-endpoint access lists. User tokens get the user's rights;
   standard API accounts get configurable ACLs (fine-grained ACLs need the
-  **api-authorizations** plugin; otherwise just RO/RW).
+  api-authorizations plugin; otherwise just RO/RW).
 
 A plugin may define its own authorization kinds (e.g. `cve_read`,
 `system_update_write`) and gate its endpoints on them.
@@ -114,20 +114,20 @@ Node authentication is not Spring's business: it is cryptographic, and its refer
 [`../rudder-principles/security-model.md`](../rudder-principles/security-model.md).
 
 - An inventory is accepted only with a valid `SHA512withRSA` signature. For a node in
-  `CertifiedKey` the **stored** key verifies it; for an unknown node or one in
+  `CertifiedKey` the stored key verifies it; for an unknown node or one in
   `UndefinedKey` the key comes from the inventory itself (TOFU, proof of possession
   only). Anything that sets `UndefinedKey` re-opens TOFU on an accepted node: treat it
   as a privileged action, authorised and audited.
 - Parse and store certificates as parsed values: write PEM re-encoded from the DER you
   parsed, never the submitted text. BouncyCastle, OpenSSL (Apache, relayd) and shell
   scripts read the same files, and they disagree on malformed input.
-- Verify the signature over the **same bytes** you then parse and store. Reading the
+- Verify the signature over the same bytes you then parse and store. Reading the
   inventory twice (once to check, once to parse) is a TOCTOU.
 
 ## Don't leak secrets in logs
 
 A real incident came from logging a `RudderUserDetail` whose case-class `toString`
-printed the hashed password. **Never** log objects that may contain passwords, password
+printed the hashed password. Never log objects that may contain passwords, password
 hashes, or API tokens. Use dedicated types / redacted renderings for anything carrying a
 secret, and keep secrets out of error messages (see [`303`](303-logging.md),
 [`301`](301-error-model.md)).

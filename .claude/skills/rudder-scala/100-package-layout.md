@@ -1,6 +1,6 @@
 # 100 — Package & directory layout
 
-Organize packages by **bounded context first**, then by the aspects of that context —
+Organize packages by bounded context first, then by the aspects of that context —
 *not* by technical layer.
 
 ## The rule
@@ -26,7 +26,7 @@ topic — you read and change them as a unit.
 
 ## The legacy layout (don't extend it)
 
-Older code is organized by **technical layer** at the top level, with per-concept
+Older code is organized by technical layer at the top level, with per-concept
 sub-packages underneath:
 
 ```
@@ -37,7 +37,7 @@ com/normation/rudder/
 ```
 
 This scatters one concept across three (or more) distant trees. It was acceptable when
-Rudder was small and a whole **sub-project** *was* the bounded context (e.g.
+Rudder was small and a whole sub-project *was* the bounded context (e.g.
 `ldap-inventory`, the `rudder` projects) — but at today's size it hurts cohesion and
 discoverability.
 
@@ -48,7 +48,7 @@ discoverability.
 - **New code in an existing context** → put it in that context's package, even if a
   technical-layer home also exists. Prefer adding to `…/properties/` over `…/services/`.
 - **Don't** add new files under the legacy `domain/` `repository/` `services/` trees,
-  and **don't** mass-migrate existing ones on sight — moving files is costly to
+  and don't mass-migrate existing ones on sight — moving files is costly to
   [up-merge](../rudder-principles/SKILL.md#working-in-a-long-lived-codebase). Migrate a concept
   when you're already substantially reworking it.
 - Module boundaries (`rudder-core`, `rudder-rest`, `rudder-web`, `ldap-inventory`, …)
