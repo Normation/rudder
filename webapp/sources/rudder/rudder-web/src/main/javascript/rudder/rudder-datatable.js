@@ -229,7 +229,7 @@ function computeChangeGraph(changes, id, currentRowsIds, changeCount, displayGra
 }
 
 function recentChangesGraph(changes, graphId, displayFullGraph) {
-  var context = $("#"+graphId)
+  var context = $("#" + $.escapeSelector(graphId))
 
   var chartData  = {
     labels  : changes.labels,
@@ -291,12 +291,12 @@ function recentChangesGraph(changes, graphId, displayFullGraph) {
 var count = 0
 function generateRecentGraph(id, displayGraph) {
   if (displayGraph) {
-    var container = $("#Changes-"+id);
+    var container = $("#" + $.escapeSelector("Changes-"+id));
     var graphId = "canvas-"+id;
     var changes = recentChanges[id];
     if (changes !== undefined) {
       container.empty()
-      container.append('<canvas id="'+graphId+'" height="20" ></canvas>');
+      container.append($('<canvas height="20"></canvas>').attr("id", graphId));
 
       var myBarChart = recentChangesGraph(changes,graphId,false)
 
@@ -313,7 +313,7 @@ function recentChangesText(id) {
   // Datas
   var graphId = "Changes-"+id;
   var tooltipId = graphId+"-description";
-  var graphElem= $("#"+graphId);
+  var graphElem= $("#" + $.escapeSelector(graphId));
   var count = recentChangesCount[id];
   var changes = recentChanges[id];
   var lastChanges = 0;
@@ -483,7 +483,8 @@ function createRuleTable(gridId, data, checkboxColumn, actionsColumn, compliance
     , "sType" : "numeric"
     , "fnCreatedCell" : function (nTd, sData, oData, iRow, iCol) {
         var elem = callbackElement(oData, "showForm");
-        elem.append('<div id="compliance-bar-'+oData.id+'"><center><img class="ajaxloader svg-loader" src="'+resourcesPath+'/images/ajax-loader.svg" /></center></div>');
+        var loader = $('<img class="ajaxloader svg-loader" />').attr("src", resourcesPath+'/images/ajax-loader.svg');
+        elem.append($("<div></div>").attr("id", "compliance-bar-"+oData.id).append($("<center></center>").append(loader)));
         elem.click(function(){
           localStorage.setItem('Active_Rule_Tab', 0);
         });
@@ -502,7 +503,7 @@ function createRuleTable(gridId, data, checkboxColumn, actionsColumn, compliance
     , "fnCreatedCell" : function (nTd, sData, oData, iRow, iCol) {
         var elem = callbackElement(oData, "showRecentChanges");
         var id = "Changes-"+oData.id;
-        elem.append('<div id="'+id+'"></div>');
+        elem.append($("<div></div>").attr("id", id));
         elem.click(function(){
           localStorage.setItem('Active_Rule_Tab', 0);
         });
@@ -566,6 +567,9 @@ function createRuleTable(gridId, data, checkboxColumn, actionsColumn, compliance
       } , {
           "targets": "_all"
         , "type"   : "natural"
+          // DataTables writes each cell display value with innerHTML before fnCreatedCell, and several
+          // columns share the same data (name, id): escape them all here.
+        , "render" : $.fn.dataTable.render.text()
       }]
     , "fnDrawCallback": function( settings ) {
       const api = new $.fn.dataTable.Api( settings );
@@ -578,12 +582,12 @@ function createRuleTable(gridId, data, checkboxColumn, actionsColumn, compliance
         // Display compliance progress bar if it has already been computed
         var compliance = ruleCompliances[row.id]
         if (compliance !== undefined) {
-          $("#compliance-bar-"+row.id).html(buildComplianceBar(compliance));
+          $("#" + $.escapeSelector("compliance-bar-"+row.id)).html(buildComplianceBar(compliance));
         }
         if (recentChangesGraph) {
           var changes = recentGraphs[row.id]
           if (changes !== undefined) {
-            $("#"+id).html(changes.element);
+            $("#" + $.escapeSelector(id)).html(changes.element);
           } else {
             generateRecentGraph(row.id,recentChangesGraph);
           }
