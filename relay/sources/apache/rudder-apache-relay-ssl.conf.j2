@@ -24,6 +24,13 @@ SSLVerifyClient optional_no_ca
 SSLProtocol             -all +TLSv1.3
 SSLHonorCipherOrder     off
 SSLSessionTickets       off
+{% if hybrid_key_exchange is defined and hybrid_key_exchange %}
+# Only accept hybrid (classical + ML-KEM) key exchange groups.
+# Requires OpenSSL >= 3.5 on this server, or Apache will not start.
+# Clients whose TLS stack does not support any of these groups cannot connect.
+# On a root server, this also applies to the web interface and API.
+SSLOpenSSLConfCmd       Groups X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024
+{% endif %}
 
 # Node-server communication
 # -------------------------

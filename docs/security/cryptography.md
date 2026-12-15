@@ -98,6 +98,12 @@ remain available. The negotiated group depends on both peers' TLS backends and
 effective configuration. Rudder's default RSA certificates and signatures still
 provide classical authentication. See the [OpenSSL 3.5 TLS group documentation](https://docs.openssl.org/3.5/man3/SSL_CONF_cmd/#groups-curves).
 
+The optional `hybrid_key_exchange` template variable enforces hybrid key exchange. It
+limits Apache to `X25519MLKEM768`, `SecP256r1MLKEM768` and `SecP384r1MLKEM1024`, so
+clients without ML-KEM support are refused. This requires OpenSSL 3.5 or later on the
+server. On a root server, the restriction also applies to the web interface and API,
+which share the same virtual host. The variable is off when unset.
+
 ### Certificate pinning (default)
 
 - **Server side (Apache on root and relays)**: the server presents `agent.cert` with the
