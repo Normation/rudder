@@ -81,20 +81,6 @@ response:
       }
     }
 ---
-description: Before version 24, container name is incorrect
-method: GET
-url: /api/23/compliance/summary/groups
-response:
-  code: 200
-  content: >-
-    {
-      "action" : "getNodeGroupComplianceSummary",
-      "result" : "success",
-      "data" : {
-        "nodeGroups" : []
-      }
-    }
----
 description: Get global compliance
 method: GET
 url: /api/latest/compliance

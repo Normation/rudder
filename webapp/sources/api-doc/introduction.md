@@ -92,8 +92,8 @@ You can change the version of the API used by setting it either within the url o
 * the URL: each URL is prefixed by its version id, like `/api/version/function`.
 
 ```bash
-# Version 10
-curl -X GET -H "X-API-Token: yourToken" https://rudder.example.com/rudder/api/10/rules
+# Version 25
+curl -X GET -H "X-API-Token: yourToken" https://rudder.example.com/rudder/api/25/rules
 # Latest
 curl -X GET -H "X-API-Token: yourToken" https://rudder.example.com/rudder/api/latest/rules
 # Wrong (not an integer) => 404 not found
@@ -103,8 +103,8 @@ curl -X GET -H "X-API-Token: yourToken" https://rudder.example.com/rudder/api/3.
 * the HTTP headers. You can add the **X-API-Version** header to your request. The value needs to be an integer or `latest`.
 
 ```bash
-# Version 10
-curl -X GET -H "X-API-Token: yourToken" -H "X-API-Version: 10" https://rudder.example.com/rudder/api/rules
+# Version 25
+curl -X GET -H "X-API-Token: yourToken" -H "X-API-Version: 25" https://rudder.example.com/rudder/api/rules
 # Wrong => Error response indicating which versions are available
 curl -X GET -H "X-API-Token: yourToken" -H "X-API-Version: 3.14" https://rudder.example.com/rudder/api/rules
 ```
@@ -113,7 +113,31 @@ In the future, we may declare some versions as deprecated, in order to remove th
 period of time to allow migration from previous versions.
 
 
-<h4>Existing versions</h4>
+<h4>Version support</h4>
+<table>
+  <thead>
+    <tr>
+      <th style="width: 30%">Version</th>
+      <th style="width: 70%">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="code">1 to 23</td>
+      <td>removed</td>
+    </tr>
+    <tr>
+      <td class="code">24</td>
+      <td>deprecated</td>
+    </tr>
+    <tr>
+      <td class="code">25</td>
+      <td>supported</td>
+    </tr>
+  </tbody>
+</table>
+
+<h4>Features added in each version</h4>
 <table>
   <thead>
     <tr>
@@ -129,7 +153,7 @@ period of time to allow migration from previous versions.
       <td>Experimental version</td>
     </tr>
     <tr>
-      <td class="code">2 to 10 (deprecated)</td>
+      <td class="code">2 to 10</td>
       <td class="code">4.3 and before</td>
       <td>These versions provided the core set of API features for rules, directives, nodes global parameters, change requests and compliance, rudder settings, and system API</td>
     </tr>
@@ -239,6 +263,13 @@ period of time to allow migration from previous versions.
         <li>Security tag for tenants of configuration objects</li>
         <li>Nodes: <code>security</code> replaces <code>tenant</code></li>
         <li>Compliance CSV for configuration objects</li>
+      </ul></td>
+    </tr>
+    <tr>
+      <td class="code">25</td>
+      <td class="code">10.0</td>
+      <td><ul>
+        <li>Versions 21 to 23 removed</li>
       </ul></td>
     </tr>
   </tbody>
