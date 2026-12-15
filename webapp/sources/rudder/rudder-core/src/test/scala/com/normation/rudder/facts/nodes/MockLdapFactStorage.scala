@@ -74,10 +74,13 @@ class MockLdapFactStorage {
       "099-0-inventory" ::
       "099-1-rudder" ::
       Nil
-  ).map(name => InMemoryDsConnectionProvider.classpathResource(s"ldap-data/schema/${name}.ldif"))
+  ).map(name => InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)(s"ldap-data/schema/${name}.ldif"))
 
-  val bootstrapLDIFs: List[URL] =
-    ("ldap/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil).map(InMemoryDsConnectionProvider.classpathResource)
+  val bootstrapLDIFs: List[URL] = {
+    ("ldap/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil).map(
+      InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)
+    )
+  }
 
   val ldap: InMemoryDsConnectionProvider[RwLDAPConnection] = InMemoryDsConnectionProvider[RwLDAPConnection](
     baseDNs = "cn=rudder-configuration" :: Nil,

@@ -82,11 +82,12 @@ object InMemoryDsConnectionProvider {
   }
 
   /**
-   * The URL of a resource of the context classloader, the one that holds test resources.
+   * The URL of a resource seen by `loader`. Pass the loader of a class from the module or test-jar that holds
+   * the resource: it sees the resource whatever the classloader layering of the test runner.
    * Throws when the resource is missing.
    */
-  def classpathResource(name: String): URL = {
-    Option(Thread.currentThread().getContextClassLoader.getResource(name)).getOrElse(
+  def classpathResource(loader: ClassLoader)(name: String): URL = {
+    Option(loader.getResource(name)).getOrElse(
       throw new IllegalArgumentException(s"Missing classpath resource '${name}'")
     )
   }

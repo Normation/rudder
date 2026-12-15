@@ -102,13 +102,13 @@ class TestInventory extends Specification {
       "05-rfc4876" ::
       "099-0-inventory" ::
       Nil
-  ).map(name => InMemoryDsConnectionProvider.classpathResource("ldap-data/schema/" + name + ".ldif"))
+  ).map(name => InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)("ldap-data/schema/" + name + ".ldif"))
 
   val baseDN = "cn=rudder-configuration"
 
   val bootstrapLDIFs: List[URL] = {
     ("ldap-data/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil).map(
-      InMemoryDsConnectionProvider.classpathResource
+      InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)
     )
   }
 

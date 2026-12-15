@@ -102,7 +102,7 @@ trait SetupLdapRepositories {
 
   lazy val bootstrapLDIFs: List[URL] = {
     ("ldap/bootstrap.ldif" :: "ldap-data/technique-library-data.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil)
-      .map(InMemoryDsConnectionProvider.classpathResource)
+      .map(InMemoryDsConnectionProvider.classpathResource(classOf[SetupLdapRepositories].getClassLoader))
   }
 
   lazy val ldap: InMemoryDsConnectionProvider[RoLDAPConnection & RwLDAPConnection] = {

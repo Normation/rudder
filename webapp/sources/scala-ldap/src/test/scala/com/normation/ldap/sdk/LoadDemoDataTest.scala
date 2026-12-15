@@ -61,10 +61,11 @@ class LoadDemoDataTest extends Specification {
       "04-rfc2307bis" ::
       "05-rfc4876" ::
       Nil
-  ).map(name => InMemoryDsConnectionProvider.classpathResource("ldap-data/schema/" + name + ".ldif"))
+  ).map(name => InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)("ldap-data/schema/" + name + ".ldif"))
 
   val baseDN = "cn=rudder-configuration"
-  val bootstrapLDIFs: List[URL] = ("ldap-data/bootstrap.ldif" :: Nil).map(InMemoryDsConnectionProvider.classpathResource)
+  val bootstrapLDIFs: List[URL] =
+    ("ldap-data/bootstrap.ldif" :: Nil).map(InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader))
 
   val numEntries: Int = InMemoryDsConnectionProvider.countEntries(bootstrapLDIFs)
 

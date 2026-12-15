@@ -55,8 +55,11 @@ import org.specs2.runner.*
 @RunWith(classOf[JUnitRunner])
 class ImportTechniqueLibraryTest extends Specification {
 
-  val bootstrapLDIFs: List[URL] =
-    ("ldap/bootstrap.ldif" :: "ldap-data/technique-library-data.ldif" :: Nil).map(InMemoryDsConnectionProvider.classpathResource)
+  val bootstrapLDIFs: List[URL] = {
+    ("ldap/bootstrap.ldif" :: "ldap-data/technique-library-data.ldif" :: Nil).map(
+      InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)
+    )
+  }
 
   val ldap: InMemoryDsConnectionProvider[RwLDAPConnection] =
     InitTestLDAPServer.newLdapConnectionProvider(InitTestLDAPServer.schemaLDIFs, bootstrapLDIFs)

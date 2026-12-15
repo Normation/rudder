@@ -55,8 +55,11 @@ import org.specs2.runner.*
 @RunWith(classOf[JUnitRunner])
 class LoadDemoDataTest extends Specification {
 
-  val bootstrapLDIFs: List[URL] =
-    ("ldap/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil).map(InMemoryDsConnectionProvider.classpathResource)
+  val bootstrapLDIFs: List[URL] = {
+    ("ldap/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil).map(
+      InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)
+    )
+  }
 
   val numEntries: Int = InMemoryDsConnectionProvider.countEntries(bootstrapLDIFs)
 
@@ -81,7 +84,7 @@ object InitTestLDAPServer {
       "099-0-inventory" ::
       "099-1-rudder" ::
       Nil
-  ).map(name => InMemoryDsConnectionProvider.classpathResource("ldap-data/schema/" + name + ".ldif"))
+  ).map(name => InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)("ldap-data/schema/" + name + ".ldif"))
 
   val baseDN = "cn=rudder-configuration"
 
