@@ -4,12 +4,26 @@ import com.normation.errors.PureResult
 import com.normation.errors.SecurityError
 import com.normation.rudder.web.StaticResourceRewrite
 import java.net.URI
+import net.liftweb.http.js.JE.Str
 import net.liftweb.http.js.JsCmd
 import scala.xml.Node
 import scala.xml.Unparsed
 import zio.NonEmptyChunk
+import zio.json.*
 
 object JsCommands {
+
+  /*
+   * Literals for values interpolated in an inline <script>. Lift `Str(_).toJsCmd` and zio-json do not
+   * escape `<`, so a value could close the script element: `<` becomes the JS escape `\u003c`, which is
+   * valid because in both outputs `<` only appears inside a string literal.
+   */
+  def inlineScriptString(value: String): String = escapeLessThan(Str(value).toJsCmd)
+
+  def inlineScriptJson[A: JsonEncoder](value: A): String = escapeLessThan(value.toJson)
+
+  private def escapeLessThan(jsLiteral: String): String = jsLiteral.replace("<", "\\u003c")
+
   opaque type JsModuleFeature = String
 
   private object JsImportAll // for "import *"
