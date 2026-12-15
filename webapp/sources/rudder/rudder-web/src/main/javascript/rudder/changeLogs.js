@@ -54,18 +54,14 @@ function createEventLogTable(gridId, data, contextPath, refresh, serverTimezone)
   /* Get the parameters form the url to fill the filter criteria request
      *
      * If the change log page is accessed by this url :
-     * http://localhost:8081/rudder-web/secure/configurationManager/changeLogs then the filter criteria to query the
+     * http://localhost:8081/rudder-web/secure/configurationManager/changeLogs then the filters to query the
      * change logs will be filled from the html form.
      *
      * If the change log page is accessed by the same url with # fragment :
      * http://localhost:8081/rudder-web/secure/configurationManager/changeLogs#{"id":{"value":3278,"regex":false,"fixed":[]},"draw":1,"start":0,"length":10 }
-     * then the filter criteria will be filled from this json fragment.
-     * The use case is the recent activity table provide links for each activity to navigate to the details in the
+     * then the filters will be filled from this json fragment.
+     * The use case is the history tables provide links for each event log to navigate to the details in the
      * change log page.
-     *
-     * Other examples of url with fragment:
-     * http://localhost:8081/rudder-web/secure/nodeManager/nodes#{"query":{"select":"node","composition":"and","where":[]}}
-     * http://localhost:8081/rudder-web/secure/configurationManager/directiveManagement#{"directiveId":"1c99b738-742b-4444-a964-0759c9fc5b74"}
      */
   let filterCriteria = {};
   try {
@@ -112,25 +108,18 @@ function createEventLogTable(gridId, data, contextPath, refresh, serverTimezone)
     , "contentType": "application/json"
     , "url" : contextPath + "/secure/api/eventlog"
     , "data" :
-       function (d) {
-         if (filterCriteria.startDate === undefined) {
-           d.startDate = $(".pickStartInput").val()
-         } else {
-           d.startDate = filterCriteria.startDate
-         }
-         if (filterCriteria.endDate === undefined) {
-           d.endDate = $(".pickEndInput").val()
-         } else {
-           d.endDate = filterCriteria.endDate
-         }
-         if (filterCriteria.id !== undefined) {
-           d.id = filterCriteria.id
-         }
-         if (filterCriteria.search !== undefined) {
-           d.search = filterCriteria.search
-         }
-         return JSON.stringify( d );
-       }
+      function (d) {
+          if (filters.id !== undefined) {
+              d.id = filters.id
+          } else {
+              /* The date coming from the datepicker is set with browser's timezone.
+               * To query the change logs endpoint we need to convert the date to server's timezone.
+               */
+              d.startDate = changeTimezone(new Date($(".pickStartInput").val()), serverTimezone, true).toISOString()
+              d.endDate = changeTimezone(new Date($(".pickEndInput").val()), serverTimezone, true).toISOString()
+          }
+          return JSON.stringify( d );
+      }
     }
   , "paging" : true
   , "lengthChange": true
