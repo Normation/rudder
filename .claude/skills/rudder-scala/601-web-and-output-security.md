@@ -1,15 +1,15 @@
 # 601 — Web & output security (XML, XSS, CSRF, CSP)
 
 Rules for handling untrusted input/output safely. The recurring theme: data from nodes
-(inventories, reports), from users, and from URLs is **untrusted** and has historically
+(inventories, reports), from users, and from URLs is untrusted and has historically
 been the source of real vulnerabilities — parse it safely, escape it on output.
 
 ## Parse XML only with `XmlSafe`
 
-**Never** parse XML with the default `scala.xml.XML` loader (or a raw
-`SAXParser`/`DocumentBuilder`). Use **`com.normation.utils.XmlSafe`**
-(`utils/.../XmlSafe.scala`), which builds a SAX parser hardened against **XXE / external
-entity** attacks (`FEATURE_SECURE_PROCESSING`, `disallow-doctype-decl`, no XInclude).
+Never parse XML with the default `scala.xml.XML` loader (or a raw
+`SAXParser`/`DocumentBuilder`). Use `com.normation.utils.XmlSafe`
+(`utils/.../XmlSafe.scala`), which builds a SAX parser hardened against XXE / external
+entity attacks (`FEATURE_SECURE_PROCESSING`, `disallow-doctype-decl`, no XInclude).
 
 ```scala
 import com.normation.utils.XmlSafe
@@ -27,11 +27,11 @@ val elem = XmlSafe.load(inputStream)   // also loadFile(file), loadString(s), lo
 ## Don't emit raw JavaScript; if you must, justify and escape it
 
 We avoid generating JavaScript from the Lift backend, preferring safe, escaped
-abstractions. Raw JS through Lift's **`JsRaw`** is a **DOM-XSS hazard** whenever the
+abstractions. Raw JS through Lift's `JsRaw` is a DOM-XSS hazard whenever the
 string embeds untrusted data (this has caused real CVEs, e.g. GHSA-fc5g-p464-qpp9).
 
 Every `JsRaw` call has been audited and annotated; keep that discipline. When `JsRaw` is
-unavoidable, you **must justify why it is safe** with an inline comment, and escape any
+unavoidable, you must justify why it is safe with an inline comment, and escape any
 interpolated value:
 
 ```scala
@@ -62,10 +62,10 @@ escaping, so the value must be escaped *before* it is put in the attribute.
   `X-Requested-With: XMLHttpRequest` (built into jQuery and our Elm HTTP clients) — keep
   sending it. Lift forms carry their own CSRF tokens; the session cookie is
   `SameSite=Lax`. Don't disable these mitigations.
-- **CSP.** Content-Security-Policy is **mandatory** and strict (nonce-based) — not a
+- **CSP.** Content-Security-Policy is mandatory and strict (nonce-based) — not a
   rollout in progress, and not a new-pages-only rule. `Boot.scala` sets
   `script-src 'nonce-…' 'strict-dynamic'`, `object-src 'none'` and `base-uri 'none'` per
-  request. It is the **primary XSS control**: an injection that cannot run script is
+  request. It is the primary XSS control: an injection that cannot run script is
   rated as markup injection. Known limits: there is no `form-action`, so injected forms
   still work; and the `with-disabled-csp` snippet swaps in a weak policy
   (`'unsafe-inline' 'unsafe-eval'`) — no page uses it, keep it that way. Never introduce an inline

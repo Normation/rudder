@@ -2,7 +2,7 @@
 
 > The rule itself is
 > [principle 2 — parse at the edge; the core is pure structure](../rudder-principles/SKILL.md#2-parse-at-the-edge-the-core-is-pure-structure).
-> Read it there. This file is **how we express it in Scala**.
+> Read it there. This file is how we express it in Scala.
 
 Any value crossing an I/O boundary (HTTP API, CLI args, config files, git content, LDAP,
 DB) is parsed into a typed domain object at that boundary. The domain then works only with
@@ -12,28 +12,45 @@ it later.
 ## The pattern
 
 A `parse` function turns raw input into either a typed value or an error message, and
-lives in the **companion** of the target type:
+lives in the companion of the target type:
 
 ```scala
-case class PluginId(value: String) extends AnyVal
+opaque type PluginId = String
 object PluginId {
   private val pluginIdRegex = """^(\p{Alnum}[\p{Alnum}-_]*)$""".r
+
   def parse(s: String): Either[String, PluginId] = s match {
-    case pluginIdRegex(_) => Right(PluginId(s))
-    case _                => Left(s"Invalid plugin ID: '$s'. ...")
+    case pluginIdRegex(_) => Right(s)
+    case _                => Left(s"Invalid plugin ID: '${s}'. ...")
+  }
+
+  extension (id: PluginId) {
+    def value: String = id
   }
 }
 ```
 
-For values that round-trip (parse ⇆ serialize), pair `parse` with a `serialize`:
+`parse` is the only way to build a `PluginId` outside its companion, so every value of the
+type has passed the regex. A public constructor (`case class PluginId(value: String)`, the
+form in the code today) lets any caller skip `parse`.
+
+For values that round-trip (parse ⇆ serialize), pair `parse` with a `serialize` and build
+the codec from both:
 
 ```scala
-case class CampaignId(value: String, rev: Revision = GitVersion.DEFAULT_REV) {
-  def serialize: String = ...
-}
+final case class CampaignId(value: String, rev: Revision)
 object CampaignId {
-  def parse(s: String): Either[String, CampaignId] = GitVersion.parseUidRev(s).map { case (id, rev) => CampaignId(id, rev) }
-  implicit val codec: JsonCodec[CampaignId] = JsonCodec.string.transformOrFail(CampaignId.parse, _.serialize)
+  // target form, does not exist yet: the code still defaults `rev` to DEFAULT_REV
+  def current(value: String): CampaignId = CampaignId(value, GitVersion.DEFAULT_REV)
+
+  def parse(s: String): Either[String, CampaignId] =
+    GitVersion.parseUidRev(s).map { case (id, rev) => CampaignId(id, rev) }
+
+  extension (c: CampaignId) {
+    def serialize: String = ...
+  }
+
+  given JsonCodec[CampaignId] = JsonCodec.string.transformOrFail(parse, _.serialize)
 }
 ```
 

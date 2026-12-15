@@ -4,7 +4,7 @@ The trust model (principals, deliberate design decisions, crypto rules, triage) 
 [`../rudder-principles/security-model.md`](../rudder-principles/security-model.md); read
 it first.
 
-Security is a **design constraint integrated from the start** — in the API/arch design,
+Security is a design constraint integrated from the start — in the API/arch design,
 the implementation, and the system integration — not a layer bolted on at the end. When
 designing or changing anything, ask where the trust boundary is and what enforces it.
 
@@ -18,7 +18,7 @@ designing or changing anything, ask where the trust boundary is and what enforce
   unvalidated input. This is itself a security control.
 - **Least privilege / explicit scope.** Operations that must be restricted carry their
   security context in the signature rather than reading ambient/global state — e.g.
-  repository methods take `(implicit qc: QueryContext)` so the caller's scope is
+  repository methods take `(using qc: QueryContext)` so the caller's scope is
   always present and enforced at query time
   (see `PropertiesRepository`, [`200`](200-persistence-repositories.md)). Splitting
   read/write repositories (`Ro*`/`Wo*`) lets you grant only the access a caller needs
@@ -40,9 +40,9 @@ type class to read/update it (see `HasSecurityTag[ActiveTechnique]` in
 ### Node-id sets: always resolve against QueryContext-filtered facts
 
 Group `serverList`s (and anything derived from them: rule targets, campaign targets…)
-are **not** tenant-filtered and can also contain deleted nodes. Any node-id set
-returned to a user must therefore be **intersected with the facts visible in the
-caller's `QueryContext`**:
+are not tenant-filtered and can also contain deleted nodes. Any node-id set
+returned to a user must therefore be intersected with the facts visible in the
+caller's `QueryContext`:
 
 - To resolve `RuleTarget`s into node ids, use `RuleTarget.getNodeIdsChunk` /
   `RoNodeGroupRepository.getNodeIdsChunk` / `FullNodeGroupCategory.getNodeIds`. They
@@ -51,37 +51,37 @@ caller's `QueryContext`**:
   policy servers are cached in the repository) or build it with
   `NodeAndServerIds.fromFacts(snapshot)` from a generation snapshot — the helper
   restricts its result to `.nodeIds`, so the qc does the tenant filtering.
-  **Get it once per request, before any loop on rules**, and **don't hand-roll target
-  resolution** (a `Set`-based duplicate of this helper existed until 9.1 and leaked
+  Get it once per request, before any loop on rules, and don't hand-roll target
+  resolution (a `Set`-based duplicate of this helper existed until 9.1 and leaked
   group members across tenants because it skipped that intersection; a
   `Map[NodeId, Boolean]`-shaped API existed too and made every caller rebuild a full
   map per rule — that's why there is only one implementation now).
 - A cache or repository populated under `QueryContext.systemQC` (e.g. score caches)
-  serves data for **all** tenants: its *read* methods must take `(implicit qc:
+  serves data for all tenants: its *read* methods must take `(using qc:
   QueryContext)` and filter to qc-visible nodes before returning — in the
   repository, not in each API handler (see `AggregatedBenchmarkScoreRepository` in
   the security-benchmarks plugin).
-- Symmetrically, **maintenance/write paths** (cleaning caches, computing the node set
+- Symmetrically, maintenance/write paths (cleaning caches, computing the node set
   a policy applies to) must use `QueryContext.systemQC`, not the actor's qc — or a
   tenant-limited actor would silently drop data of nodes they can't see.
 
 ### Close the sibling paths
 
 The most common tenant/authz defect has one shape: the control is applied on the main
-path and **routed around by a sibling path** that reaches the same data or action — a
+path and routed around by a sibling path that reaches the same data or action — a
 job, import or rollback running with `systemQC` or a system actor, a raw LDAP read, an
 unfiltered deprecated reader, a side effect run before the check. When you add or change a control, list every other
-path to the same data or action and check each one, and do the check **before** any
+path to the same data or action and check each one, and do the check before any
 side effect.
 
 ## Lift snippets: get `QueryContext` safely (ADR 28452)
 
 A Lift snippet that needs the authenticated user / their tenants must obtain its
-`QueryContext` from a **guaranteed-present** source — **not** by reading the global
+`QueryContext` from a guaranteed-present source — not by reading the global
 `CurrentUser#queryContext`, which can spuriously return no user under ZIO and is a
 security/auditability hole.
 
-Extend **`SecureDispatchSnippet`**: it injects the `QueryContext` as a context function
+Extend `SecureDispatchSnippet`: it injects the `QueryContext` as a context function
 and renders nothing (logging a warning) when no authenticated context exists — failing
 closed.
 
@@ -98,12 +98,12 @@ Migrate snippets that need a `QueryContext` to this trait; don't reach for
 
 ## Path traversal: always enforce a root scope
 
-Path traversal (a.k.a. directory traversal / "zip slip") is **ubiquitous and almost
-always catastrophic** — a `../../etc/...` or an absolute path lets an attacker read or
-overwrite files anywhere. Treat it as a default hazard: **any time you build a file path
-from input that isn't fully under your control** (user input, API params, names from an
-archive, git, LDAP, config…), pin a **root directory** and verify the resolved path
-**cannot escape** it.
+Path traversal (a.k.a. directory traversal / "zip slip") is ubiquitous and almost
+always catastrophic — a `../../etc/...` or an absolute path lets an attacker read or
+overwrite files anywhere. Treat it as a default hazard: any time you build a file path
+from input that isn't fully under your control (user input, API params, names from an
+archive, git, LDAP, config…), pin a root directory and verify the resolved path
+cannot escape it.
 
 Don't hand-roll the check — use the helpers:
 
@@ -112,11 +112,11 @@ Don't hand-roll the check — use the helpers:
   resolved path escapes `baseFolder`. Use it whenever you turn an untrusted name into a
   file under a known root.
 - `com.normation.rudder.git.ZipUtils.checkForZipSlip(entry)` → `IOResult[Unit]`, call it
-  for **every** entry before extracting an archive.
+  for every entry before extracting an archive.
 
 Rules:
 
-- Resolve and validate **before** opening/creating the file, and fail closed
+- Resolve and validate before opening/creating the file, and fail closed
   (`SecurityError`/error channel) on any escape — never "best-effort clean and continue".
 - A bare `String`/`File` path from outside is untrusted input: parse it through a
   sanitizer at the boundary (this is parse-don't-validate for paths, see
@@ -128,7 +128,7 @@ Rules:
 
 Failures caused by a security concern use the `SecurityError` marker (see
 [`301`](301-error-model.md)); they render as `SecurityError: …`. Use it so security
-denials are distinguishable from ordinary inconsistencies — and **fail closed**: on
+denials are distinguishable from ordinary inconsistencies — and fail closed: on
 doubt, deny rather than allow.
 
 ## More security topics

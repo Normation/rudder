@@ -1,8 +1,8 @@
 # 103 — REST API & endpoints
 
-REST endpoints are **declared declaratively** as data, separately from their handlers.
+REST endpoints are declared declaratively as data, separately from their handlers.
 Every endpoint carries its HTTP method, path, API version, and — critically — the
-**authorization** it requires. This is security-in-depth at the API edge
+authorization it requires. This is security-in-depth at the API edge
 (see [`600`](600-security-in-depth.md)).
 
 ## Endpoint definitions (the schema)
@@ -60,16 +60,16 @@ def process(version: ApiVersion, path: ApiPath, resources: String, req: Req,
 - `.toLiftResponseOne(...)` / `.toLiftResponseList(...)` turn an `IOResult[A]` into the
   HTTP response, mapping `RudderError` to the proper status/body. Keep the *whole*
   handler in `IOResult` and convert once, at the end.
-- Parse path/query/body into typed values first (**parse, don't validate**,
+- Parse path/query/body into typed values first (parse, don't validate,
   [`201`](201-parse-dont-validate.md)); never thread raw strings into the service.
-- The response JSON is a **contract**: lock it with a test, and once the business model
+- The response JSON is a contract: lock it with a test, and once the business model
   needs to diverge from it, serialize a DTO (chimney) rather than the domain object —
   see [`404`](404-serialization-contracts.md).
 
 ## Plugin APIs & dynamic status (ADR 28612)
 
-Whether a plugin's API is currently enabled (license/status) is checked **centrally by
-the framework**, not by hand in each endpoint. Source of truth: ADR
+Whether a plugin's API is currently enabled (license/status) is checked centrally by
+the framework, not by hand in each endpoint. Source of truth: ADR
 [`28612-dynamic-checking-of-plugin-status-in-menu-and-api`](../../../adr/webapp/28612-dynamic-checking-of-plugin-status-in-menu-and-api.md).
 
 - A plugin's API provider extends `PluginLiftApiModuleProvider[API]` and takes the
@@ -85,7 +85,7 @@ the framework**, not by hand in each endpoint. Source of truth: ADR
 ## Rules
 
 - Add an endpoint → add a `case object` to the relevant `*Api` schema with method,
-  path, `StartsAtVersion*`, `description`, `dataContainer`, **and `authz`**.
+  path, `StartsAtVersion*`, `description`, `dataContainer`, and `authz`.
 - New internal-only endpoints go under `rest/internal/`; public ones under `rest/lift/`.
 - Handler returns `IOResult`, converted with `.toLiftResponse*` — no bare `.runNow`.
 - Don't bypass the schema/authz mechanism with ad-hoc permission checks.
