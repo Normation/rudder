@@ -139,11 +139,7 @@ class GroupsApi(
     def process0(version: ApiVersion, path: ApiPath, req: Req, params: DefaultParams, authzToken: AuthzToken): LiftResponse        = {
       implicit val qc: QueryContext = authzToken.qc
       val groups = service.listGroups()
-      if (version.value <= 21) {
-        groups.map(_.map(_.transformInto[JRGroupV21])).toLiftResponseList(params, schema)
-      } else {
-        groups.toLiftResponseList(params, schema)
-      }
+      groups.toLiftResponseList(params, schema)
     }
   }
   object Get  extends LiftApiModuleString {
@@ -164,11 +160,7 @@ class GroupsApi(
         g
       }
 
-      if (version.value <= 21) {
-        group.map(_.transformInto[JRGroupV21]).toLiftResponseOne(params, schema, s => Some(s.id))
-      } else {
-        group.toLiftResponseOne(params, schema, s => Some(s.id))
-      }
+      group.toLiftResponseOne(params, schema, s => Some(s.id))
     }
   }
 
@@ -228,11 +220,7 @@ class GroupsApi(
         g
       }
 
-      if (version.value <= 21) {
-        group.map(_.transformInto[JRGroupV21]).toLiftResponseOne(params, schema, s => Some(s.id))
-      } else {
-        group.toLiftResponseOne(params, schema, s => Some(s.id))
-      }
+      group.toLiftResponseOne(params, schema, s => Some(s.id))
     }
   }
 
@@ -252,22 +240,12 @@ class GroupsApi(
         (RudderJsonResponse.ResponseSchema(action, schema.dataContainer), result)
       }
 
-      if (version.value <= 21) {
-        schemaGroup
-          .map((s, g) => (s, g.transformInto[JRGroupV21]))
-          .toLiftResponseOneMap(
-            params,
-            schema,
-            (schema, group) => (schema, group, Some(group.id))
-          )
-      } else {
-        schemaGroup
-          .toLiftResponseOneMap(
-            params,
-            schema,
-            (schema, group) => (schema, group, Some(group.id))
-          )
-      }
+      schemaGroup
+        .toLiftResponseOneMap(
+          params,
+          schema,
+          (schema, group) => (schema, group, Some(group.id))
+        )
     }
   }
 
@@ -292,11 +270,7 @@ class GroupsApi(
         res
       }
 
-      if (version.value <= 21) {
-        group.map(_.transformInto[JRGroupV21]).toLiftResponseOne(params, schema, s => Some(s.id))
-      } else {
-        group.toLiftResponseOne(params, schema, s => Some(s.id))
-      }
+      group.toLiftResponseOne(params, schema, s => Some(s.id))
     }
   }
 
@@ -312,11 +286,7 @@ class GroupsApi(
     ): LiftResponse = {
       implicit val qc: QueryContext = authzToken.qc
       val group = service.reloadGroup(id, params)
-      if (version.value <= 21) {
-        group.map(_.transformInto[JRGroupV21]).toLiftResponseOne(params, schema, s => Some(s.id))
-      } else {
-        group.toLiftResponseOne(params, schema, s => Some(s.id))
-      }
+      group.toLiftResponseOne(params, schema, s => Some(s.id))
     }
   }
 
@@ -335,14 +305,7 @@ class GroupsApi(
         res
       }
 
-      if (version.value <= 21) {
-        tree
-          .map(_.transformInto[JRGroupCategoriesFullV21])
-          .toLiftResponseOne(params, schema, None)
-
-      } else {
-        tree.toLiftResponseOne(params, schema, None)
-      }
+      tree.toLiftResponseOne(params, schema, None)
     }
   }
   object GetCategory    extends LiftApiModuleString {

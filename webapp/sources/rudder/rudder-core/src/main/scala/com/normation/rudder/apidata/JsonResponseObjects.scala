@@ -89,7 +89,6 @@ import com.normation.rudder.services.servers.AllowedNetwork
 import com.normation.rudder.services.servers.InstanceId
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.tenants.SecurityTag
-import com.normation.rudder.tenants.TenantId
 import com.normation.utils.DateFormaterService
 import com.normation.utils.DateFormaterService.toJavaInstant
 import com.softwaremill.quicklens.*
@@ -278,7 +277,6 @@ object JsonResponseObjects {
       properties:                  Option[Chunk[JRProperty]],
       policyMode:                  Option[String],
       timezone:                    Option[domain.NodeTimezone],
-      tenant:                      Option[TenantId],
       security:                    Option[SecurityTag],
       // full
       accounts:                    Option[Chunk[String]],
@@ -315,11 +313,10 @@ object JsonResponseObjects {
     private given JsonEncoder[InstanceId]            = JsonEncoder.string.contramap(_.value)
 
     implicit def transformer(implicit
-        nodeFact:    NodeFact,
-        status:      InventoryStatus,
-        agentRun:    Option[AgentRunWithNodeConfig],
-        instanceId:  InstanceId,
-        tenantField: NodeTenantField
+        nodeFact:   NodeFact,
+        status:     InventoryStatus,
+        agentRun:   Option[AgentRunWithNodeConfig],
+        instanceId: InstanceId
     ): Transformer[NodeDetailLevel, JRNodeDetailLevel] = {
       val nodeInfo:    NodeInfo               = nodeFact.toNodeInfo
       val securityTag: Option[SecurityTag]    = nodeFact.rudderSettings.security
@@ -359,24 +356,7 @@ object JsonResponseObjects {
         )
         .withFieldComputed(_.policyMode, levelField("policyMode")(nodeInfo.policyMode.map(_.name).getOrElse("default")))
         .withFieldComputed(_.timezone, levelField(_)("timezone")(nodeInfo.timezone))
-        .withFieldComputed(
-          _.tenant,
-          levelField(_)("tenant")(tenantField match {
-            case NodeTenantField.Tenant   =>
-              securityTag.flatMap {
-                case _: SecurityTag.Open => None
-                case SecurityTag.ByTenants(ts) => ts.headOption
-              }
-            case NodeTenantField.Security => None
-          })
-        )
-        .withFieldComputed(
-          _.security,
-          levelField(_)("security")(tenantField match {
-            case NodeTenantField.Tenant   => None
-            case NodeTenantField.Security => securityTag
-          })
-        )
+        .withFieldComputed(_.security, levelField(_)("security")(securityTag))
         // full
         .withFieldComputed(
           _.accounts,
@@ -2039,22 +2019,6 @@ object JsonResponseObjects {
     }
   }
 
-  final case class JRGroupV21(
-      changeRequestId: Option[String] = None,
-      id:              String,
-      displayName:     String,
-      description:     String,
-      category:        String,
-      query:           Option[JRQuery],
-      nodeIds:         List[String],
-      dynamic:         Boolean,
-      enabled:         Boolean,
-      groupClass:      List[String],
-      properties:      List[JRProperty],
-      target:          String,
-      system:          Boolean
-  ) derives JsonEncoder
-
   /**
    * Group as used in groups API.
    *
@@ -2062,20 +2026,20 @@ object JsonResponseObjects {
    * so, BE CAREFUL about compatibility for deserialization
    */
   final case class JRGroup(
-      changeRequestId:                     Option[String] = None,
-      id:                                  String,
-      displayName:                         String,
-      description:                         String,
-      @jsonAliases("category") categoryId: String,
-      query:                               Option[JRQuery],
-      nodeIds:                             List[String],
-      dynamic:                             Boolean,
-      enabled:                             Boolean,
-      groupClass:                          List[String],
-      properties:                          List[JRProperty],
-      target:                              String,
-      system:                              Boolean,
-      security:                            Option[SecurityTag]
+      changeRequestId: Option[String] = None,
+      id:              String,
+      displayName:     String,
+      description:     String,
+      categoryId:      String,
+      query:           Option[JRQuery],
+      nodeIds:         List[String],
+      dynamic:         Boolean,
+      enabled:         Boolean,
+      groupClass:      List[String],
+      properties:      List[JRProperty],
+      target:          String,
+      system:          Boolean,
+      security:        Option[SecurityTag]
   ) derives JsonEncoder {
     def toGroup(queryParser: CmdbQueryParser): IOResult[(NodeGroupCategoryId, NodeGroup)] = {
       for {
@@ -2159,20 +2123,12 @@ object JsonResponseObjects {
         .withFieldConst(_.security, qc.accessGrant.visibleSecurityTag(group.security))
         .transform
     }
-
-    given Transformer[JRGroup, JRGroupV21] =
-      Transformer.define[JRGroup, JRGroupV21].withFieldRenamed(_.categoryId, _.category).buildTransformer
   }
 
   /**
    * Data container for the whole group category tree, provides the "groupCategories" dataContainer
    */
   final case class JRGroupCategoriesFull(groupCategories: JRFullGroupCategory) derives JsonEncoder
-  final case class JRGroupCategoriesFullV21(groupCategories: JRFullGroupCategoryV21) derives JsonEncoder
-  object JRGroupCategoriesFullV21 {
-    given Transformer[JRGroupCategoriesFull, JRGroupCategoriesFullV21] =
-      Transformer.derive[JRGroupCategoriesFull, JRGroupCategoriesFullV21]
-  }
 
   /**
    * Data container for the group category tree with minimal info, provides the "groupCategories" dataContainer
@@ -2189,19 +2145,6 @@ object JsonResponseObjects {
       parent:                                 NodeGroupCategoryId,
       @jsonField("categories") subCategories: List[JRFullGroupCategory],
       groups:                                 List[JRGroup],
-      @jsonField("targets") targetInfos:      List[JRRuleTargetInfo]
-  ) derives JsonEncoder
-
-  /**
-   * Representation with the API format < version 21 of groups
-   */
-  final case class JRFullGroupCategoryV21(
-      id:                                     NodeGroupCategoryId,
-      name:                                   String,
-      description:                            String,
-      parent:                                 NodeGroupCategoryId,
-      @jsonField("categories") subCategories: List[JRFullGroupCategoryV21],
-      groups:                                 List[JRGroupV21],
       @jsonField("targets") targetInfos:      List[JRRuleTargetInfo]
   ) derives JsonEncoder
 
@@ -2240,9 +2183,6 @@ object JsonResponseObjects {
         )
         .transform
     }
-
-    given Transformer[JRFullGroupCategory, JRFullGroupCategoryV21] =
-      Transformer.derive[JRFullGroupCategory, JRFullGroupCategoryV21]
   }
 
   /**

@@ -311,11 +311,7 @@ class ComplianceApi(
               global.transformInto[ComplianceApiData.JsonByNodeGroupCompliance.ByNodeGroupComplianceApi]
             )
         }
-      }).toLiftResponseGeneric(params, schema, IdTrace.Const(None)) { x =>
-        given f: Boolean = params.prettify
-        val a = if (version.value < 24) "nodeGroups" else "groupCompliance"
-        RudderJsonResponse.successList(RudderJsonResponse.toResponseSchema(schema).copy(dataContainer = Some(a)), x)
-      }
+      }).toLiftResponseList(params, schema)
     }
   }
 
@@ -344,11 +340,7 @@ class ComplianceApi(
         given p: CompliancePrecision = precision.getOrElse(CompliancePrecision.Level2)
 
         group.transformInto[ComplianceApiData.JsonByNodeGroupCompliance.ByNodeGroupComplianceApi]
-      }).toLiftResponseGeneric(params, schema, IdTrace.Const(None)) { x =>
-        given f: Boolean = params.prettify
-        val a = if (version.value < 24) "nodeGroups" else "groupCompliance"
-        RudderJsonResponse.successOne(RudderJsonResponse.toResponseSchema(schema).copy(dataContainer = Some(a)), x, None)
-      }
+      }).toLiftResponseOne(params, schema, None)
     }
   }
 
@@ -377,11 +369,7 @@ class ComplianceApi(
         given p: CompliancePrecision = precision.getOrElse(CompliancePrecision.Level2)
 
         group.transformInto[ComplianceApiData.JsonByNodeGroupCompliance.ByNodeGroupComplianceApi]
-      }).toLiftResponseGeneric(params, schema, IdTrace.Const(None)) { x =>
-        given f: Boolean = params.prettify
-        val a = if (version.value < 24) "nodeGroups" else "groupCompliance"
-        RudderJsonResponse.successOne(RudderJsonResponse.toResponseSchema(schema).copy(dataContainer = Some(a)), x, None)
-      }
+      }).toLiftResponseOne(params, schema, None)
     }
   }
 
