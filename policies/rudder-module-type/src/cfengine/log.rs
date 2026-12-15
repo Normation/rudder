@@ -191,7 +191,7 @@ pub fn max_level() -> LevelFilter {
 // We only support single_line logs
 // TODO: allow multi-line? We don't want to use JSON logs as we want to display them in live
 pub fn escape_lines(s: &str) -> String {
-    s.replace('\n', "\\n")
+    s.replace('\n', "\\n").replace('\r', "\\r")
 }
 
 #[doc(hidden)]
