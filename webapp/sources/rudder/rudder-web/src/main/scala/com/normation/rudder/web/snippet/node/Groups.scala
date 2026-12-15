@@ -421,7 +421,9 @@ class Groups extends StatefulSnippet with SecureExtendableSnippet[Groups] {
             // build jstree and
             // init bind callback to move
             JsRaw(s"""
-        buildGroupTree('#${htmlId_groupTree}','${S.contextPath}', '${selectedNode}', 'off', true, ${checkRights(
+        buildGroupTree('#${htmlId_groupTree}','${S.contextPath}', '${StringEscapeUtils.escapeEcmaScript(
+                selectedNode
+              )}', 'off', true, ${checkRights(
                 AuthorizationType.Group.Edit
               )});
         if(${foldCategories}){

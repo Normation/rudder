@@ -502,7 +502,9 @@ object DisplayNode extends Loggable {
         {nodeStateIcon}
       </div>
       <div class="header-subtitle">
-        <a class="clipboard" title="Copy to clipboard" onclick={s"copy('${sm.node.main.id.value}')"}>
+        <a class="clipboard" title="Copy to clipboard" onclick={
+      s"copy('${StringEscapeUtils.escapeEcmaScript(sm.node.main.id.value)}')"
+    }>
           <span id="nodeHeaderId">{sm.node.main.id.value}</span>
           <i class="ion ion-clipboard"></i>
         </a>
@@ -1163,7 +1165,7 @@ object DisplayNode extends Loggable {
             <pre class="json-inventory-vars">{value}</pre>
           </td>
           <td>
-            <span class="ion ion-clipboard copy-actions" onclick={s"copy('${value}')"}></span>
+            <span class="ion ion-clipboard copy-actions" onclick={s"copy('${StringEscapeUtils.escapeEcmaScript(value)}')"}></span>
           </td>
         }
       }
