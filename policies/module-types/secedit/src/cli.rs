@@ -3,7 +3,7 @@ use crate::secedit::{SeceditOutcome, SeceditParameters};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
 use rudder_module_type::PolicyMode;
-use std::{fs::read_to_string, path::PathBuf, process};
+use std::{fs::read_to_string, path::PathBuf};
 use tempfile::tempdir_in;
 
 #[derive(Debug, Clone, ValueEnum)]
@@ -50,10 +50,6 @@ impl Cli {
 
         let temp_dir = tempdir_in(cli.tmp)?;
         let report = Secedit::new().run(policy_mode, data, &temp_dir)?;
-        let exit_code = match report.status {
-            SeceditOutcome::Success | SeceditOutcome::Repaired => 0,
-            _ => 1,
-        };
         match cli.format {
             Format::Json => {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -62,6 +58,11 @@ impl Cli {
                 println!("{}", report);
             }
         }
-        process::exit(exit_code);
+        match report.status {
+            SeceditOutcome::Success | SeceditOutcome::Repaired => Ok(()),
+            _ => {
+                bail!("Invalid secedit data, see the errors in the report")
+            }
+        }
     }
 }
