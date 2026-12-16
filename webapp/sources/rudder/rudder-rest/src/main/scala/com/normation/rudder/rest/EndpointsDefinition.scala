@@ -933,6 +933,14 @@ object TechniqueApi extends Enum[TechniqueApi] with ApiModuleProvider[TechniqueA
 
     override def dataContainer: Option[String] = None
   }
+  case object CreateResource  extends TechniqueApiPub with TwoParam with StartsAtVersion23 with SortIndex {
+    val z: Int = implicitly[Line].value
+    val description    = "Create a resource of a technique"
+    val (action, path) = PUT / "techniques" / "{techniqueId}" / "{techniqueVersion}" / "resources"
+    val authz: List[AuthorizationType] = AuthorizationType.Technique.Write :: Nil
+
+    override def dataContainer: Option[String] = None
+  }
   case object GetNewResources extends TechniqueApiPub with TwoParam with StartsAtVersion14 with SortIndex {
     val z: Int = implicitly[Line].value
     val description    = "Get resources of a technique draft"

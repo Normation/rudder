@@ -200,6 +200,7 @@ class TechniqueApi(
       case API.GetNewResources           =>
         new GetResources[API.GetNewResources.type](newTechnique = true, schema = API.GetNewResources)
       case API.DeleteResource            => DeleteResource
+      case API.CreateResource            => CreateResource
       case API.DeleteTechnique           => DeleteTechnique
       case API.GetMethods                => GetMethods
       case API.UpdateMethods             => UpdateMethods
@@ -293,6 +294,37 @@ class TechniqueApi(
   object ResourceInformation {
     def from(id: TechniqueResourceIdByName): ResourceInformation = {
       ResourceInformation(techniqueName = id.techniqueId.name, techniqueVersion = id.techniqueId.version, resourceName = id.name)
+    }
+  }
+
+  object CreateResource extends LiftApiModule {
+
+    val schema: TwoParam = API.CreateResource
+
+    override def process(
+        version:      ApiVersion,
+        path:         ApiPath,
+        resourceInfo: (String, String),
+        req:          Req,
+        params:       DefaultParams,
+        authzToken:   AuthzToken
+    ): LiftResponse = {
+      // TODO #30105: hardcoded nominal response, the resource is not created yet
+      val json = Json.Obj(
+        (
+          "resources",
+          Json.Arr(
+            Chunk(
+              Json.Obj(
+                ("techniqueName", Json.Str("plip")),
+                ("techniqueVersion", Json.Str("1.0")),
+                ("resourceName", Json.Str("a/b/c/plop.txt"))
+              )
+            )
+          )
+        )
+      )
+      ZIO.succeed(json).toLiftResponseOne(params, schema, Some("plip/1.0/a/b/c/plop.txt"))
     }
   }
 
