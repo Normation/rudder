@@ -31,6 +31,14 @@ SSLSessionTickets       off
 # On a root server, this also applies to the web interface and API.
 SSLOpenSSLConfCmd       Groups X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024
 {% endif %}
+{% if enable_mcp is defined and enable_mcp %}
+
+# Root server only: expose the MCP server, at /rudder/mcp.
+# A flag and not the route itself, which belongs to the web/API virtual host: read by
+# rudder-apache-webapp-ssl.conf, which must be included after this file, even when virtual hosts
+# are split.
+Define RUDDER_ENABLE_MCP
+{% endif %}
 
 # Node-server communication
 # -------------------------

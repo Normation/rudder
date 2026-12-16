@@ -1,6 +1,6 @@
 [package]
 name = "rudder-mcp"
-version = "0.1.0"
+version = "0.0.0-dev"
 description = "Rudder MCP server"
 authors.workspace = true
 edition.workspace = true
