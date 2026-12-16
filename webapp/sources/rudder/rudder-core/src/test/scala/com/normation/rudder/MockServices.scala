@@ -479,12 +479,6 @@ class MockTechniques(configurationRepositoryRoot: File, mockGit: MockGitConfigRe
     )(implicit cc: ChangeContext): IOResult[Unit] = ZIO.unit
   }
 
-  val deleteTechniqueResource: DeleteTechniqueResource = new DeleteTechniqueResource {
-    override def deleteResource(
-        resourceId: TechniqueResourceIdByName
-    )(implicit cc: ChangeContext): IOResult[Unit] = ZIO.unit
-  }
-
   val techniqueActiveStatusService: ReadEditorTechniqueActiveStatus = new ReadEditorTechniqueActiveStatus {
     import com.normation.rudder.ncf.BundleName as BN
     override def getActiveStatus(id: BN): IOResult[Option[TechniqueActiveStatus]] = None.succeed

@@ -79,16 +79,6 @@ trait TechniqueWriter {
       resourceId: TechniqueResourceIdByName
   )(implicit cc: ChangeContext): IOResult[Unit]
 
-  def deleteResource(
-      resourceId: TechniqueResourceIdByName
-  )(implicit cc: ChangeContext): IOResult[Unit]
-
-  def deleteResource(
-      techniqueName:    String,
-      techniqueVersion: String,
-      resourceName:     String
-  )(implicit cc: ChangeContext): IOResult[Unit]
-
   def writeTechniqueAndUpdateLib(
       technique: EditorTechnique
   )(implicit cc: ChangeContext): IOResult[EditorTechnique]
