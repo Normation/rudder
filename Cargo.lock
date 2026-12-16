@@ -4211,6 +4211,7 @@ dependencies = [
  "memfile",
  "pretty_assertions",
  "regex",
+ "rudder-module-chocolatey",
  "rudder_commons",
  "rudder_module_type",
  "rusqlite",
