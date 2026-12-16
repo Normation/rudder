@@ -199,6 +199,25 @@ trait BuildCategoryPathName[T] {
       ).fail
     }
   }
+
+  // Fail if `fileName` is not a single path element: the item file must be a direct child of `directory`
+  def newItemFile(directory: File, fileName: String): IOResult[File] = {
+    val target = new File(directory, fileName)
+    IOResult
+      .attempt(s"Error when checking archive file path '${target.getPath}'") {
+        val canonical = target.getCanonicalFile
+        canonical.getParentFile == directory.getCanonicalFile && canonical.getName == fileName
+      }
+      .flatMap { isSingleElement =>
+        if (isSingleElement) target.succeed
+        else {
+          Inconsistency(
+            s"Error when checking archive file path '${target.getPath}': the file name must be a single path element, " +
+            s"directly under directory '${directory.getPath}'"
+          ).fail
+        }
+      }
+  }
 }
 
 /**
@@ -1034,7 +1053,7 @@ class GitDirectiveArchiverImpl(
             .format(directiveId.value, ptName.value)
         ).fail
       case h :: tail =>
-        newCategoryDirectory(h, tail).map(catDir => new File(new File(catDir, ptName.value), directiveId.value + ".xml"))
+        newCategoryDirectory(h, tail).flatMap(catDir => newItemFile(new File(catDir, ptName.value), directiveId.value + ".xml"))
     }
   }
 
@@ -1280,7 +1299,7 @@ class GitNodeGroupArchiverImpl(
 
   private def newNgFile(ngId: NodeGroupId, parents: List[NodeGroupCategoryId]) = {
     parents match {
-      case h :: t => newCategoryDirectory(h, t).map(new File(_, ngId.withDefaultRev.serialize + ".xml"))
+      case h :: t => newCategoryDirectory(h, t).flatMap(newItemFile(_, ngId.withDefaultRev.serialize + ".xml"))
       case Nil    =>
         Inconsistency(
           "The given parent category list for node group with id '%s' is empty, what is forbidden".format(
