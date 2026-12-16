@@ -87,7 +87,8 @@ trait DBCommon extends Specification with Loggable with BeforeAfterAll {
       }
       .map(s => {
         // we work on a "test" database which needs to be created, and which is cleaned (see clean methods)
-        s.replaceAll("alter database rudder", "alter database test")
+        // case-insensitive: reportsSchema.sql writes "ALTER database rudder"
+        s.replaceAll("(?i)alter database rudder", "alter database test")
       })
       .mkString(s"${setTestNamepace};\n", "\n", "")
     is.close()
