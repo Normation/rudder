@@ -367,16 +367,6 @@ trait TwoParam  extends EndpointSchema  {
   }
 }
 
-trait ThreeParam extends EndpointSchema {
-  type RESOURCES = (String, String, String)
-  override def getResources(p: ApiPath): Either[ApiError.BadParam, (String, String, String)] = {
-    PathMatcher.Three.compare(path.parts.toList, p.parts.toList) match {
-      case None    => Left(ApiError.BadParam("Endpoint scheme define more resource parameters than expected", this.name))
-      case Some(x) => Right(x)
-    }
-  }
-}
-
 //////////
 /// Now for the Rudder API logic (with abstract REQ / RESPONSE)
 //////////

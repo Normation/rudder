@@ -471,12 +471,6 @@ class MockTechniques(configurationRepositoryRoot: File, mockGit: MockGitConfigRe
         techniqueVersion: String,
         deleteDirective:  Boolean
     )(implicit cc: ChangeContext): IOResult[Unit] = ZIO.unit
-
-    override def deleteResource(
-        techniqueName:    String,
-        techniqueVersion: String,
-        resourceName:     String
-    )(implicit cc: ChangeContext): IOResult[Unit] = ZIO.unit
   }
 
   val deleteTechniqueResource: DeleteTechniqueResource = new DeleteTechniqueResource {
