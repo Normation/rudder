@@ -15,7 +15,7 @@ getUrl m url =
 getRepository : Model -> Cmd Msg
 getRepository model =
     Http.get
-        { url = "https://elm-lang.org/assets/public-opinion.txt"
+        { url = "repository.rudder.io"
         , expect = expectString CheckAccessToRepository
         }
 
@@ -46,14 +46,14 @@ getPluginInfos model =
         }
 
 
-setupDone : Model -> Bool -> Cmd Msg
-setupDone model res =
+setupDone : Model -> (Result Http.Error Bool -> Msg) -> Cmd Msg
+setupDone model setupDoneMsg =
     request
         { method = "POST"
         , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
         , url = getUrl model "/settings/rudder_setup_done"
-        , body = jsonBody (Json.Encode.object [ ( "value", Json.Encode.bool res ) ])
-        , expect = expectJson SetupDone decodeSetupDone
+        , body = jsonBody (Json.Encode.object [ ( "value", Json.Encode.bool True ) ])
+        , expect = expectJson setupDoneMsg decodeSetupDone
         , timeout = Nothing
         , tracker = Nothing
         }

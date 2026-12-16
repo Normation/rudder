@@ -814,7 +814,6 @@ class Boot extends Loggable {
           >> needPerms(Authz.Administration.Write),
         Menu("990-about", <span>About</span>) / "secure" / "administration" / "about"
           >> needPerms(Authz.Administration.Read)
-        //Menu("991-about", <span>Onboarding</span>) / "secure" / "welcome"
       )
     }
     // format: on

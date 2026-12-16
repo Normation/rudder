@@ -27,6 +27,7 @@ type alias AccountSettings =
 type Msg
     = ApiCall (Cmd Msg)
     | SkipLicenseConfiguration
+    | SetupDoneNoLicense (Result Http.Error Bool)
     | ChooseOnlineConfiguration
     | CheckAccessToRepository (Result Http.Error String)
     | UpdateAccountSettingsLicenseId String
@@ -34,4 +35,3 @@ type Msg
     | SubmitLicenseCredentials
     | PostAccountSettings (Result Http.Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
     | ApiGetPlugins (Result Http.Error PluginMetadata)
-    | SetupDone (Result Http.Error Bool)

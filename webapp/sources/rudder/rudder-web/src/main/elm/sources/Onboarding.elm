@@ -2,7 +2,7 @@ port module Onboarding exposing (..)
 
 import Browser
 import Http exposing (Error(..))
-import Onboarding.ApiCalls exposing (getPluginInfos, postAccountSettings)
+import Onboarding.ApiCalls exposing (getPluginInfos, postAccountSettings, setupDone)
 import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..), Tab(..))
 import Onboarding.PluginData exposing (LicenseGlobal)
 import Onboarding.View exposing (view)
@@ -46,10 +46,19 @@ update msg model =
             ( model, cmd )
 
         SkipLicenseConfiguration ->
+            ( model, setupDone model SetupDoneNoLicense )
+
+        SetupDoneNoLicense (Ok _) ->
             ( { model | currentTab = NoLicense }, Cmd.none )
 
+        SetupDoneNoLicense (Err err) ->
+            processApiError "updating rudder_setup_done setting" err model
+
         ChooseOnlineConfiguration ->
-            -- fixme make getRepository work so that we can do (model, (getRepository model |> ApiCall)) instead
+            {- fixme
+               make getRepository api call work so that we can test connection to repository with
+               (model, (getRepository model |> ApiCall)) instead of going directly to the ConfigureLicense screen
+            -}
             ( { model | currentTab = ConfigureLicense (AccountSettings Nothing Nothing) }, Cmd.none )
 
         CheckAccessToRepository (Ok _) ->
@@ -78,8 +87,8 @@ update msg model =
             case model.currentTab of
                 ConfigureLicense accountSettings ->
                     if accountSettings |> emptyLicenseCredentials then
-                        --fixme error section under the form
-                        ( model, errorNotification "Your license credentials are empty" )
+                        --fixme error section under the form instead of an error notification?
+                        ( model, errorNotification "License credentials cannot be empty" )
 
                     else
                         ( model, postAccountSettings model accountSettings )
@@ -96,12 +105,12 @@ update msg model =
         ApiGetPlugins (Ok pluginMetadata) ->
             case pluginMetadata.license of
                 Nothing ->
-                    --fixme error section under the form
+                    --todo add more details in the error?
                     ( model, errorNotification "Incorrect license credentials" )
 
                 Just license ->
                     if license == noGlobalLicense then
-                        --fixme error section under the form
+                        --todo add more details in the error?
                         ( model, errorNotification "Incorrect license credentials" )
 
                     else
@@ -109,13 +118,6 @@ update msg model =
 
         ApiGetPlugins (Err err) ->
             processApiError "fetching license and plugin settings" err model
-
-        SetupDone (Ok _) ->
-            --todo
-            ( model, Cmd.none )
-
-        SetupDone (Err err) ->
-            processApiError "updating rudder_setup_done setting" err model
 
 
 processApiError : String -> Error -> Model -> ( Model, Cmd Msg )

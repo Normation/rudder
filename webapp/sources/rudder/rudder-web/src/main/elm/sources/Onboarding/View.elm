@@ -1,19 +1,14 @@
 module Onboarding.View exposing (view)
 
-import Html exposing (Html, a, br, button, div, h3, i, input, label, li, span, text, ul)
-import Html.Attributes exposing (class, href, name, type_)
+import Html exposing (Html, a, br, button, div, h3, i, input, label, li, span, table, tbody, td, text, th, thead, tr, ul)
+import Html.Attributes exposing (attribute, class, href, name, type_)
 import Html.Events exposing (onClick, onInput)
-import Onboarding.ApiCalls exposing (getRepository)
 import Onboarding.DataTypes exposing (Model, Msg(..), Tab(..))
-import Onboarding.PluginData exposing (LicenseGlobal, Plugin, PluginMetadata)
+import Onboarding.PluginData exposing (LicenseGlobal, LicenseStatus(..), Plugin, PluginMetadata)
 
 
 view : Model -> Html Msg
 view model =
-    {-
-       div []
-           [ viewWelcome, viewConfigureLicense, viewSkipLicenseConfiguration model, viewOffline ]
-    -}
     case model.currentTab of
         Welcome ->
             viewWelcome
@@ -61,6 +56,7 @@ viewConfigureLicense =
                         [ class "form-control sm-width"
                         , type_ "text"
                         , name "rudder-username"
+                        , attribute "aria-label" "license id"
                         , onInput UpdateAccountSettingsLicenseId
                         ]
                         []
@@ -73,14 +69,16 @@ viewConfigureLicense =
                         [ class "form-control sm-width"
                         , type_ "password"
                         , name "rudder-password"
+                        , attribute "aria-label" "license password"
                         , onInput UpdateAccountSettingsPassword
                         ]
                         []
                     ]
                 ]
             ]
-        , div [ class "wizard-btn-group sm-width" ]
-            [ div [] [ button [ class "btn btn-success mb-2", onClick SubmitLicenseCredentials ] [ text "Configure license" ] ]
+        , div []
+            [ button [ class "btn btn-success mb-2", onClick SubmitLicenseCredentials ] [ text "Configure license" ]
+            , br [] []
             , skipLicenseConfigurationButton "Skip license configuration"
             ]
         ]
@@ -141,9 +139,14 @@ viewSuccess model license pluginList =
                     , text "Your license was configured successfully."
                     ]
                 ]
-            , div [] [ text ("Your license allows for a maximum number of " ++ "20" ++ " nodes,") ] --todo
+            , div [] [ text ("Your license allows for " ++ displayMaxNumberOfNodes license ++ ",") ]
             , div [] [ text "as well as access to the following plugins:" ]
-            , li [] [ text "Todo plugins table here" ] --todo
+
+            {- fixme
+               eventually, when plugin category is included in result of GET /pluginsinternal,
+               display plugins organized by category
+            -}
+            , pluginsTableUncategorized pluginList
             , div []
                 [ span [] [ text "You can go to the " ]
                 , a [ href (model.contextPath ++ "/secure/administration/pluginInformation") ] [ text "Plugins & license" ]
@@ -156,6 +159,45 @@ viewSuccess model license pluginList =
                 ]
             ]
         , goToDashboardButton model "Close"
+        ]
+
+
+displayMaxNumberOfNodes : LicenseGlobal -> String
+displayMaxNumberOfNodes license =
+    case license.maxNodes of
+        Just maxNodes ->
+            "a maximum number of " ++ String.fromInt maxNodes ++ " nodes"
+
+        Nothing ->
+            "an unlimited number of nodes"
+
+
+pluginsTableUncategorized : List Plugin -> Html Msg
+pluginsTableUncategorized pluginList =
+    let
+        pluginListElement : Plugin -> Html Msg
+        pluginListElement plugin =
+            li [ class "list-group-item" ] [ text plugin.description ]
+    in
+    li []
+        [ div [ class "col-sm-5 mt-2 me-2" ]
+            [ ul [ class "list-group" ]
+                (pluginList
+                    |> List.filter
+                        (\p ->
+                            case p.licenseStatus of
+                                ValidLicense _ ->
+                                    True
+
+                                NearExpirationLicense _ ->
+                                    True
+
+                                _ ->
+                                    False
+                        )
+                    |> List.map pluginListElement
+                )
+            ]
         ]
 
 
