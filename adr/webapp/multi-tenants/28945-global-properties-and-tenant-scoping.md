@@ -37,6 +37,8 @@ This has a consequence for 29409 that is not about tenants: the right path re-in
 
 The right path is deprecated and will be removed, but not in 9.2, so for now, we must live with it. 
 
+Update 10.0 (#30189): the `InterpolationContext.parameters` → `NodeConfiguration.parameters` → `rudder-parameters.json` branch is removed; the node property defaults branch remains.
+
 ## Decision
 
 **A global property reaches a node when both its scope and its tenants admit it.**

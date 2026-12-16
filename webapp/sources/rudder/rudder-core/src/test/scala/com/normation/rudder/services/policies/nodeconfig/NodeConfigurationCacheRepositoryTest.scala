@@ -97,12 +97,11 @@ class NodeConfigurationCacheRepositoryTest extends Specification with AfterAll w
   val d0 = new DateTime("1970-01-01T00:00:00.100Z", DateTimeZone.UTC)
   val d1 = new DateTime("1970-01-01T00:00:00.500Z", DateTimeZone.UTC)
 
-  val h0_0: NodeConfigurationHash = NodeConfigurationHash(NodeId("node0"), d0, 0, 0, 0, Set())
+  val h0_0: NodeConfigurationHash = NodeConfigurationHash(NodeId("node0"), d0, 0, 0, Set())
 
   val h1_0: NodeConfigurationHash = NodeConfigurationHash(
     NodeId("node1"),
     d0,
-    0,
     0,
     0,
     Set(
@@ -122,7 +121,6 @@ class NodeConfigurationCacheRepositoryTest extends Specification with AfterAll w
     d0,
     0,
     0,
-    0,
     Set(
       PolicyHash(
         PolicyId(RuleId(RuleUid("r0")), DirectiveId(DirectiveUid("d0"), GitVersion.DEFAULT_REV), TechniqueVersionHelper("1.0")),
@@ -134,7 +132,6 @@ class NodeConfigurationCacheRepositoryTest extends Specification with AfterAll w
   val h1_1: NodeConfigurationHash = NodeConfigurationHash(
     NodeId("node1"),
     d1,
-    0,
     0,
     0,
     Set(
@@ -152,7 +149,6 @@ class NodeConfigurationCacheRepositoryTest extends Specification with AfterAll w
   val h3_0: NodeConfigurationHash = NodeConfigurationHash(
     NodeId("node3"),
     d1,
-    0,
     0,
     0,
     Set(
@@ -201,9 +197,9 @@ class NodeConfigurationCacheRepositoryTest extends Specification with AfterAll w
     "be written sorted" in {
       val json = {
         """{"hashes": [
-          |  {"i":["node0","1970-01-01T00:00:00.100Z",0,0,0],"p":[]},
-          |  {"i":["node1","1970-01-01T00:00:00.100Z",0,0,0],"p":[["r0","d0","1.0",0],["r1","d1","1.0",0]]},
-          |  {"i":["node2","1970-01-01T00:00:00.100Z",0,0,0],"p":[["r0","d0","1.0",0]]}
+          |  {"i":["node0","1970-01-01T00:00:00.100Z",0,0],"p":[]},
+          |  {"i":["node1","1970-01-01T00:00:00.100Z",0,0],"p":[["r0","d0","1.0",0],["r1","d1","1.0",0]]},
+          |  {"i":["node2","1970-01-01T00:00:00.100Z",0,0],"p":[["r0","d0","1.0",0]]}
           |] }""".stripMargin
       }
 
@@ -223,10 +219,10 @@ class NodeConfigurationCacheRepositoryTest extends Specification with AfterAll w
     "still be written sorted" in {
       val json = {
         """{"hashes": [
-          |  {"i":["node0","1970-01-01T00:00:00.100Z",0,0,0],"p":[]},
-          |  {"i":["node1","1970-01-01T00:00:00.500Z",0,0,0],"p":[["r0","d0","1.0",0],["r2","d2","1.0",0]]},
-          |  {"i":["node2","1970-01-01T00:00:00.100Z",0,0,0],"p":[["r0","d0","1.0",0]]},
-          |  {"i":["node3","1970-01-01T00:00:00.500Z",0,0,0],"p":[["r3","d3","1.0",0]]}
+          |  {"i":["node0","1970-01-01T00:00:00.100Z",0,0],"p":[]},
+          |  {"i":["node1","1970-01-01T00:00:00.500Z",0,0],"p":[["r0","d0","1.0",0],["r2","d2","1.0",0]]},
+          |  {"i":["node2","1970-01-01T00:00:00.100Z",0,0],"p":[["r0","d0","1.0",0]]},
+          |  {"i":["node3","1970-01-01T00:00:00.500Z",0,0],"p":[["r3","d3","1.0",0]]}
           |] }""".stripMargin
       }
 
@@ -258,12 +254,24 @@ class NodeConfigurationCacheRepositoryTest extends Specification with AfterAll w
     "ignore only the entries that can not be parsed" in {
       configHashesRepo.hashesFile.overwrite(
         """{"hashes": [
-          |  {"i":["node0","1970-01-01T00:00:00.100Z",0,0,0],"p":[]},
-          |  {"i":["node9","not-a-date",0,0,0],"p":[]},
-          |  {"i":["node2","1970-01-01T00:00:00.100Z",0,0,0],"p":[["r0","d0","1.0",0]]}
+          |  {"i":["node0","1970-01-01T00:00:00.100Z",0,0],"p":[]},
+          |  {"i":["node9","not-a-date",0,0],"p":[]},
+          |  {"i":["node2","1970-01-01T00:00:00.100Z",0,0],"p":[["r0","d0","1.0",0]]}
           |] }""".stripMargin
       )
       configHashesRepo.getAll().map(_.values).toBox.forceGet must containTheSameElementsAs(List(h0_0, h2_0))
+    }
+
+    "read entries written before 10.0, with the global parameter hash in fourth position" in {
+      configHashesRepo.hashesFile.overwrite(
+        """{"hashes": [
+          |  {"i":["node0","1970-01-01T00:00:00.100Z",1,2,3],"p":[]},
+          |  {"i":["node2","1970-01-01T00:00:00.100Z",0,0],"p":[["r0","d0","1.0",0]]}
+          |] }""".stripMargin
+      )
+      configHashesRepo.getAll().map(_.values).toBox.forceGet must containTheSameElementsAs(
+        List(NodeConfigurationHash(NodeId("node0"), d0, 1, 3, Set()), h2_0)
+      )
     }
 
     "give an empty cache when the file is not json at all" in {

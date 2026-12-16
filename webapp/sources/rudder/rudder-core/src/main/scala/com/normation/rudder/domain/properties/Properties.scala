@@ -44,7 +44,6 @@ import com.normation.errors.*
 import com.normation.inventory.domain.CustomProperty
 import com.normation.rudder.domain.logger.ApplicationLogger
 import com.normation.rudder.domain.policies.RuleTarget
-import com.normation.rudder.services.policies.ParameterEntry
 import com.normation.rudder.tenants.HasSecurityTag
 import com.normation.rudder.tenants.SecurityTag
 import com.normation.rudder.tenants.TenantTagLifecycle
@@ -165,10 +164,6 @@ object PropertyProvider {
 /*
  * Visibility of a property.
  * A property can be hidden or displayed. When hidden, it is skipped from API/UI list of properties.
- * A hidden *global parameter* is moreover not written in the node `rudder-parameters.json` file:
- * such a parameter is an internal one (typically set by a plugin), and it is already distributed to
- * the node as a node property, so writing it there again is pure duplication - and these values can
- * be big.
  */
 sealed abstract class Visibility(override val entryName: String) extends EnumEntry
 object Visibility                                                extends Enum[Visibility] {
@@ -933,21 +928,6 @@ object CompareProperties {
           // merge properties
           (oldPropsMap.view.filterKeys(k => !toRemove.contains(k)).toMap ++ toUpdate).map(_._2).toList
         }
-    }
-  }
-
-}
-
-/**
- * The part dealing with JsonSerialisation of node related
- * attributes (especially properties) and parameters
- */
-object JsonPropertySerialisation {
-
-  // used in policy generation
-  implicit class JsonParameters(val parameters: Set[ParameterEntry]) extends AnyVal {
-    def toDataJson: Json = {
-      Json.Obj(parameters.map(p => (p.parameterName, Json.Str(p.escapedValue))).toList.sortBy(_._1)*)
     }
   }
 

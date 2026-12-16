@@ -1,0 +1,54 @@
+#!/bin/sh
+
+# Fail policy generation when a technique or a generic method of the configuration repository
+# uses a global-parameter syntax removed in Rudder 10.0 (#30189):
+#   ${rudder_parameters.NAME}, ${rudder.parameters[NAME]}, ${rudder.param.NAME},
+#   and the Windows form rudder.parameters.NAME.
+# A global parameter is a node property: use ${node.properties[NAME]}.
+# Fix, by kind of file:
+# - techniques of the standard library: rudder server upgrade-techniques;
+# - techniques created with the technique editor: replace the syntax in the editor and save;
+# - other files: as the rudder-webapp user (rudder server su), replace the syntax, commit, then
+#   rudder server reload-techniques.
+# Matches in comments are reported too: each one needs a human to look at it.
+# To skip the check, remove this file or its execute bit.
+
+# Parameters are passed by environment variable:
+#
+# - RUDDER_GENERATION_DATETIME: generation datetime: ISO-8601 YYYY-MM-ddTHH:mm:ss.sssZ date/time that identify that policy generation.
+
+REPOSITORY="/var/rudder/configuration-repository"
+PATTERN='rudder_parameters\.|rudder\.param\.|rudder\.parameters[.[]'
+
+cd "${REPOSITORY}" || { echo "Could not enter ${REPOSITORY}" >&2; exit 1; }
+
+DIRECTORIES=""
+for d in techniques ncf; do
+  [ -d "${d}" ] && DIRECTORIES="${DIRECTORIES} ${d}"
+done
+[ -z "${DIRECTORIES}" ] && exit 0
+
+# grep exit code: 0 match, 1 no match, 2 error
+# shellcheck disable=SC2086 # word splitting of DIRECTORIES is wanted
+MATCHES=$(grep -rnIE --exclude-dir=.git "${PATTERN}" ${DIRECTORIES})
+CODE=$?
+
+if [ ${CODE} -eq 0 ]; then
+  cat >&2 <<EOF
+Rudder 10.0 removed the global parameter syntaxes \${rudder_parameters.NAME}, \${rudder.parameters[NAME]} and \${rudder.param.NAME}.
+Global parameters are node properties: read them with \${node.properties[NAME]} ({{{vars.node.properties.NAME}}} in mustache templates).
+These files of ${REPOSITORY} still use a removed syntax:
+${MATCHES}
+To fix them:
+- techniques of the standard library: run 'rudder server upgrade-techniques';
+- techniques created with the technique editor: replace the syntax in the editor and save;
+- other files: as the rudder-webapp user ('rudder server su'), replace the syntax, commit, then run 'rudder server reload-techniques'.
+See the Rudder 10.0 upgrade notes.
+EOF
+  exit 1
+elif [ ${CODE} -ne 1 ]; then
+  echo "Could not check ${REPOSITORY} for removed global-parameter syntaxes (grep exit code ${CODE})" >&2
+  exit 1
+fi
+
+exit 0

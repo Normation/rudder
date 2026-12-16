@@ -238,12 +238,15 @@ fn check_method(method: &mut Method) -> Result<()> {
 
     // Check report parameter
     lint_expression(&method.name)?;
+    reject_global_parameter(method.condition.as_ref());
 
     Ok(())
 }
 
 /// Check block consistency
 fn check_block(block: &Block) -> Result<()> {
+    reject_global_parameter(block.condition.as_ref());
+
     fn is_id_child(r: &ItemKind, id: &Id) -> bool {
         match r {
             ItemKind::Block(r) => {
@@ -380,6 +383,21 @@ pub fn check_foreach_keys_consistency(technique: &DeserTechnique) -> Result<()> 
         .try_for_each(check_deser_item_foreach_consistency)
 }
 
+/// Unlike the lints, a removed global parameter fails the compilation. Conditions go through this check
+/// only, without the lints. An unparsable expression is left to `lint_expression`, which warns.
+fn reject_global_parameter(s: &str) {
+    if let Ok(e) = s.parse::<Expression>() {
+        reject_parsed_global_parameter(s, &e)
+    }
+}
+
+fn reject_parsed_global_parameter(s: &str, e: &Expression) {
+    if let Err(err) = e.check_no_global_parameter() {
+        error!("Error checking '{}': {:?}", s, err);
+        user_error()
+    }
+}
+
 fn lint_expression(s: &str) -> Result<()> {
     let res = s.parse::<Expression>();
     match res {
@@ -388,11 +406,7 @@ fn lint_expression(s: &str) -> Result<()> {
             warn!("Error parsing '{}': {:?}", s, e);
         }
         Ok(e) => {
-            // unlike the other lints, using a removed global parameter fails the compilation
-            if let Err(err) = e.check_no_global_parameter() {
-                error!("Error checking '{}': {:?}", s, err);
-                user_error()
-            }
+            reject_parsed_global_parameter(s, &e);
             if let Err(e) = e.lint() {
                 error!("Error checking '{}': {:?}", s, e);
             }

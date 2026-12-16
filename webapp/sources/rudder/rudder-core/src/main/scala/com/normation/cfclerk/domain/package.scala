@@ -40,7 +40,6 @@ package object domain {
 
   // The name of the special Variable that holds all the
   // parameters
-  val PARAMETER_VARIABLE = "RUDDER_PARAMETERS"
 
   def reportKeysVariableName(sectionName: String): String = "expectedReportKey " + sectionName
 

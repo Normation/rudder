@@ -126,11 +126,8 @@ class TestNodeAndGlobalParameterLookup extends Specification {
   def toNodeContext(c: ParamInterpolationContext): InterpolationContext = InterpolationContext(
     nodeInfo = c.nodeInfo,
     globalPolicyMode = c.globalPolicyMode,
-    policyServerInfo = c.policyServerInfo, // environment variable for that server
-
-    nodeContext = Map(),
-    // global parameters are not interpolable anymore, so they play no role in these tests
-    parameters = Map()
+    policyServerInfo = c.policyServerInfo,
+    nodeContext = Map()
   )
 
   def lookup(

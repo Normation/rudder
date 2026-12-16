@@ -428,9 +428,8 @@ bundle edit_line rudder_change_aix_password_entry(user, entry, content)
 bundle edit_line insert_rudder_disclaimer
 {
   vars:
-      "file_edit_header" string => "${rudder_parameters.rudder_file_edit_header}";
-
-  defaults:
+      "file_edit_header" string => "${node.properties[rudder_file_edit_header]}",
+        if     => isvariable("node.properties[rudder_file_edit_header]");
       "file_edit_header" string => "#############################################################
 ### This file is protected by your Rudder infrastructure. ###
 ### Manually editing the file might lead your Rudder      ###
@@ -438,7 +437,7 @@ bundle edit_line insert_rudder_disclaimer
 ### configuration and/or to raise a compliance alert.     ###
 #############################################################
 ",
-        if_match_regex => "${const.dollar}{rudder_parameters.rudder_file_edit_header}";
+        unless => isvariable("node.properties[rudder_file_edit_header]");
 
   insert_lines:
       "${file_edit_header}"

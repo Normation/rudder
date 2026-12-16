@@ -132,7 +132,6 @@ final case class NodeConfigurationHash(
     id:              NodeId,
     writtenDate:     DateTime,
     nodeInfoHash:    Int,
-    parameterHash:   Int,
     nodeContextHash: Int,
     policyHash:      Set[PolicyHash]
 ) {
@@ -141,7 +140,6 @@ final case class NodeConfigurationHash(
   def equalWithoutWrittenDate(other: NodeConfigurationHash): Boolean = {
     id == other.id &&
     nodeInfoHash == other.nodeInfoHash &&
-    parameterHash == other.parameterHash &&
     nodeContextHash == other.nodeContextHash &&
     policyHash == other.policyHash
   }
@@ -153,7 +151,7 @@ object NodeConfigurationHash {
   /*
    * Serialization / unserialization to json.
    * We want something as compact as possible, so NodeConfigurationHash are serialized like that:
-   * { i: [ "nodeid"(string), "writtendate"(string), nodeInfoHash(int), parameterHash(int), nodecContextHash(int)]
+   * { i: [ "nodeid"(string), "writtendate"(string), nodeInfoHash(int), nodeContextHash(int)]
    * , p: [ [ "ruleId"(string), "directiveid"(string), "techniqueversion"(string), hash(int)]
    *      , [ ....
    *      ]
@@ -161,7 +159,7 @@ object NodeConfigurationHash {
    *
    */
   final private[nodeconfig] case class NodeConfigurationHashJson(
-      i: (NodeId, Instant, Int, Int, Int),
+      i: (NodeId, Instant, Int, Int),
       p: Chunk[(RuleId, DirectiveId, TechniqueVersion, Int)]
   )
 
@@ -171,12 +169,23 @@ object NodeConfigurationHash {
       .withFieldComputed(_.id, _.i._1)
       .withFieldComputed(_.writtenDate, _.i._2.transformInto[DateTime])
       .withFieldComputed(_.nodeInfoHash, _.i._3)
-      .withFieldComputed(_.parameterHash, _.i._4)
-      .withFieldComputed(_.nodeContextHash, _.i._5)
+      .withFieldComputed(_.nodeContextHash, _.i._4)
       .withFieldComputed(_.policyHash, _.p.map((r, d, t, h) => PolicyHash(PolicyId(r, d, t), h)).toSet)
       .buildTransformer
 
     import com.normation.utils.DateFormaterService.json.*
+
+    // Before Rudder 10.0 (#30189), `i` had a fifth element in fourth position, the hash of the node global
+    // parameters. Reading it keeps the cache of an upgraded server, instead of one error log per node.
+    private given JsonDecoder[(NodeId, Instant, Int, Int)] = {
+      JsonDecoder
+        .tuple4[NodeId, Instant, Int, Int]
+        .orElse(
+          JsonDecoder.tuple5[NodeId, Instant, Int, Int, Int].map {
+            case (id, date, info, _, context) => (id, date, info, context)
+          }
+        )
+    }
 
     given JsonEncoder[NodeConfigurationHashJson] = DeriveJsonEncoder.gen
     given JsonDecoder[NodeConfigurationHashJson] = DeriveJsonDecoder.gen
@@ -192,7 +201,6 @@ object NodeConfigurationHash {
             x.id,
             x.writtenDate.transformInto[Instant],
             x.nodeInfoHash,
-            x.parameterHash,
             x.nodeContextHash
           )
         }
@@ -210,26 +218,6 @@ object NodeConfigurationHash {
    *
    */
   def apply(nodeConfig: NodeConfiguration, writtenDate: DateTime): NodeConfigurationHash = {
-
-    /*
-     * A parameter update must lead to a regeneration of the node,
-     * because it could be used in pur CFEngine (when used in
-     * directive, we already tracked it with directives values).
-     *
-     * So a modification in ANY parameter lead to a regeneration
-     * of ALL NODES (everything, yes).
-     *
-     * For parameters, do not consider:
-     * - overridable
-     * - description
-     * But as ParameterForConfiguration only has relevant information,
-     * we can simply take the hashcode.
-     * Also, don't depend of the datastructure used, nor
-     * of the order of the variables (so is set is good ?)
-     */
-    val parameterHash: Int = {
-      nodeConfig.parameters.hashCode
-    }
 
     /*
      * Take into account anything that has influence on policies but
@@ -318,7 +306,6 @@ object NodeConfigurationHash {
       id = nodeConfig.nodeInfo.id,
       writtenDate = writtenDate,
       nodeInfoHash = nodeInfoHashValue,
-      parameterHash = parameterHash,
       nodeContextHash = nodeContextHash,
       policyHash = policyHashValue
     )

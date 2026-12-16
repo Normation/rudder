@@ -256,8 +256,7 @@ class NodeContextBuilderImpl(
                                    info,
                                    policyServer,
                                    globalPolicyMode,
-                                   nodeContextBefore,
-                                   nodeParam.toMap
+                                   nodeContextBefore
                                  )
             _                  = { timeNanoMergeProp = timeNanoMergeProp + System.nanoTime - timeMerge }
             propsCompiled     <- ZIO
@@ -296,8 +295,7 @@ class NodeContextBuilderImpl(
                 withDefaults,
                 policyServer,
                 globalPolicyMode,
-                nodeContext,
-                nodeParam.toMap
+                nodeContext
               )
             )
           }) match {
