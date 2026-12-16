@@ -15,6 +15,21 @@ class JsCommandsTest extends Specification {
 
   given StaticResourceRewrite = new StaticResourceRewrite("123", InstanceId("42"))
 
+  "inline script literals" should {
+    "escape `<` in a JS string, whatever the case of the closing tag" in {
+      inlineScriptString("a</SCRIPT><img src=x>") must beEqualTo("\"a\\u003c/SCRIPT>\\u003cimg src=x>\"")
+    }
+
+    "escape `<` in JSON string values" in {
+      inlineScriptJson(Map("key<" -> "</script>")) must beEqualTo("{\"key\\u003c\":\"\\u003c/script>\"}")
+    }
+
+    "keep values without `<` as the plain literal" in {
+      (inlineScriptString("plain 'value'") must beEqualTo(Str("plain 'value'").toJsCmd)) and
+      (inlineScriptJson(Map("a" -> "b")) must beEqualTo("""{"a":"b"}"""))
+    }
+  }
+
   "JsCommands" should {
     "have JS module imports" in {
       JsModuleImport(JsModuleFeatures.all, JsModulePath.force("some-lib")).toJs must beEqualTo(

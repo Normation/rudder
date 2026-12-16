@@ -3,6 +3,7 @@ package com.normation.rudder.web.components
 import com.normation.box.*
 import com.normation.rudder.domain.policies.Tags
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.JsCommands.inlineScriptJson
 import net.liftweb.common.*
 import net.liftweb.http.SHtml
 import net.liftweb.http.js.JE.*
@@ -18,9 +19,7 @@ class TagsEditForm(tags: Tags, objectId: String) extends Loggable {
   val templatePath: List[String] = List("templates-hidden", "components", "ComponentTags")
   def tagsTemplate: NodeSeq      = ChooseTemplate(templatePath, "tag-form")
 
-  // escape `<` to its JS unicode escape so a tag key/value can not close the enclosing inline <script>:
-  // zio-json does not escape `<`, and it only ever appears inside JSON string values here.
-  val jsTags: String = tags.toJson.replace("<", "\\u003c")
+  val jsTags: String = inlineScriptJson(tags)
 
   def parseResult(s: String): Box[Tags] = s.fromJson[Tags].toBox
 
