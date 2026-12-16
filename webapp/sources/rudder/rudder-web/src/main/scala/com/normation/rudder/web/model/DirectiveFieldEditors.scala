@@ -45,6 +45,8 @@ import com.normation.rudder.domain.appconfig.FeatureSwitch.Disabled
 import com.normation.rudder.domain.appconfig.FeatureSwitch.Enabled
 import com.normation.rudder.services.policies.JsEngine
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.JsCommands.inlineScriptJson
+import com.normation.rudder.web.lift.JsCommands.inlineScriptString
 import com.normation.utils.Utils.*
 import java.io.File
 import net.liftweb.common.*
@@ -113,12 +115,11 @@ class TextField(
         (JsTrue, currentPrefix, currentValue)
     }
     val initScript                                   = {
-      // escape `<` in the stored values so they can not close the inline <script>: `Str(_).toJsCmd`
-      // escapes for a JS string but not for the HTML script context. `<` only appears inside the JS string.
       Script(OnLoad(JsRaw(s"""
-       newInputText("${formId}", ${Str(currentValue).toJsCmd.replace("<", "\\u003c")}, ${Str(currentPrefix).toJsCmd
-          .replace("<", "\\u003c")}, ${scriptEnabled.toJsCmd});
-       """))) // JsRaw ok, const
+       newInputText("${formId}", ${inlineScriptString(currentValue)}, ${inlineScriptString(
+          currentPrefix
+        )}, ${scriptEnabled.toJsCmd});
+       """))) // JsRaw ok, escaped
     }
 
     val form = (".text-section *+" #> valueInput).apply(xml(formId)) ++ initScript
@@ -821,7 +822,7 @@ class PasswordField(
     val formId                                  = Helpers.nextFuncName
     val valueInput                              = SHtml.text("", s => parseClient(s), ("class", "input-result"))
     val otherPasswords                          =
-      if (slavesValues().size == 0) "undefined" else JsObj(slavesValues().view.mapValues(Str(_)).toSeq*).toJsCmd
+      if (slavesValues().size == 0) "undefined" else inlineScriptJson(slavesValues())
     val (scriptEnabled, isScript, currentValue) = scriptSwitch().getOrElse(Disabled) match {
       case Disabled => (false, false, currentHash)
       case Enabled  =>
@@ -858,16 +859,16 @@ class PasswordField(
     val initScript = {
       Script(OnLoad(JsRaw(s"""
        var passwordForm = new PasswordForm(
-         ${currentValue.map(Str(_).toJsCmd.replace("<", "\\u003c")).getOrElse("undefined")}
-         , ${currentAlgo.map(x => Str(x.prefix).toJsCmd.replace("<", "\\u003c")).getOrElse("undefined")}
+         ${currentValue.map(inlineScriptString).getOrElse("undefined")}
+         , ${currentAlgo.map(x => inlineScriptString(x.prefix)).getOrElse("undefined")}
          , ${isScript}
-         , ${Str(currentAction).toJsCmd}
+         , ${inlineScriptString(currentAction)}
          , ${hashes.toJsCmd}
          , ${otherPasswords}
          , ${canBeDeleted}
          , ${scriptEnabled}
-         , ${prevHash.map(Str(_).toJsCmd).getOrElse("undefined")}
-         , ${prevAlgo.map(x => Str(x.prefix).toJsCmd).getOrElse("undefined")}
+         , ${prevHash.map(inlineScriptString).getOrElse("undefined")}
+         , ${prevAlgo.map(x => inlineScriptString(x.prefix)).getOrElse("undefined")}
          , ${previousScript}
          , "${formId}"
        );
