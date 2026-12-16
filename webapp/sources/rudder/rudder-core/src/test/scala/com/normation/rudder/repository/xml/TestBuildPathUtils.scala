@@ -82,6 +82,26 @@ class TestCategoryPathUtils extends Specification with BuildCategoryPathName[Str
       )
     }
   }
+
+  "newItemFile" should {
+    val fooDir = new File(getItemDirectory, "foo")
+
+    "build a file directly under the directory" in {
+      newItemFile(fooDir, "bar.xml").either.runNow must beRight(new File(fooDir, "bar.xml"))
+    }
+
+    "fail on a name escaping the directory" in {
+      newItemFile(fooDir, "../../bar.xml").either.runNow must beLeft
+    }
+
+    "fail on a name going to a sub-directory" in {
+      newItemFile(fooDir, "baz/bar.xml").either.runNow must beLeft
+    }
+
+    "fail on a name going up then back into the directory" in {
+      newItemFile(fooDir, "../foo/bar.xml").either.runNow must beLeft
+    }
+  }
 }
 
 @RunWith(classOf[JUnitRunner])
