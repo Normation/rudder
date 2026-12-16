@@ -326,18 +326,6 @@ object PathMatcher {
       }
     }
   }
-
-  object Three extends PathMatcher[(String, String, String)] {
-    def compare(schema: List[ApiPathSegment], path: List[ApiPathSegment]): Option[(String, String, String)] = {
-      (schema, path) match {
-        case (Nil, Nil)                                                                     => None
-        case (ApiPathSegment.Segment(a) :: t1, ApiPathSegment.Segment(b) :: t2) if (a == b) => compare(t1, t2)
-        case (ApiPathSegment.Resource(_) :: t1, ApiPathSegment.Segment(b) :: t2)            =>
-          Two.compare(t1, t2).map((c1, c2) => (b, c1, c2))
-        case _                                                                              => None
-      }
-    }
-  }
 }
 
 trait ZeroParam extends EndpointSchema0 {
