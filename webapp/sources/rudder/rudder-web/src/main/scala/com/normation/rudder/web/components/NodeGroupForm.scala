@@ -248,7 +248,7 @@ class NodeGroupForm(
         JsRaw(s"""
                  |var main = document.getElementById("groupComplianceApp")
                  |var initValues = {
-                 |  groupId : "${targetOrGroupIdStr}",
+                 |  groupId : "${StringEscapeUtils.escapeEcmaScript(targetOrGroupIdStr)}",
                  |  contextPath : contextPath
                  |};
                  |var app = Elm.Groupcompliance.init({node: main, flags: initValues});
@@ -352,7 +352,7 @@ class NodeGroupForm(
     <div class="position-relative align-items-center">
     <input readonly="" class="form-control" value={nodeGroup.id.serialize}/>
     <a class="my-2 mx-3 position-absolute end-0 top-0" title="Copy to clipboard" onclick={
-        s"copy('${nodeGroup.id.serialize}')"
+        s"copy('${StringEscapeUtils.escapeEcmaScript(nodeGroup.id.serialize)}')"
       }>
     <i class="fa fa-clipboard"></i>
     </a>
@@ -439,7 +439,7 @@ class NodeGroupForm(
                     <div class="position-relative align-items-center">
                       <input readonly="" class="form-control" value={target.target}/>
                         <a class="my-2 mx-3 position-absolute end-0 top-0" title="Copy to clipboard" onclick={
-      s"copy('${target.target}')"
+      s"copy('${StringEscapeUtils.escapeEcmaScript(target.target)}')"
     }>
                           <i class="fa fa-clipboard"></i>
                       </a>
