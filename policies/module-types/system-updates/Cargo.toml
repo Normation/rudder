@@ -20,7 +20,6 @@ regex = "1.10.2"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 rudder_commons = { path = "../../rudder-commons" }
 rudder_module_type = { path = "../../rudder-module-type", features = ["splay"] }
-choco = { package = "rudder-module-chocolatey", path = "../chocolatey" }
 rust-apt-compat = { package = "rust-apt", git = "https://gitlab.com/amousset/rust-apt.git", branch = "rudder", optional = true }
 rust-apt = { git = "https://gitlab.com/amousset/rust-apt.git", branch = "rudder-libapt07", optional = true }
 memfile = { version = "0.3.2", optional = true }
@@ -31,6 +30,7 @@ serde_path_to_error = "0.1.20"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62.2", features = [ "Win32_System_Com", "Win32_System_UpdateAgent" ] }
+choco = { package = "rudder-module-chocolatey", path = "../chocolatey" }
 
 [features]
 # Enable APT package management
