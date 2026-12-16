@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
-use crate::{AgentConf, AgentState, AgentStatus, BuildInfo, PolicyParams, Verbosity};
+use crate::{AgentConf, AgentStateSnapshot, BuildInfo, NodeId, PolicyParams, Verbosity};
 use anyhow::Context;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::str::FromStr;
 use tracing::debug;
 
 #[derive(Debug, Clone)]
@@ -39,14 +40,35 @@ pub struct AgentTestRunner;
 
 impl AgentTestRunner {
     pub fn write_state_file(config: &FakeAgentConfig) -> Result<(), anyhow::Error> {
-        let agent_state = AgentState {
-            root: config.work_dir.to_path_buf(),
-            policy_params: PolicyParams::default(),
+        let root = config.work_dir.to_path_buf();
+        let policy_params: PolicyParams = r#"{
+  "AGENT_RUN_INTERVAL": "5",
+  "RUDDER_COMPLIANCE_MODE": "enforce",
+  "RUDDER_NODE_KIND": "node",
+  "RUDDER_REPORT_MODE": "full-compliance",
+  "RUDDER_NODE_CONFIG_ID": "test-run"
+}"#
+        .parse()
+        .unwrap();
+        let build_info = BuildInfo::from_str(
+            r#"
+        {
+"main_version": "10.0.0",
+"rudder_msi_version": "10.0.0.0000000000",
+"rudder_version": "10.0.0",
+"version": "10.0.0"
+}
+"#,
+        )
+        .unwrap();
+        let agent_snapshot = AgentStateSnapshot {
+            root,
+            build_info: Some(build_info),
+            policy_params: Some(policy_params),
             agent_conf: AgentConf::default(),
-            uuid: Some("fake-uuid".to_string()),
+            uuid: Some(NodeId::from_str("d3b25067-6e8c-4323-94db-5b1f1c35241a")?),
             policy_server: None,
-            build_info: BuildInfo::default(),
-            status: AgentStatus::Enabled,
+            disable: false,
         };
 
         debug!(
@@ -55,7 +77,8 @@ impl AgentTestRunner {
         );
         fs::write(
             &config.state_file_path,
-            serde_json::to_string_pretty(&agent_state).context("Serializing the agent state")?,
+            serde_json::to_string_pretty(&agent_snapshot)
+                .context("Serializing the agent snapshot")?,
         )
         .context(format!(
             "Writing the state file to {}",

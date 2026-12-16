@@ -7,43 +7,43 @@ use std::fs;
 use std::path::PathBuf;
 
 #[derive(Serialize, Deserialize, Debug)]
-pub enum AgentStatus {
+pub enum DisableAgent {
     Disabled(Option<DateTime<Utc>>),
     Enabled,
 }
 
-impl Display for AgentStatus {
+impl Display for DisableAgent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            AgentStatus::Disabled(d) => {
+            DisableAgent::Disabled(d) => {
                 if let Some(d) = d {
                     write!(f, "disabled since {}", d.to_rfc3339())
                 } else {
                     write!(f, "disabled")
                 }
             }
-            AgentStatus::Enabled => write!(f, "enabled"),
+            DisableAgent::Enabled => write!(f, "enabled"),
         }
     }
 }
-impl AgentStatus {
-    pub fn load_from_file(path: &PathBuf) -> AgentStatus {
+impl DisableAgent {
+    pub fn load_from_file(path: &PathBuf) -> DisableAgent {
         if !path.exists() {
-            return AgentStatus::Enabled;
+            return DisableAgent::Enabled;
         }
         let modified = fs::metadata(path)
             .ok()
             .and_then(|m| m.modified().ok())
             .map(DateTime::<Utc>::from);
-        AgentStatus::Disabled(modified)
+        DisableAgent::Disabled(modified)
     }
 
     pub fn save_to_file(&self, path: &PathBuf) -> Result<(), anyhow::Error> {
         match self {
-            AgentStatus::Disabled(_) => {
+            DisableAgent::Disabled(_) => {
                 fs::File::create(path)?;
             }
-            AgentStatus::Enabled => {
+            DisableAgent::Enabled => {
                 fs::remove_file(path)?;
             }
         }
