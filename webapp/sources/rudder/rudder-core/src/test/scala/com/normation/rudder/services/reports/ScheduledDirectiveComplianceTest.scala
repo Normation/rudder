@@ -247,7 +247,18 @@ class ScheduledDirectiveComplianceTest extends Specification {
       val t        = date(10, 7) // window of day 10 closed, last update on day 8
       val result   = compute(t, expected, Some(previous), Seq(reportNormal(t)))
 
-      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1)
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).agentRunTime === None
+    }
+
+    "stay missing without a run time at the next run" in {
+      val previous = compute(date(10, 7), expected, Some(previousAt(8)), Seq(reportNormal(date(10, 7))))
+      val t        = date(10, 7, 5)
+      val result   = compute(t, expected, Some(previous), Seq(reportNormal(t)))
+
+      directiveStatus(previous, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).agentRunTime === None
     }
 
     "keep last compliance while the current window is still open" in {

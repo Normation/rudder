@@ -587,6 +587,19 @@ final case class DirectiveStatusReport(
   def getByReportId(reportId: String): List[ComponentValueStatusReport] = {
     components.collect { case c => c.componentValues.collect { case cv if (cv.reportId == reportId) => cv } }.flatten
   }
+
+  /*
+   * Return when the data of this status was collected, None when it holds no results (only pending,
+   * missing or no-answer values: it was not obtained from an execution of the directive, whatever
+   * run time it carries). With results: `agentRunTime` when set (scheduled directives, ADR 28181
+   * compliance), else `ruleRunTime`, the run of the parent rule, which covers directives without
+   * schedule and compliance stored before 9.2. Ignoring the run time of a status without results also
+   * drops the one 9.2 stored on kept 'missing' statuses (ADR 30420).
+   */
+  def lastUpdate(ruleRunTime: Option[Instant]): Option[Instant] = {
+    val c = compliance
+    if (c.total > c.pending + c.missing + c.noAnswer) agentRunTime.orElse(ruleRunTime) else None
+  }
 }
 
 object DirectiveStatusReport {

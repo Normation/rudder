@@ -527,13 +527,9 @@ object ExecutionBatch extends Loggable {
       status:      DirectiveStatusReport,
       ruleRunTime: Option[Instant]
   ) {
-    def lastUpdate: Option[Instant] = status.agentRunTime.orElse {
-      // the rule run time fallback is only meaningful if the directive carries actual
-      // compliance data: a pure "pending" status was not obtained from an agent execution,
-      // and using the rule run time for it would wrongly mark it as fresh at each run.
-      if (status.compliance.pending == status.compliance.total) None
-      else ruleRunTime
-    }
+    // a status without results never counts as an execution: otherwise a never-executing directive
+    // would stay pending forever, and a missing one would get a run time when kept
+    def lastUpdate: Option[Instant] = status.lastUpdate(ruleRunTime)
   }
 
   final private[reports] case class PreviousCompliance(
