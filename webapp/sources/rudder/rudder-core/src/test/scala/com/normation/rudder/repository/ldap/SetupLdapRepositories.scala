@@ -199,11 +199,11 @@ trait SetupLdapRepositories {
     rudderDit,
     roLdap,
     ldapMapper,
-    nodeFactRepo,
     new ZioTReentrantLock("group-lock")
   )
 
-  lazy val roGroupRepo: RoNodeGroupRepository = new RoTenantNodeGroupRepo(tenantService, ldapRoGroupRepo)
+  lazy val roGroupRepo: RoNodeGroupRepository =
+    new RoTenantNodeGroupRepo(tenantService, ldapRoGroupRepo, nodeFactRepo.getNodeSecurityTags())
 
   lazy val woGroupRepo: WoNodeGroupRepository = {
     val ldapWo = new WoLDAPNodeGroupRepository(
@@ -215,7 +215,13 @@ trait SetupLdapRepositories {
       personIdent,
       false
     )
-    new WoTenantNodeGroupRepo(tenantService, ldapWo, ldapRoGroupRepo)
+    new WoTenantNodeGroupRepo(
+      tenantService,
+      ldapWo,
+      ldapRoGroupRepo,
+      nodeFactRepo.getVisibleNodes(),
+      nodeFactRepo.getNodeSecurityTags()
+    )
   }
 
   val mockGitRepo = new MockGitConfigRepo("")

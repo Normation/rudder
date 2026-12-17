@@ -88,7 +88,8 @@ class ItemArchiveManagerImpl(
     gitModificationRepo:                GitModificationRepository,
     updateDynamicGroups:                DynGroupUpdaterService,
     // shared with the per-item rollback: both rewrite the same git repository
-    importSemaphore:                    Semaphore
+    importSemaphore:                    Semaphore,
+    checkTenant:                        TenantCheckLogic
 ) extends ItemArchiveManager with GitArchiverFullCommitUtils {
 
   // import (retore, rollback, etc) action must be exclusive so if a second one happens concurrently, it's an error.
@@ -121,17 +122,10 @@ class ItemArchiveManagerImpl(
    * swapping it wholesale. There is no sound per-tenant semantic for such a "replace everything" operation,
    * so it must be restricted to administrators (tenant access grant '*'). For a tenant-restricted user, it
    * would otherwise allow replacing/removing configuration objects belonging to other tenants.
-   * Note: when the multi-tenant feature is disabled, every user has an 'All' grant, so this is a no-op.
+   * See ADR 30394-group-members-and-tenants for groups.
    */
   private def checkArchiveRestoreAllowed(implicit cc: ChangeContext): IOResult[Unit] = {
-    ZIO
-      .unless(cc.accessGrant == TenantAccessGrant.All) {
-        Inconsistency(
-          s"User '${cc.actor.name}' is not allowed to import or rollback an archive: this operation replaces the " +
-          s"whole configuration and is restricted to administrators with access to all tenants (grant '*')."
-        ).fail
-      }
-      .unit
+    checkTenant.checkAdmin
   }
 
   // Clean a directory only if it exists, all exception are caught by the tryo

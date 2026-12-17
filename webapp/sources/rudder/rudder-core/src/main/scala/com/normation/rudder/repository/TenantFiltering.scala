@@ -45,11 +45,13 @@ import com.normation.rudder.domain.archives.RuleArchiveId
 import com.normation.rudder.domain.nodes.*
 import com.normation.rudder.domain.policies.*
 import com.normation.rudder.domain.properties.*
+import com.normation.rudder.facts.nodes.VisibleNodes
 import com.normation.rudder.rule.category.*
 import com.normation.rudder.tenants.*
 import com.softwaremill.quicklens.*
 import com.unboundid.ldif.LDIFChangeRecord
 import java.time.Instant
+import scala.collection.MapView
 import scala.collection.immutable.SortedMap
 import zio.*
 import zio.syntax.*
@@ -390,46 +392,65 @@ class WoTenantDirectiveRepo(
 
 // ----- Groups -----------------------------------
 
+/*
+ * A group read through this repository holds only the nodes that its own tenants can
+ * see (`TenantReach`), among the accepted nodes the caller can see.
+ * Exception: `findGroupWithAnyMember` and  `findGroupWithAllMember` search the stored list, for the
+ * clean-up of a deleted or refused node.
+ */
 class RoTenantNodeGroupRepo(
     checkTenant: TenantCheckLogic,
-    underlying:  RoNodeGroupRepository
+    underlying:  RoNodeGroupRepository,
+    // the tenant tag of each accepted node the caller can see
+    nodeTags:    QueryContext ?=> IOResult[MapView[NodeId, Option[SecurityTag]]]
 ) extends RoNodeGroupRepository {
 
-  private def filterFNGC(c: FullNodeGroupCategory)(using qc: QueryContext): Option[FullNodeGroupCategory] = {
+  import RoTenantNodeGroupRepo.*
+
+  private def filterFNGC(
+      nodes: MapView[NodeId, Option[SecurityTag]]
+  )(c: FullNodeGroupCategory)(using qc: QueryContext): Option[FullNodeGroupCategory] = {
     checkTenant
       .check(c)
       .map { cat =>
         cat
           .modify(_.subCategories)
-          .setTo(cat.subCategories.flatMap(filterFNGC))
+          .setTo(cat.subCategories.flatMap(filterFNGC(nodes)))
           .modify(_.targetInfos)
-          .setTo(checkTenant.filter(cat.targetInfos))
+          .setTo(checkTenant.filter(cat.targetInfos).map(withMembers(nodes)))
       }
   }
+
+  // the visible groups among `groups`, with their members
+  private def visible(groups: Seq[NodeGroup])(using qc: QueryContext): IOResult[Seq[NodeGroup]] =
+    nodeTags.map(nodes => checkTenant.filter(groups).map(members(_, nodes)))
 
   override def getFullGroupLibrary()(implicit qc: QueryContext): IOResult[FullNodeGroupCategory] = {
     underlying
       .getFullGroupLibrary()
-      .map(filterFNGC)
+      .zipWith(nodeTags)((lib, nodes) => filterFNGC(nodes)(lib))
       .notOptional(s"Root group library category is not visible by '${qc.actor.name}'")
   }
 
   override def getNodeGroupOpt(id: NodeGroupId)(implicit qc: QueryContext): IOResult[Option[(NodeGroup, NodeGroupCategoryId)]] = {
     // only the group holds a security tag, the category id does not
-    underlying.getNodeGroupOpt(id).map(_.flatMap { case (g, c) => checkTenant.check(g).map(_ => (g, c)) })
+    underlying.getNodeGroupOpt(id).flatMap {
+      case Some((g, c)) => visible(Seq(g)).map(_.headOption.map((_, c)))
+      case None         => None.succeed
+    }
   }
 
   override def getAll()(using qc: QueryContext): IOResult[Seq[NodeGroup]] =
-    underlying.getAll().map(checkTenant.filter(_))
+    underlying.getAll().flatMap(visible)
 
   override def getAllByIds(ids: Seq[NodeGroupId])(using qc: QueryContext): IOResult[Seq[NodeGroup]] =
-    underlying.getAllByIds(ids).map(checkTenant.filter(_))
+    underlying.getAllByIds(ids).flatMap(visible)
 
   override def getAllNodeIds()(using qc: QueryContext): IOResult[Map[NodeGroupId, Set[NodeId]]] =
-    underlying.getAll().map(gs => checkTenant.collect(gs)(g => g.id -> g.serverList).toMap)
+    getAll().map(_.map(g => g.id -> g.serverList).toMap)
 
   override def getAllNodeIdsChunk()(using qc: QueryContext): IOResult[Map[NodeGroupId, Chunk[NodeId]]] =
-    underlying.getAll().map(gs => checkTenant.collect(gs)(g => g.id -> Chunk.fromIterable(g.serverList)).toMap)
+    getAll().map(_.map(g => g.id -> Chunk.fromIterable(g.serverList)).toMap)
 
   override def getAllGroupCategories(includeSystem: Boolean)(using qc: QueryContext): IOResult[Seq[NodeGroupCategory]] =
     underlying.getAllGroupCategories(includeSystem).map(checkTenant.filter(_))
@@ -440,11 +461,11 @@ class RoTenantNodeGroupRepo(
   override def getGroupsByCategory(
       includeSystem: Boolean
   )(implicit qc: QueryContext): IOResult[SortedMap[List[NodeGroupCategoryId], CategoryAndNodeGroup]] = {
-    underlying.getGroupsByCategory(includeSystem).map { map =>
+    underlying.getGroupsByCategory(includeSystem).zipWith(nodeTags) { (map, nodes) =>
       implicit val o: Ordering[List[NodeGroupCategoryId]] = NodeGroupCategoryOrdering
       SortedMap(map.collect {
         case (path, cag) if checkTenant.check(cag.category).isDefined =>
-          path -> cag.modify(_.groups).setTo(checkTenant.filter(cag.groups))
+          path -> cag.modify(_.groups).setTo(checkTenant.filter(cag.groups).map(members(_, nodes)))
       }.toSeq*)
     }
   }
@@ -517,72 +538,148 @@ class RoTenantNodeGroupRepo(
   }
 }
 
-class WoTenantNodeGroupRepo(
-    checkTenant: TenantCheckLogic,
-    underlying:  WoNodeGroupRepository,
-    roRepo:      RoNodeGroupRepository
-) extends RoNodeGroupRepository with WoNodeGroupRepository {
+object RoTenantNodeGroupRepo {
 
-  // the read part is just delegated to the (tenant-filtering) `roRepo`
-  export roRepo.*
+  // `group` with its members: the nodes of `nodes` (node -> tenant tag) that it reaches
+  def members(group: NodeGroup, nodes: MapView[NodeId, Option[SecurityTag]]): NodeGroup = {
+    val reach = TenantReach.of(group.security)
+    group.modify(_.serverList).using(_.filter(id => nodes.get(id).exists(tag => reach.reaches(tag))))
+  }
+
+  def withMembers(nodes: MapView[NodeId, Option[SecurityTag]])(
+      info: FullRuleTargetInfo
+  ): FullRuleTargetInfo = {
+    info.target match {
+      case FullGroupTarget(target, group) =>
+        info.modify(_.target).setTo(FullGroupTarget(target, members(group, nodes)))
+      case _                              => info
+    }
+  }
+}
+
+/*
+ * An actor only adds or removes the members of a group it can see: the members in tenants it can not see are kept from
+ * the stored group, the ones it submits but can not see are not added. This holds for a dynamic group too, because the
+ * list submitted for it is not always the one computed from its query (an archive import submits its own); the next
+ * dynamic group update replaces the list as a whole.
+ * Every write then keeps only the members, whatever the actor can see: the accepted nodes the group's tenants can see
+ * (see `RoTenantNodeGroupRepo`). Reads go through `RoTenantNodeGroupRepo`.
+ */
+class WoTenantNodeGroupRepo(
+    checkTenant:  TenantCheckLogic,
+    underlying:   WoNodeGroupRepository,
+    // the stored groups, unfiltered: the law and the members kept from the stored group need the stored state
+    storage:      RoNodeGroupRepository,
+    // the accepted nodes the actor can see
+    visibleNodes: QueryContext ?=> IOResult[VisibleNodes],
+    // the tenant tag of each accepted node the query context can see
+    nodeTags:     QueryContext ?=> IOResult[MapView[NodeId, Option[SecurityTag]]]
+) extends WoNodeGroupRepository {
+
+  import RoTenantNodeGroupRepo.members
+  import WoTenantNodeGroupRepo.*
+
+  private def allNodeTags: IOResult[MapView[NodeId, Option[SecurityTag]]] =
+    QueryContext.asSystem("a group drops the nodes it does not reach, whatever the actor can see")(nodeTags)
+
+  // `group` with its members only: every write of a group goes through it
+  private def toWrite(group: NodeGroup): IOResult[NodeGroup] =
+    allNodeTags.map(members(group, _))
 
   override def create(nodeGroup: NodeGroup, into: NodeGroupCategoryId)(implicit cc: ChangeContext): IOResult[AddNodeGroupDiff] = {
-    checkTenant.manageCreate(nodeGroup, roRepo.getGroupCategory(into))(ng => underlying.create(ng, into))
+    visibleNodes(using cc.toQC).flatMap { visible =>
+      checkTenant.manageCreate(
+        nodeGroup.modify(_.serverList).using(VisibleNodes.restrict(visible, _)),
+        storage.getGroupCategory(into)
+      )(ng => toWrite(ng).flatMap(underlying.create(_, into)))
+    }
+  }
+
+  private def getStored(id: NodeGroupId)(using cc: ChangeContext): IOResult[Option[NodeGroup]] =
+    storage.getNodeGroupOpt(id)(using cc.toQC).map(_.map(_._1))
+
+  // `group` with the members the actor can not see taken from `stored` (none if absent)
+  private def withHiddenMembers(group: NodeGroup, stored: Option[NodeGroup])(using cc: ChangeContext): IOResult[NodeGroup] = {
+    visibleNodes(using cc.toQC).map(visible =>
+      group.modify(_.serverList).using(replaceVisible(visible, stored.fold(Set.empty[NodeId])(_.serverList), _))
+    )
   }
 
   override def update(nodeGroup: NodeGroup)(implicit cc: ChangeContext): IOResult[Option[ModifyNodeGroupDiff]] = {
-    checkTenant.manageUpdate(
-      nodeGroup,
-      roRepo.getNodeGroupOpt(nodeGroup.id).map(_.map(_._1)),
-      IfAbsent.fail(s"Cannot update group with id ${nodeGroup.id.serialize} : there is no group with that id")
-    )(ng => underlying.update(ng))
+    for {
+      stored <- getStored(nodeGroup.id)
+      merged <- withHiddenMembers(nodeGroup, stored)
+      res    <- checkTenant.manageUpdate(
+                  merged,
+                  stored.succeed,
+                  IfAbsent.fail(s"Cannot update group with id ${nodeGroup.id.serialize} : there is no group with that id")
+                )(ng => toWrite(ng).flatMap(underlying.update))
+    } yield res
   }
 
-  // a restore may put back a narrower tag: that exception is defined in `manageRestore`
+  // a restore may put back a narrower tag: that exception is defined in `manageRestore`; it changes the members like
+  // an update, because a single-item rollback reaches it with the user's context (`ItemRollbackRepositoryImpl`)
   override def restore(group: NodeGroup)(implicit cc: ChangeContext): IOResult[Option[ModifyNodeGroupDiff]] = {
-    checkTenant.manageRestore(
-      group,
-      roRepo.getNodeGroupOpt(group.id).map(_.map(_._1)),
-      // a group restore does not state a category: reverting the deletion of a group is done by `create`,
-      // which does state one
-      Container.none
-    )(g => underlying.restore(g))
+    for {
+      stored <- getStored(group.id)
+      merged <- withHiddenMembers(group, stored)
+      res    <- checkTenant.manageRestore(
+                  merged,
+                  stored.succeed,
+                  // a group restore does not state a category: reverting the deletion of a group is done by `create`,
+                  // which does state one
+                  Container.none
+                )(g => toWrite(g).flatMap(underlying.restore))
+    } yield res
   }
 
   override def updateSystemGroup(nodeGroup: NodeGroup)(implicit cc: ChangeContext): IOResult[Option[ModifyNodeGroupDiff]] = {
     checkTenant.manageUpdate(
       nodeGroup,
-      roRepo.getNodeGroupOpt(nodeGroup.id).map(_.map(_._1)),
+      storage.getNodeGroupOpt(nodeGroup.id).map(_.map(_._1)),
       IfAbsent.fail(s"Cannot update group with id ${nodeGroup.id.serialize} : there is no group with that id")
-    )(ng => underlying.updateSystemGroup(ng))
+    )(ng => toWrite(ng).flatMap(underlying.updateSystemGroup))
   }
 
   override def updateDynGroupNodes(group: NodeGroup)(implicit cc: ChangeContext): IOResult[Option[ModifyNodeGroupDiff]] = {
     checkTenant.manageUpdate(
       group,
-      roRepo.getNodeGroupOpt(group.id).map(_.map(_._1)),
+      storage.getNodeGroupOpt(group.id).map(_.map(_._1)),
       IfAbsent.fail(s"Cannot update group with id ${group.id.serialize} : there is no group with that id")
-    )(ng => underlying.updateDynGroupNodes(ng))
+    )(ng => toWrite(ng).flatMap(underlying.updateDynGroupNodes))
   }
 
-  // the node list changes, not the group definition nor its tag: this is a `manageModify`
+  // the node list changes, not the group definition nor its tag: this is a `manageModify`. The stored ids that are not
+  // members are deleted, so that the stored list ends as `toWrite` would leave it.
   override def updateDiffNodes(
       nodeGroupId: NodeGroupId,
       add:         List[NodeId],
       delete:      List[NodeId]
   )(implicit cc: ChangeContext): IOResult[Option[ModifyNodeGroupDiff]] = {
-    checkTenant.manageModify(
-      roRepo.getNodeGroupOpt(nodeGroupId).map(_.map(_._1)),
-      IfAbsent.fail(s"Cannot update group with id ${nodeGroupId.serialize} : there is no group with that id")
-    )(_ => underlying.updateDiffNodes(nodeGroupId, add, delete))
+    visibleNodes(using cc.toQC).flatMap { visible =>
+      checkTenant.manageModify(
+        storage.getNodeGroupOpt(nodeGroupId).map(_.map(_._1)),
+        IfAbsent.fail(s"Cannot update group with id ${nodeGroupId.serialize} : there is no group with that id")
+      )(stored => {
+        allNodeTags.flatMap { nodes =>
+          val added   = members(stored.modify(_.serverList).setTo(add.toSet), nodes).serverList
+          val foreign = stored.serverList -- members(stored, nodes).serverList
+          underlying.updateDiffNodes(
+            nodeGroupId,
+            VisibleNodes.restrict(visible, added).toList,
+            (VisibleNodes.restrict(visible, delete.toSet) ++ foreign).toList
+          )
+        }
+      })
+    }
   }
 
   override def move(nodeGroupId: NodeGroupId, containerId: NodeGroupCategoryId)(implicit
       cc: ChangeContext
   ): IOResult[Option[ModifyNodeGroupDiff]] = {
     checkTenant.manageMove(
-      roRepo.getNodeGroupOpt(nodeGroupId).map(_.map(_._1)),
-      roRepo.getGroupCategory(containerId),
+      storage.getNodeGroupOpt(nodeGroupId).map(_.map(_._1)),
+      storage.getGroupCategory(containerId),
       IfAbsent.fail(s"Group ${nodeGroupId.serialize} not found")
     )(_ => underlying.move(nodeGroupId, containerId))
   }
@@ -590,7 +687,7 @@ class WoTenantNodeGroupRepo(
   // semantic for that one is different from all other delete: it's an error if the group is not there
   override def delete(id: NodeGroupId)(implicit cc: ChangeContext): IOResult[DeleteNodeGroupDiff] = {
     checkTenant.manageDelete(
-      roRepo.getNodeGroupOpt(id).map(_.map(_._1)),
+      storage.getNodeGroupOpt(id).map(_.map(_._1)),
       IfAbsent.fail(s"Group ${id.serialize} not found")
     )(_ => underlying.delete(id))
   }
@@ -598,14 +695,14 @@ class WoTenantNodeGroupRepo(
   override def addGroupCategoryToCategory(that: NodeGroupCategory, into: NodeGroupCategoryId)(implicit
       cc: ChangeContext
   ): IOResult[NodeGroupCategory] = {
-    checkTenant.manageCreate(that, roRepo.getGroupCategory(into))(cat => underlying.addGroupCategoryToCategory(cat, into))
+    checkTenant.manageCreate(that, storage.getGroupCategory(into))(cat => underlying.addGroupCategoryToCategory(cat, into))
   }
 
   override def saveGroupCategory(category: NodeGroupCategory)(implicit cc: ChangeContext): IOResult[NodeGroupCategory] = {
     checkTenant.manageUpdate(
       category,
       // that getter fails (rather than returning None) when the category is not there
-      roRepo.getGroupCategory(category.id).map(Some(_)),
+      storage.getGroupCategory(category.id).map(Some(_)),
       IfAbsent.fail(s"Group category ${category.id.value} not found")
     )(cat => underlying.saveGroupCategory(cat))
   }
@@ -617,7 +714,7 @@ class WoTenantNodeGroupRepo(
   ): IOResult[NodeGroupCategory] = {
     checkTenant.manageUpdate(
       category,
-      roRepo.getGroupCategory(category.id).map(Some(_)),
+      storage.getGroupCategory(category.id).map(Some(_)),
       IfAbsent.fail(s"Group category ${category.id.value} not found")
     )(cat => underlying.saveGroupCategory(cat, containerId))
   }
@@ -627,10 +724,10 @@ class WoTenantNodeGroupRepo(
       cc: ChangeContext
   ): IOResult[NodeGroupCategoryId] = {
     given QueryContext = QueryContext.systemQC
-    roRepo.categoryExists(id).flatMap {
+    storage.categoryExists(id).flatMap {
       case false => id.succeed
       case true  =>
-        checkTenant.manageDelete(roRepo.getGroupCategory(id).map(Some(_)), IfAbsent(id))(_ => underlying.delete(id, checkEmpty))
+        checkTenant.manageDelete(storage.getGroupCategory(id).map(Some(_)), IfAbsent(id))(_ => underlying.delete(id, checkEmpty))
     }
   }
 
@@ -642,6 +739,15 @@ class WoTenantNodeGroupRepo(
       policyServer: PolicyServerTarget
   )(implicit cc: ChangeContext): IOResult[PolicyServerTarget] =
     checkTenant.checkAdmin *> underlying.deletePolicyServerTarget(policyServer)
+}
+
+object WoTenantNodeGroupRepo {
+
+  // the visible part of `submitted` replaces the visible part of `stored`; the rest of `stored` is kept
+  def replaceVisible(visible: VisibleNodes, stored: Set[NodeId], submitted: Set[NodeId]): Set[NodeId] = visible match {
+    case VisibleNodes.All         => submitted
+    case VisibleNodes.Only(nodes) => submitted.intersect(nodes) ++ stored.diff(nodes)
+  }
 }
 
 // ----- Rules -----------------------------------

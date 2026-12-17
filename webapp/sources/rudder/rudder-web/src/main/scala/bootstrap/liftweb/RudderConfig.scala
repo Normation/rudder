@@ -3281,10 +3281,9 @@ object RudderConfigInit {
         rudderDitImpl,
         roLdap,
         ldapEntityMapper,
-        nodeFactRepository,
         groupLibReadWriteMutex
       )
-      TenantScopedRead(new RoTenantNodeGroupRepo(tenantCheckLogic, storage), storage)
+      TenantScopedRead(new RoTenantNodeGroupRepo(tenantCheckLogic, storage, nodeFactRepository.getNodeSecurityTags()), storage)
     }
 
     lazy val groupWrite: TenantScopedWrite[WoNodeGroupRepository, WoLDAPNodeGroupRepository] = {
@@ -3297,7 +3296,16 @@ object RudderConfigInit {
         personIdentServiceImpl,
         RUDDER_AUTOARCHIVEITEMS
       )
-      TenantScopedWrite(new WoTenantNodeGroupRepo(tenantCheckLogic, storage, groupRead.storage), storage)
+      TenantScopedWrite(
+        new WoTenantNodeGroupRepo(
+          tenantCheckLogic,
+          storage,
+          groupRead.storage,
+          nodeFactRepository.getVisibleNodes(),
+          nodeFactRepository.getNodeSecurityTags()
+        ),
+        storage
+      )
     }
 
     lazy val globalPropertyRead: TenantScopedRead[RoParameterRepository, RoLDAPParameterRepository] = {
@@ -3352,7 +3360,8 @@ object RudderConfigInit {
       asyncDeploymentAgentImpl,
       gitModificationRepository,
       dynGroupUpdaterService,
-      archiveSemaphore
+      archiveSemaphore,
+      tenantCheckLogic
     )
     lazy val itemArchiveManager: ItemArchiveManager = itemArchiveManagerImpl
 
