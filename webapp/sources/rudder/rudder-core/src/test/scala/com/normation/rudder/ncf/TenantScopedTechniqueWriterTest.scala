@@ -137,6 +137,11 @@ class TenantScopedTechniqueWriterTest extends Specification {
 
     override def writeTechniques(ts: List[EditorTechnique])(implicit cc: ChangeContext): IOResult[List[EditorTechnique]] =
       batches.update(_ :+ ts).as(ts)
+
+    val filesWritten: Ref[Option[TechniqueVersionFiles]] = Ref.make(Option.empty[TechniqueVersionFiles]).runNow
+
+    override def writeTechniqueFiles(t: TechniqueVersionFiles)(implicit cc: ChangeContext): IOResult[Unit] =
+      filesWritten.set(Some(t))
   }
 
   private class RecordingCategoryWriter extends TechniqueCategoryWriter {
@@ -155,6 +160,10 @@ class TenantScopedTechniqueWriterTest extends Specification {
 
     override def deleteCategory(id: TechniqueCategoryId)(implicit cc: ChangeContext): IOResult[Unit] =
       touched.set(Some("delete"))
+
+    override def saveCategory(path: NonEmptyChunk[String], metadata: TechniqueCategoryMetadata)(implicit
+        cc: ChangeContext
+    ): IOResult[Unit] = touched.set(Some("save"))
   }
 
   private def checkLogic = {
@@ -249,6 +258,66 @@ class TenantScopedTechniqueWriterTest extends Specification {
         (e.fullMsg must contain("'x/1.0'")) and (e.fullMsg must contain("'y/1.0'"))
       })) and
       (writer.batches.get.runNow must beEmpty)
+    }
+  }
+
+  // an archive import writes the files as they are: the tag they declare must be the one the law gives
+  "writing technique files" should {
+    def files(name: String, security: Option[SecurityTag]) = {
+      TechniqueVersionFiles(
+        TechniqueId(TechniqueName(name), TechniqueVersionHelper("1.0")),
+        Chunk("ncf_techniques"),
+        security,
+        Chunk.empty
+      )
+    }
+
+    "write a new technique declaring the actor's tenants" in {
+      val writer = new RecordingWriter
+      val proxy  = techniqueProxy(Nil, writer)
+      (proxy.writeTechniqueFiles(files("backup", zoneATag))(using zoneA).either.runNow must beRight) and
+      (writer.filesWritten.get.runNow.flatMap(_.security) must beEqualTo(zoneATag))
+    }
+
+    "refuse files declaring tenants the actor can not give" in {
+      val writer = new RecordingWriter
+      val proxy  = techniqueProxy(Nil, writer)
+      (proxy.writeTechniqueFiles(files("backup", zoneBTag))(using zoneA).either.runNow must beLeft) and
+      (writer.filesWritten.get.runNow must beNone)
+    }
+
+    "refuse files declaring no tenant" in {
+      val writer = new RecordingWriter
+      val proxy  = techniqueProxy(Nil, writer)
+      (proxy.writeTechniqueFiles(files("backup", None))(using zoneA).either.runNow must beLeft) and
+      (writer.filesWritten.get.runNow must beNone)
+    }
+
+    "refuse files over another tenant's technique" in {
+      val writer = new RecordingWriter
+      val proxy  = techniqueProxy(technique("backup", "1.0", zoneBTag) :: Nil, writer)
+      (proxy.writeTechniqueFiles(files("backup", zoneATag))(using zoneA).either.runNow must beLeft) and
+      (writer.filesWritten.get.runNow must beNone)
+    }
+  }
+
+  "saving a technique category from files" should {
+    val path = NonEmptyChunk("ncf_techniques", "backups")
+
+    "save a category declaring the actor's tenants" in {
+      val writer   = new RecordingCategoryWriter
+      val proxy    = categoryProxy(TechniqueCategoryMetadata("c", "", isSystem = false, zoneATag), writer)
+      val metadata = TechniqueCategoryMetadata("backups", "", isSystem = false, zoneATag)
+      (proxy.saveCategory(path, metadata)(using zoneA).either.runNow must beRight) and
+      (writer.touched.get.runNow must beSome("save"))
+    }
+
+    "refuse a category declaring tenants the actor can not give" in {
+      val writer   = new RecordingCategoryWriter
+      val proxy    = categoryProxy(TechniqueCategoryMetadata("c", "", isSystem = false, zoneATag), writer)
+      val metadata = TechniqueCategoryMetadata("backups", "", isSystem = false, zoneBTag)
+      (proxy.saveCategory(path, metadata)(using zoneA).either.runNow must beLeft) and
+      (writer.touched.get.runNow must beNone)
     }
   }
 

@@ -42,8 +42,10 @@ package com.normation.rudder.tenants
  * `ReaderScope`, which answers "may this actor read that object".
  *
  * Used by every object-to-object tenant clamp:
- * - a rule to the nodes it generates on (ADR 28945-tenant-enforcement-at-policy-generation),
+ * - a rule to the targets, directives and nodes it generates on (ADR 28945-tenant-enforcement-at-policy-generation),
+ * - a group to its members (ADR 30394-group-members-and-tenants),
  * - a global property to the nodes it is distributed to (ADR 28945-global-properties-and-tenant-scoping).
+ * It does not depend on the actor nor on the status of the tenant feature.
  *
  * We use an opaque type because we are on a hot-path and it's actually the same representation as a grant.
  */
@@ -60,5 +62,11 @@ object TenantReach {
     def reaches(tag: Option[SecurityTag]): Boolean = (reach: TenantAccessGrant).toReaderScope.canSee(tag)
 
     def reaches[A: HasSecurityTag](a: A): Boolean = reaches(a.security)
+
+    /*
+     * Return the grant of an actor that reads exactly what the object reaches, to run a node query on behalf of the
+     * object (dynamic group).
+     */
+    def asReadGrant: TenantAccessGrant = reach
   }
 }

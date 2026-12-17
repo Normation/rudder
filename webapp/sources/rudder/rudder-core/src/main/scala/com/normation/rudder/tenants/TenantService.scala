@@ -311,6 +311,28 @@ trait TenantCheckLogic {
   )(using cc: ChangeContext): IOResult[Authorized[B]]
 
   /*
+   * `decideSave` for an object that may also change container: `existing` gives the stored object with the
+   * key of the container it is in, `intoKey` is the key of the destination. The destination container is
+   * checked on a creation and on a move, not when the object stays where it is.
+   */
+  def decideSaveAndMove[A: HasSecurityTag, B: HasSecurityTag, C: HasSecurityTag, K](
+      saved:    B,
+      existing: Lookup[(A, K)],
+      intoKey:  K,
+      into:     Container[C]
+  )(using cc: ChangeContext): IOResult[Authorized[B]]
+
+  /*
+   * The decision part of `manageUpdateAndMove`, for an object already read: the update and the destination container
+   * are authorized.
+   */
+  def decideUpdateAndMove[A: HasSecurityTag, B: HasSecurityTag, C: HasSecurityTag](
+      existing: A,
+      updated:  B,
+      into:     Container[C]
+  )(using cc: ChangeContext): IOResult[Authorized[B]]
+
+  /*
    * `decideSave` over a collection, refusing the whole batch if any element is refused and reporting every
    * refusal rather than the first.
    */
@@ -380,8 +402,8 @@ trait TenantCheckLogic {
 
   /*
    * Check that the actor may perform an admin-only operation.
-   * Used for system operations that have no `HasSecurityTag` object to check (e.g. policy server targets).
-   * Fails unless the grant is all-tenants.
+   * Used for system operations that have no `HasSecurityTag` object to check (e.g. policy server targets, archive
+   * restore). Fails unless the grant is all-tenants, so it never fails when the tenant feature is disabled.
    */
   def checkAdmin(using cc: ChangeContext): IOResult[Unit]
 
@@ -516,13 +538,7 @@ class DefaultTenantCheckLogic(tenantService: TenantService) extends TenantCheckL
   // contexts, the tag computation and the system-object rule are decided. See the trait for the contract.
 
   // the tag of an object, for error messages
-  private def showTag(security: Option[SecurityTag]): String = {
-    security match {
-      case None                            => "*"
-      case Some(o: SecurityTag.Open)       => o.kind
-      case Some(SecurityTag.ByTenants(ts)) => ts.map(_.value).mkString(",")
-    }
-  }
+  private def showTag(security: Option[SecurityTag]): String = SecurityTag.show(security)
 
   // only id and tag, to avoid giving too much information about an object in that case
   private def cantWrite[X: HasSecurityTag](x: X)(using cc: ChangeContext): RudderError = {
@@ -816,6 +832,26 @@ class DefaultTenantCheckLogic(tenantService: TenantService) extends TenantCheckL
     }
   }
 
+  override def decideSaveAndMove[A: HasSecurityTag, B: HasSecurityTag, C: HasSecurityTag, K](
+      saved:    B,
+      existing: Lookup[(A, K)],
+      intoKey:  K,
+      into:     Container[C]
+  )(using cc: ChangeContext): IOResult[Authorized[B]] = {
+    existing(using QueryContext.systemQC).flatMap {
+      case Some((e, k)) if (k != intoKey) => decideUpdateAndMove(e, saved, into)
+      case other                          => decideSave(saved, other.map(_._1).succeed, into)
+    }
+  }
+
+  override def decideUpdateAndMove[A: HasSecurityTag, B: HasSecurityTag, C: HasSecurityTag](
+      existing: A,
+      updated:  B,
+      into:     Container[C]
+  )(using cc: ChangeContext): IOResult[Authorized[B]] = {
+    checkContainer(into) *> updateLogic(existing, updated)
+  }
+
   override def decideSaveAll[A: HasSecurityTag, B: HasSecurityTag, C: HasSecurityTag](
       saved:    List[B],
       existing: B => Lookup[A],
@@ -834,7 +870,7 @@ class DefaultTenantCheckLogic(tenantService: TenantService) extends TenantCheckL
   ): IOResult[R] = {
     existing(using QueryContext.systemQC).flatMap {
       case None    => ifAbsent.toIO
-      case Some(e) => (checkContainer(into) *> updateLogic(e, updated)).flatMap(_.run(action))
+      case Some(e) => decideUpdateAndMove(e, updated, into).flatMap(_.run(action))
     }
   }
 

@@ -40,6 +40,7 @@ package com.normation.rudder.rest.lift
 import better.files.File
 import cats.data.NonEmptyList
 import com.normation.cfclerk.domain.Technique
+import com.normation.cfclerk.domain.TechniqueCategoryId
 import com.normation.cfclerk.domain.TechniqueCategoryMetadata
 import com.normation.cfclerk.domain.TechniqueCategoryName
 import com.normation.cfclerk.domain.TechniqueId
@@ -51,7 +52,6 @@ import com.normation.cfclerk.services.TechniquesInfo
 import com.normation.cfclerk.services.UpdateTechniqueLibrary
 import com.normation.cfclerk.xmlparsers.TechniqueParser
 import com.normation.errors.*
-import com.normation.eventlog.EventMetadata
 import com.normation.eventlog.ModificationId
 import com.normation.rudder.api.ApiVersion
 import com.normation.rudder.apidata.JsonResponseObjects.JRDirective
@@ -82,15 +82,29 @@ import com.normation.rudder.domain.policies.RuleTarget
 import com.normation.rudder.domain.policies.RuleUid
 import com.normation.rudder.domain.properties.PropertyProvider
 import com.normation.rudder.domain.properties.Visibility
+import com.normation.rudder.facts.nodes.NodeFactRepository
+import com.normation.rudder.facts.nodes.VisibleNodes
 import com.normation.rudder.git.ZipUtils
 import com.normation.rudder.git.ZipUtils.Zippable
 import com.normation.rudder.ncf.ResourceFile
 import com.normation.rudder.ncf.ResourceFileState
+import com.normation.rudder.ncf.TechniqueCategoryWriter
+import com.normation.rudder.ncf.TechniqueVersionFiles
+import com.normation.rudder.ncf.TechniqueWriter
+import com.normation.rudder.ncf.TechniqueWriterImpl
+import com.normation.rudder.ncf.TenantScopedTechniqueWriter
 import com.normation.rudder.ncf.yaml.YamlTechniqueSerializer
+import com.normation.rudder.repository.DestinationContainer
+import com.normation.rudder.repository.DirectiveWriteDecider
 import com.normation.rudder.repository.FullNodeGroupCategory
+import com.normation.rudder.repository.NodeGroupWriteDecider
 import com.normation.rudder.repository.RoDirectiveRepository
 import com.normation.rudder.repository.RoNodeGroupRepository
 import com.normation.rudder.repository.RoRuleRepository
+import com.normation.rudder.repository.RuleCategoryWriteDecider
+import com.normation.rudder.repository.RuleWriteDecider
+import com.normation.rudder.repository.TechniqueCategoryWriteDecider
+import com.normation.rudder.repository.TechniqueFilesWriteDecider
 import com.normation.rudder.repository.WoDirectiveRepository
 import com.normation.rudder.repository.WoNodeGroupRepository
 import com.normation.rudder.repository.WoRuleRepository
@@ -109,12 +123,15 @@ import com.normation.rudder.rule.category.RuleCategoryId
 import com.normation.rudder.rule.category.WoRuleCategoryRepository
 import com.normation.rudder.services.queries.CmdbQueryParser
 import com.normation.rudder.tenants.ChangeContext
+import com.normation.rudder.tenants.HasSecurityTag
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.tenants.SecurityTag
 import com.normation.rudder.tenants.TenantAccessGrant
+import com.normation.rudder.tenants.TenantCheckLogic
 import com.normation.utils.StringUuidGenerator
 import com.normation.utils.XmlSafe
 import com.normation.zio.*
+import com.softwaremill.quicklens.*
 import enumeratum.*
 import io.scalaland.chimney.Iso
 import io.scalaland.chimney.Transformer
@@ -123,7 +140,6 @@ import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
-import java.nio.file.NoSuchFileException
 import java.text.Normalizer
 import java.util.zip.ZipEntry
 import net.liftweb.common.SimpleActor
@@ -452,10 +468,15 @@ class ZipArchiveBuilderService(
     ruleRepo:               RoRuleRepository,
     ruleCategoryRepo:       RoRuleCategoryRepository,
     directiveRepo:          RoDirectiveRepository,
-    techniqueRepo:          TechniqueRepository
+    techniqueRepo:          TechniqueRepository,
+    nodeFactRepo:           NodeFactRepository,
+    checkTenant:            TenantCheckLogic
 ) {
 
   import ZipArchiveBuilderService.*
+
+  // utility to use in pattern matching
+  private def isReadable[A: HasSecurityTag](a: A)(using QueryContext): Boolean = checkTenant.check(a).isDefined
 
   /*
    * get the content of the JSON string in the format expected by Zippable
@@ -537,7 +558,7 @@ class ZipArchiveBuilderService(
   def getTechniqueCategoryZippable(
       techniquesDir: String,
       cats:          Seq[(Chunk[TechniqueCategoryName], TechniqueVersion)]
-  ): IOResult[Seq[Zippable]] = {
+  )(using QueryContext): IOResult[Seq[Zippable]] = {
     for {
       ref   <- Ref.Synchronized.make(Map[String, Zippable]())
       _     <- ZIO.foreachDiscard(cats.distinctBy(_._1)) {
@@ -560,12 +581,13 @@ class ZipArchiveBuilderService(
                        if (m.contains(filePathJson)) m.succeed // if category.json is here, by construction its parent dir is, too
                        else {
                          techniqueRevisionRepo.getTechniqueCategoryMetadata(p, v.rev).map {
-                           case None       => m
-                           case Some(data) =>
+                           case Some(data) if isReadable(data) =>
                              m + (dirPath -> Zippable(dirPath, None)) + (filePathJson -> Zippable(
                                filePathJson,
                                Some(getJsonZippableContent(data.toJsonPretty))
                              ))
+                           // absent, or not readable by the query context
+                           case _                              => m
                          }
                        }
                      }
@@ -620,13 +642,13 @@ class ZipArchiveBuilderService(
     }
   }
 
-  def getRuleCatZippable(ids: Set[RuleCategoryId], root: String): IOResult[Seq[Zippable]] = {
+  def getRuleCatZippable(ids: Set[RuleCategoryId], root: String)(using qc: QueryContext): IOResult[Seq[Zippable]] = {
     val path = root + "/" + RULE_CATS
     if (ids.isEmpty) {
       Seq().succeed
     } else {
       ruleCategoryRepo
-        .getRootCategory()(using QueryContext.systemQC)
+        .getRootCategory()
         .map(_.transformInto[JRuleCategories].keepInHierarchy(ids).toJsonPretty)
         .map(json => List(Zippable(path, Some(getJsonZippableContent(json)))))
     }
@@ -637,14 +659,13 @@ class ZipArchiveBuilderService(
    * (ie first categories from root to leaves, then groups)
    */
   def getGroupLibZippable(
-      ids:         Seq[NodeGroupId],
-      groupsDir:   String,
-      usedNames:   Ref[Map[String, Set[String]]],
-      rootDirName: String,
-      groupLib:    FullNodeGroupCategory
+      ids:          Seq[NodeGroupId],
+      groupsDir:    String,
+      usedNames:    Ref[Map[String, Set[String]]],
+      rootDirName:  String,
+      groupLib:     FullNodeGroupCategory,
+      visibleNodes: VisibleNodes
   )(using qc: QueryContext): IOResult[Seq[Zippable]] = {
-
-    import com.softwaremill.quicklens.*
 
     // filter the group category, keeping only groups from list, then non-empty cat, recursively
     def recFilter(ids: Seq[NodeGroupId], cat: FullNodeGroupCategory): Option[FullNodeGroupCategory] = {
@@ -716,8 +737,7 @@ class ZipArchiveBuilderService(
         // we only archive non-system NodeGroups, other kind of special targets are ignored
         groups = cat.targetInfos.collect { case FullRuleTargetInfo(FullGroupTarget(_, g), _, _, _, false, _) => g }
         _     <- ZIO.foreach(groups) { g =>
-                   // archive export is an admin/system operation: no tenant node filtering (visibleNodes = None)
-                   val json = JRGroup.fromGroup(g, cat.id, None, None).toJsonPretty
+                   val json = JRGroup.fromGroup(g, cat.id, None, visibleNodes).toJsonPretty
                    for {
                      name <- findName(g.name, ".json", usedNames, basePath)
                      path  = basePath + "/" + name
@@ -738,7 +758,7 @@ class ZipArchiveBuilderService(
     recFilter(allIds, groupLib) match {
       case None      => if (ids.isEmpty) Nil.succeed else missingGroups(ids)
       case Some(cat) =>
-        val missing = cat.allGroups.keySet -- ids
+        val missing = allIds.toSet -- cat.allGroups.keySet
         if (missing.nonEmpty) missingGroups(missing)
         else {
           recMapToZippable(groupsDir, cat, GROUP_CAT_WITHOUT_EXT, usedNames)
@@ -749,6 +769,10 @@ class ZipArchiveBuilderService(
   /*
    * Prepare the archive.
    * `rootDirName` is supposed to be normalized, no change will be done with it.
+   * We archive only what the query context can read:
+   *  - an object requested by id that it can not read is an error,
+   *  - a missing one is an error,
+   *  - a dependency that can not be read is ignored.
    * Any missing object will lead to an error.
    * For each element, a human-readable name derived from the object name is used when possible.
    *
@@ -817,12 +841,16 @@ class ZipArchiveBuilderService(
       groupsDir        = root + "/" + GROUPS_DIR
       _               <- usedNames.update(_ + ((GROUPS_DIR, Set.empty[String])))
       groupsDirZip     = Zippable(groupsDir, None)
-      allGroupIDs     <- if (groupIds.contains(SpecialExportAll.allGroups))
-                           groupRepo.getAll().map(_.collect { case g if !g.isSystem => g.id })
-                         else (if (includeDepGroups) depGroupIds.get else Nil.succeed).map(_ ++ groupIds)
       groupLib        <- groupRepo.getFullGroupLibrary()
+      allGroupIDs     <- if (groupIds.contains(SpecialExportAll.allGroups)) {
+                           groupRepo.getAll().map(_.collect { case g if !g.isSystem => g.id })
+                         } else {
+                           (if (includeDepGroups) depGroupIds.get else Nil.succeed)
+                             .map(deps => deps.filter(groupLib.allGroups.contains) ++ groupIds)
+                         }
+      visibleNodes    <- nodeFactRepo.getVisibleNodes()
       groupDir         = root + "/" + GROUPS_DIR
-      groupsZip       <- getGroupLibZippable(allGroupIDs, groupDir, usedNames, rootDirName, groupLib)
+      groupsZip       <- getGroupLibZippable(allGroupIDs, groupDir, usedNames, rootDirName, groupLib, visibleNodes)
       // directives need access to technique, but we don't want to look up several time the same one
       techniques      <- Ref.Synchronized.make(Map.empty[TechniqueId, (Chunk[TechniqueCategoryName], Technique)])
 
@@ -837,12 +865,14 @@ class ZipArchiveBuilderService(
                                case (_, (fat, d)) if !d.isSystem => ActiveDirective(fat.toActiveTechnique(), d)
                              })
                          } else {
-                           ZIO
-                             .foreach(directiveIds ++ depDirectives) { directiveId =>
-                               configRepo
-                                 .getDirective(directiveId)
-                                 .notOptional(s"Directive with id ${directiveId.serialize} was not found in Rudder")
-                             }
+                           for {
+                             requested <- ZIO.foreach(directiveIds) { directiveId =>
+                                            configRepo
+                                              .getDirective(directiveId)
+                                              .notOptional(s"Directive with id ${directiveId.serialize} was not found in Rudder")
+                                          }
+                             deps      <- ZIO.foreach(depDirectives)(configRepo.getDirective(_))
+                           } yield requested ++ deps.flatten
                          }
       directivesZip   <- ZIO
                            .foreach(directives) { ad =>
@@ -865,10 +895,23 @@ class ZipArchiveBuilderService(
       // Techniques don't need name normalization, their name is already normalized
       techniquesDir    = root + "/" + TECHNIQUES_DIR
       techniquesDirZip = Zippable(techniquesDir, None)
-      allTechIds      <- if (techniqueIds.contains(SpecialExportAll.allTechniques))
-                           techniqueRepo.getAll().collect { case (id, t) if (t.policyTypes == PolicyTypes.rudderBase) => id }.succeed
-                         else (if (includeDepTechniques) techniques.get.map(_.keys) else Nil.succeed).map(_ ++ techniqueIds)
-      allTech         <- ZIO.foreach(allTechIds)(techniqueId => getTechnique(techniqueId, techniques))
+      // directives were serialized with their technique even when it is not readable, only the archived
+      // techniques are filtered
+      allTech         <- if (techniqueIds.contains(SpecialExportAll.allTechniques)) {
+                           ZIO.foreach(techniqueRepo.getAll().collect {
+                             case (id, t) if (t.policyTypes == PolicyTypes.rudderBase && isReadable(t)) => id
+                           })(getTechnique(_, techniques))
+                         } else {
+                           for {
+                             deps      <- if (includeDepTechniques) techniques.get.map(_.values.filter(t => isReadable(t._2)))
+                                          else Nil.succeed
+                             requested <- ZIO.foreach(techniqueIds) { id =>
+                                            getTechnique(id, techniques).filterOrElse(t => isReadable(t._2))(
+                                              Inconsistency(s"Technique with id ${id.serialize} was not found in Rudder").fail
+                                            )
+                                          }
+                           } yield deps ++ requested
+                         }
       // start by zipping categories after having dedup them
       techCats         = allTech.collect { case (c, t) => (c, t.id.version) }.toSeq
       techCatsZip     <- getTechniqueCategoryZippable(techniquesDir, techCats)
@@ -907,13 +950,16 @@ final case class TechniqueCategoryArchive(
     category: NonEmptyChunk[String]
 )
 
-final case class TechniqueInfo(id: TechniqueId, name: String, kind: TechniqueType)
+// `security` is the tag the technique descriptor declares, the one the technique library will read
+final case class TechniqueInfo(id: TechniqueId, name: String, kind: TechniqueType, security: Option[SecurityTag])
 
 final case class TechniqueArchive(
     technique: TechniqueInfo,
     category:  Chunk[String],
     files:     Chunk[(String, Array[Byte])]
-)
+) {
+  def toFiles: TechniqueVersionFiles = TechniqueVersionFiles(technique.id, category, technique.security, files)
+}
 final case class DirectiveArchive(
     technique: TechniqueName,
     directive: Directive
@@ -961,8 +1007,8 @@ final case class RuleCategoryArchive(
   }
 
   def toRuleCategory: RuleCategory = {
-    // Root RuleCategory is system, so upon transformation the root is system
-    this.transformInto[RuleCategory].copy(isSystem = true)
+    // only the root rule category is system: a category the archive creates or moves is not
+    this.transformInto[RuleCategory].modify(_.isSystem).setTo(id == Constants.ROOT_RULE_CATEGORY)
   }
 }
 object RuleCategoryArchive {
@@ -1063,7 +1109,6 @@ class ZipArchiveReaderImpl(
     cmdbQueryParser: CmdbQueryParser,
     techniqueParser: TechniqueParser
 ) extends ZipArchiveReader {
-  import com.softwaremill.quicklens.*
 
   // we must avoid to eagerly match "ncf_techniques" as "techniques" but still accept when it starts by "techniques" without /
   val techniqueCatsRegex: Regex = """(.*/|)techniques/(.+category.json)""".r
@@ -1160,7 +1205,7 @@ class ZipArchiveReaderImpl(
           for {
             tech <- yaml.fromYaml[YTechnique].toIO
             _    <- checkYamlIdMatchesPath(basePath, tech, id)
-            _    <- optTech.set(Some(TechniqueInfo(id, tech.name, TechniqueType.Yaml)))
+            _    <- optTech.set(Some(TechniqueInfo(id, tech.name, TechniqueType.Yaml, tech.security)))
           } yield (name, content)
 
         case TechniqueType.Metadata.name =>
@@ -1168,7 +1213,7 @@ class ZipArchiveReaderImpl(
             xml  <- IOResult.attempt(XmlSafe.load(new ByteArrayInputStream(content)))
             tech <- techniqueParser.parseXml(xml, id).toIO
             _    <- optTech.update {
-                      case None    => Some(TechniqueInfo(tech.id, tech.name, TechniqueType.Metadata))
+                      case None    => Some(TechniqueInfo(tech.id, tech.name, TechniqueType.Metadata, tech.security))
                       case Some(x) => Some(x) // ignore, we may already found a technique.yml
                     }
           } yield (name, content)
@@ -1483,153 +1528,56 @@ trait SaveArchiveService {
   def save(archive: PolicyArchive, mergePolicy: MergePolicy)(implicit qc: QueryContext): IOResult[Unit]
 }
 
-object SaveArchiveServicebyRepo {
-
-  /*
-   * Create the resource diff between the archive technique and the corresponding path
-   * (assumed to be the technique base directory, ie ../category/1.0/techniqueId).
-   * If file does not exists, everything is marked as "new", including the base directory.
-   */
-  def buildDiff(t: TechniqueArchive, techniqueBaseDirectory: File): IOResult[Chunk[ResourceFile]] = {
-    for {
-      // path ot 't' are relative to technique. Files we need to add as new in the end
-      addedRef <- Ref.make(Chunk.fromIterable(t.files.map(_._1)))
-      diffRef  <- Ref.make(Chunk[ResourceFile]())
-      // get all file path (relative to technique dir)
-      existing <- IOResult.attempt {
-                    if (techniqueBaseDirectory.exists) {
-                      techniqueBaseDirectory
-                        .collectChildren(!_.isDirectory) // we don't have directories in the archive, only files
-                        .to(Chunk)
-                        .map(_.pathAsString.replaceFirst("\\Q" + techniqueBaseDirectory.pathAsString + "/\\E", ""))
-                    } else { // technique or technique version does not exists
-                      Chunk.empty
-                    }
-                  }
-      _        <- ZIO.foreachDiscard(existing) { e =>
-                    for {
-                      keep <- addedRef.modify(a => {
-                                if (a.contains(e)) {
-                                  (true, a.filterNot(_ == e))
-                                } else {
-                                  (false, a)
-                                }
-                              })
-                      _    <- diffRef.update(_ :+ ResourceFile(e, if (keep) ResourceFileState.Modified else ResourceFileState.Deleted))
-                    } yield ()
-                  }
-      added    <- addedRef.get.map(_.map(ResourceFile(_, ResourceFileState.New)))
-      updated  <- diffRef.get
-    } yield added ++ updated
-  }
-
-}
-
 /*
  * This implementation does not check for possible conflicts and just
  * overwrite existing policies if updates are available in the archive.
  */
 class SaveArchiveServicebyRepo(
-    techniqueArchiver:   TechniqueArchiverImpl,
-    techniqueReader:     TechniqueReader,
-    roDirectiveRepos:    RoDirectiveRepository,
-    woDirectiveRepos:    WoDirectiveRepository,
-    roGroupRepos:        RoNodeGroupRepository,
-    woGroupRepos:        WoNodeGroupRepository,
-    roRuleRepos:         RoRuleRepository,
-    woRuleRepos:         WoRuleRepository,
-    roRuleCategoryRepos: RoRuleCategoryRepository,
-    woRuleCategoryRepos: WoRuleCategoryRepository,
-    techLibUpdate:       UpdateTechniqueLibrary,
-    asyncDeploy:         SimpleActor[AutomaticStartDeployment],
-    uuidGen:             StringUuidGenerator
+    techniqueArchiver:       TechniqueArchiverImpl,
+    techniqueWriter:         TechniqueWriter & TechniqueFilesWriteDecider,
+    techniqueCategoryWriter: TechniqueCategoryWriter & TechniqueCategoryWriteDecider,
+    techniqueReader:         TechniqueReader,
+    techniqueRepo:           TechniqueRepository,
+    roDirectiveRepos:        RoDirectiveRepository,
+    woDirectiveRepos:        WoDirectiveRepository & DirectiveWriteDecider,
+    roGroupRepos:            RoNodeGroupRepository,
+    woGroupRepos:            WoNodeGroupRepository & NodeGroupWriteDecider,
+    roRuleRepos:             RoRuleRepository,
+    woRuleRepos:             WoRuleRepository & RuleWriteDecider,
+    roRuleCategoryRepos:     RoRuleCategoryRepository,
+    woRuleCategoryRepos:     WoRuleCategoryRepository & RuleCategoryWriteDecider,
+    techLibUpdate:           UpdateTechniqueLibrary,
+    asyncDeploy:             SimpleActor[AutomaticStartDeployment],
+    uuidGen:                 StringUuidGenerator,
+    checkTenant:             TenantCheckLogic,
+    // the nodes an actor can see, to compare a stored group with the one of the archive
+    visibleNodes:            QueryContext ?=> IOResult[VisibleNodes]
 ) extends SaveArchiveService {
 
   val GroupRootId = Constants.ROOT_GROUP_CATEGORY
 
-  def saveTechniqueCat(eventMetadata: EventMetadata, a: TechniqueCategoryArchive): IOResult[Unit] = {
-    val catPath = a.category.toList
-
+  def saveTechniqueCat(a: TechniqueCategoryArchive)(using cc: ChangeContext): IOResult[Unit] = {
     ApplicationLoggerPure.Archive.debug(
-      s"Adding technique category from archive: '${a.metadata.name}' (${catPath.mkString("/")}/category.xml)"
+      s"Adding technique category from archive: '${a.metadata.name}' (${a.category.mkString("/")}/category.xml)"
     ) *>
-    techniqueArchiver
-      .saveTechniqueCategory(
-        catPath,
-        a.metadata,
-        eventMetadata.modId,
-        eventMetadata.actor,
-        eventMetadata.msg.getOrElse(s"Update technique category '${catPath.mkString("/")}' from archive import")
-      )
-      .unit
+    techniqueCategoryWriter.saveCategory(a.category, a.metadata)
   }
 
-  /*
-   * Saving a techniques:
-   * - override all files that are coming from archive
-   * - see if there's other file present - delete them
-   * - commit
-   */
-  def saveTechnique(eventMetadata: EventMetadata, t: TechniqueArchive): IOResult[Unit] = {
-    val techniqueDir = File(
+  // the directory of a technique version in the technique library
+  private def techniqueDirectory(t: TechniqueArchive): File = {
+    File(
       techniqueArchiver.gitRepo.rootDirectory.pathAsString + "/" + techniqueArchiver.relativePath + "/" + t.category.mkString(
         "/"
       ) + "/" + t.technique.id.serialize
     )
-
-    for {
-      _    <- ApplicationLoggerPure.Archive.debug(
-                s"Adding technique from archive: '${t.technique.name}' (${techniqueDir.pathAsString})"
-              )
-      diff <- SaveArchiveServicebyRepo.buildDiff(t, techniqueDir)
-      // now, actually delete files marked so
-      _    <- ApplicationLoggerPure.Archive.trace {
-                val deleted = diff.collect {
-                  case f if (f.state == ResourceFileState.Deleted) => f.path
-                }.toList match {
-                  case Nil => "none"
-                  case l   => l.mkString(", ")
-                }
-                s"Deleting technique files for technique '${t.technique.id.serialize}': ${deleted}"
-              }
-      _    <- ZIO.foreachDiscard(diff) { u =>
-                if (u.state == ResourceFileState.Deleted) {
-                  IOResult.attempt(File(techniqueDir.pathAsString + "/" + u.path).delete()).catchSome {
-                    case SystemError(_, _: NoSuchFileException) => ZIO.unit
-                  }
-                } else ZIO.unit
-              }
-      // now, write new/updated files
-      _    <- ApplicationLoggerPure.Archive.trace(
-                s"Writing for commit files for technique '${t.technique.id.serialize}': ${t.files.map(_._1).mkString(", ")} "
-              )
-      _    <- ZIO.foreachDiscard(t.files) {
-                case (p, bytes) =>
-                  val f = File(techniqueDir.pathAsString + "/" + p)
-                  IOResult.attempt {
-                    f.parent.createDirectoryIfNotExists(createParents =
-                      true
-                    ) // for when the technique, or subdirectories for resources are not existing yet
-                    f.writeBytes(bytes.iterator)
-                  }
-              }
-      // finally commit
-      _    <- techniqueArchiver.saveTechnique(
-                t.technique.id,
-                t.category,
-                diff,
-                eventMetadata.modId,
-                eventMetadata.actor,
-                eventMetadata.msg.getOrElse(s"Committing technique '${t.technique.id.serialize}' from archive")
-              )
-
-    } yield ()
   }
 
-  def saveDirective(eventMetadata: EventMetadata, d: DirectiveArchive): IOResult[Unit] = {
-    // archive import is a system-level operation, see all tenants
-    given cc: ChangeContext =
-      ChangeContext.newFor(eventMetadata.actor, TenantAccessGrant.All, eventMetadata.msg).withModId(eventMetadata.modId)
+  def saveTechnique(t: TechniqueArchive)(using cc: ChangeContext): IOResult[Unit] = {
+    ApplicationLoggerPure.Archive.debug(s"Adding technique from archive: '${t.technique.name}' (${t.technique.id.serialize})") *>
+    techniqueWriter.writeTechniqueFiles(t.toFiles)
+  }
+
+  def saveDirective(d: DirectiveArchive)(using cc: ChangeContext): IOResult[Unit] = {
     for {
       at <-
         roDirectiveRepos
@@ -1640,10 +1588,37 @@ class SaveArchiveServicebyRepo(
       _  <- woDirectiveRepos.saveDirective(at.id, d.directive)
     } yield ()
   }
+
+  // the category of a group category of the archive is the one of its parent directory, the root if none
+  private def parentOf(cat: GroupCategoryArchive, catMap: Map[String, NodeGroupCategoryId]): NodeGroupCategoryId = {
+    catMap.get(File(cat.catPath).parent.pathAsString) match {
+      case Some(p) => p
+      case None    => GroupRootId
+    }
+  }
+
+  /*
+   * A group category the import creates. The archive does not hold the tag of a group category, so a creation gets
+   * the actor's writable tenants and an update keeps the stored tag.
+   */
+  private def newGroupCategory(id: NodeGroupCategoryId, name: String, description: String)(using
+      cc: ChangeContext
+  ): NodeGroupCategory = {
+    NodeGroupCategory(id, name, description, Nil, Nil, isSystem = false, security = cc.accessGrant.restrictToWrite.toSecurityTag)
+  }
+
+  private def toGroupCategory(cat: GroupCategoryArchive)(using cc: ChangeContext): NodeGroupCategory = {
+    newGroupCategory(NodeGroupCategoryId(cat.category.id), cat.category.name, cat.category.description)
+  }
+
+  // archives exported before Rudder 9 may miss the category of a group: it is created at the root, named by its id
+  private def missingGroupCategory(id: NodeGroupCategoryId)(using cc: ChangeContext): NodeGroupCategory = {
+    newGroupCategory(id, id.value, "")
+  }
+
   def saveGroupCat(
-      eventMetadata: EventMetadata,
-      cat:           GroupCategoryArchive,
-      catMap:        Map[String, NodeGroupCategoryId]
+      cat:    GroupCategoryArchive,
+      catMap: Map[String, NodeGroupCategoryId]
   )(implicit cc: ChangeContext): IOResult[Unit] = {
     for {
       _       <- ApplicationLoggerPure.Archive.debug(s"Adding group category from archive: '${cat.category.name}' (${cat.category.id})")
@@ -1651,21 +1626,9 @@ class SaveArchiveServicebyRepo(
        * Categories are sorted by parents-first in the archive, so we are sure at that
        * point that at least all parents exists. But perhaps not that one.
        */
-      id       = NodeGroupCategoryId(cat.category.id)
-      exists  <- roGroupRepos.categoryExists(id)(using cc.toQC)
-      parentId = catMap.get(File(cat.catPath).parent.pathAsString) match {
-                   case Some(p) => p
-                   case None    => GroupRootId
-                 }
-      category = NodeGroupCategory(
-                   id,
-                   cat.category.name,
-                   cat.category.description,
-                   Nil,
-                   Nil,
-                   isSystem = false,
-                   security = cc.accessGrant.restrictToWrite.toSecurityTag
-                 )
+      category = toGroupCategory(cat)
+      exists  <- roGroupRepos.categoryExists(category.id)(using cc.toQC)
+      parentId = parentOf(cat, catMap)
       _       <- if (exists) {
                    woGroupRepos.saveGroupCategory(category, parentId)
                  } else {
@@ -1674,27 +1637,11 @@ class SaveArchiveServicebyRepo(
     } yield ()
   }
 
-  def saveGroup(g: GroupArchive)(implicit cc: ChangeContext):                    IOResult[Unit] = {
+  def saveGroup(g: GroupArchive)(implicit cc: ChangeContext): IOResult[Unit] = {
     for {
       _ <- ApplicationLoggerPure.Archive.debug(s"Adding group from archive: '${g.group.name}' (${g.group.id.serialize})")
-      // normally, at that point the category of the group exists because we took care to create them before.
-      // But we used to have a bug where categories where not exported, so until Rudder 9 we need to check for that
-      // if category of group doesn't exist, we need to create one using the UUID as name
       c <- roGroupRepos.categoryExists(g.category)(using cc.toQC)
-      _ <- ZIO.when(!c) {
-             woGroupRepos.addGroupCategoryToCategory(
-               NodeGroupCategory(
-                 g.category,
-                 g.category.value,
-                 "",
-                 Nil,
-                 Nil,
-                 isSystem = false,
-                 security = cc.accessGrant.restrictToWrite.toSecurityTag
-               ),
-               GroupRootId
-             )
-           }
+      _ <- ZIO.when(!c)(woGroupRepos.addGroupCategoryToCategory(missingGroupCategory(g.category), GroupRootId))
       // now we can check if we create a new group or update one
       x <- roGroupRepos.getNodeGroupOpt(g.group.id)(using cc.toQC)
       _ <- x match {
@@ -1710,105 +1657,311 @@ class SaveArchiveServicebyRepo(
            }
     } yield ()
   }
-  def saveRuleCategory(eventMetadata: EventMetadata, r: RuleCategoryArchive):    IOResult[Unit] = {
-    // archive import is a system-level operation, see all tenants
-    given cc: ChangeContext =
-      ChangeContext.newFor(eventMetadata.actor, TenantAccessGrant.All, eventMetadata.msg).withModId(eventMetadata.modId)
-    roRuleCategoryRepos.getRootCategory()(using cc.toQC).flatMap { root =>
-      val newRoot  = r.toRuleCategory
-      val parents  = r.parentCategories
-      val children = r.childCategories
-      def recSave(c: RuleCategoryArchive, created: Ref[Set[RuleCategoryId]]): IOResult[Unit] = {
-        def needsCreate    = !root.contains(c.id) && newRoot.contains(c.id)
-        val hasSameParents = root.findParents(c.id).map(_.map(_.id)) == newRoot.findParents(c.id).map(_.map(_.id))
-        def alreadyExists  = (id: RuleCategoryId) => created.get.map(_.contains(id))
-        if (c.id == root.id || hasSameParents) {
-          ZIO.unit
-        } else {
-          // create starting from the greatest parent
-          ZIO.foreach(parents.get(c))(recSave(_, created)) *>
-          (if (needsCreate) {
-             ZIO.unlessZIODiscard(alreadyExists(c.id))(
-               woRuleCategoryRepos.create(
-                 c.toRuleCategory,
-                 parents.get(c).fold(newRoot.id)(_.id)
-               ) *> created.update(_ + c.id) *>
-               ApplicationLoggerPure.Archive.trace(
-                 s"Created rule category parent from archive: '${c.name}' (${c.id.value})"
-               )
-             )
-           } else {
-             woRuleCategoryRepos.updateAndMove(
-               c.toRuleCategory,
-               parents.get(c).fold(newRoot.id)(_.id)
-             ) *> ApplicationLoggerPure.Archive.trace(
-               s"Moved rule category parent from archive: '${c.name}' (${c.id.value}) to ${parents(c).id}"
-             )
-           })
-        }
-      }
-      for {
-        created <- Ref.make(Set.empty[RuleCategoryId])
-        _       <- ZIO.foreachDiscard(children.values)(recSave(_, created))
-      } yield ()
+
+  // a category of the archive is written when it is new or when its parents changed
+  private def hasSameParents(stored: RuleCategory, archived: RuleCategory, id: RuleCategoryId): Boolean = {
+    stored.findParents(id).map(_.map(_.id)) == archived.findParents(id).map(_.map(_.id))
+  }
+
+  // a rule category write decided by `authorize`
+  private enum RuleCategoryWrite {
+    case Create(category: RuleCategory, into: RuleCategoryId)
+    case Move(category: RuleCategory, into: RuleCategoryId)
+  }
+
+  private def saveRuleCategory(w: RuleCategoryWrite)(using cc: ChangeContext): IOResult[Unit] = {
+    w match {
+      case RuleCategoryWrite.Create(c, into) =>
+        woRuleCategoryRepos.create(c, into) *>
+        ApplicationLoggerPure.Archive.trace(s"Created rule category from archive: '${c.name}' (${c.id.value})")
+      case RuleCategoryWrite.Move(c, into)   =>
+        woRuleCategoryRepos.updateAndMove(c, into) *>
+        ApplicationLoggerPure.Archive.trace(s"Moved rule category from archive: '${c.name}' (${c.id.value}) to ${into.value}")
     }
   }
-  def saveRule(eventMetadata: EventMetadata, mergePolicy: MergePolicy, r: Rule): IOResult[Unit] = {
-    // archive import is a system-level operation, see all tenants
-    given cc: ChangeContext =
-      ChangeContext.newFor(eventMetadata.actor, TenantAccessGrant.All, eventMetadata.msg).withModId(eventMetadata.modId)
+
+  // if merge policy asks for that, the rule keeps the stored targets, so that it uses the groups meaning
+  // something in that instance
+  private def ruleToSave(r: Rule, stored: Option[Rule], mergePolicy: MergePolicy): Rule = {
+    stored match {
+      case Some(s) if (mergePolicy == MergePolicy.KeepRuleTargets || mergePolicy == MergePolicy.IgnoreSourceTargets) =>
+        r.modify(_.targets).setTo(s.targets)
+      case None if (mergePolicy == MergePolicy.IgnoreSourceTargets)                                                  =>
+        r.modify(_.targets).setTo(Set())
+      case _                                                                                                         => r
+    }
+  }
+
+  def saveRule(mergePolicy: MergePolicy, r: Rule)(using cc: ChangeContext): IOResult[Unit] = {
     for {
       _ <- ApplicationLoggerPure.Archive.debug(s"Adding rule from archive: '${r.name}' (${r.id.serialize})")
       x <- roRuleRepos.getOpt(r.id)(using cc.toQC)
       _ <- x match {
-             case Some(value) =>
-               // if merge policy asks for that, update rule from archive with existing groups before saving so
-               // that the rules use the actual groups meaning something in that instance.
-               val ruleToSave = {
-                 if (mergePolicy == MergePolicy.KeepRuleTargets || mergePolicy == MergePolicy.IgnoreSourceTargets) {
-                   r.copy(targets = value.targets)
-                 } else r
-               }
-               woRuleRepos.update(ruleToSave)
-             case None        =>
-               val ruleToSave = if (mergePolicy == MergePolicy.IgnoreSourceTargets) {
-                 r.copy(targets = Set())
-               } else r
-               woRuleRepos.create(ruleToSave)
+             case Some(value) => woRuleRepos.update(ruleToSave(r, Some(value), mergePolicy))
+             case None        => woRuleRepos.create(ruleToSave(r, None, mergePolicy))
            }
     } yield ()
+  }
+
+  /*
+   * ----- authorization of a whole archive, before the first write -----
+   *
+   * An archive is imported entirely or not at all: the tenant repositories decide every object it writes before the
+   * first write (`decide*`), and the import is refused with every refusal at once.
+   * An object identical to the stored one as the actor sees it (what an export would give it) is not a write: it is
+   * left out, so that it needs no write right. Stored objects are read here with the actor's context.
+   * The containers the archive creates are given to the deciders as `pending`, with the tag they are written with.
+   */
+
+  // only an object the actor can read may be found unchanged: an import must not tell the content of the others
+  private def readable[A: HasSecurityTag](a: A)(using cc: ChangeContext): Boolean = {
+    checkTenant.check(a)(using summon[HasSecurityTag[A]], cc.toQC).isDefined
+  }
+
+  // the archived object is the stored one as the actor sees it: tags are compared reduced to the tenants the actor
+  // sees, on both sides, as an export may or may not have reduced it
+  private def unchanged[A: HasSecurityTag](stored: A, archived: A)(using cc: ChangeContext): Boolean = {
+    def seen(a: A): A = a.updateSecurityContext(cc.accessGrant.visibleSecurityTag(a.security))
+    readable(stored) && seen(stored) == seen(archived)
+  }
+
+  private def checkDirective(d: DirectiveArchive, pending: TechniqueName => Option[DestinationContainer])(using
+      cc: ChangeContext
+  ): IOResult[Option[DirectiveArchive]] = {
+    roDirectiveRepos.getActiveTechniqueAndDirective(d.directive.id)(using cc.toQC).flatMap {
+      case Some((_, s)) if (unchanged(s, d.directive)) => None.succeed
+      case _                                           => woDirectiveRepos.decideSaveDirective(d.directive, d.technique, pending).as(Some(d))
+    }
+  }
+
+  // the stored category with the id of its parent; a parent the actor can not read makes it changed
+  private def storedGroupCategory(id: NodeGroupCategoryId)(using
+      cc: ChangeContext
+  ): IOResult[Option[(NodeGroupCategory, Option[NodeGroupCategoryId])]] = {
+    roGroupRepos.categoryExists(id)(using cc.toQC).flatMap {
+      case false => None.succeed
+      case true  =>
+        roGroupRepos
+          .getGroupCategory(id)(using cc.toQC)
+          .zip(roGroupRepos.getParentGroupCategory(id)(using cc.toQC).map(_.id).option)
+          .map(Some(_))
+    }
+  }
+
+  private def checkGroupCat(
+      cat:     GroupCategoryArchive,
+      catMap:  Map[String, NodeGroupCategoryId],
+      pending: NodeGroupCategoryId => Option[DestinationContainer]
+  )(using cc: ChangeContext): IOResult[Option[GroupCategoryArchive]] = {
+    val category = toGroupCategory(cat)
+    val parentId = parentOf(cat, catMap)
+    storedGroupCategory(category.id).flatMap {
+      case Some((s, p)) if (s.name == category.name && s.description == category.description && p.contains(parentId)) =>
+        None.succeed
+      case _                                                                                                          =>
+        woGroupRepos.decideSaveGroupCategory(category, parentId, pending).as(Some(cat))
+    }
+  }
+
+  private def checkGroup(
+      g:       GroupArchive,
+      visible: VisibleNodes,
+      pending: NodeGroupCategoryId => Option[DestinationContainer]
+  )(using cc: ChangeContext): IOResult[Option[GroupArchive]] = {
+    def members(g: NodeGroup): NodeGroup = g.modify(_.serverList).using(VisibleNodes.restrict(visible, _))
+    roGroupRepos.getNodeGroupOpt(g.group.id)(using cc.toQC).flatMap {
+      case Some((s, c)) if (c == g.category && unchanged(members(s), members(g.group))) => None.succeed
+      case _                                                                            =>
+        woGroupRepos.decideSaveGroup(g.group, g.category, pending).as(Some(g))
+    }
+  }
+
+  // the categories under `c`, each with the id of its parent, parents first
+  private def withParents(c: RuleCategoryArchive): List[(RuleCategoryArchive, RuleCategoryId)] = {
+    c.children.flatMap(child => (child, c.id) :: withParents(child))
+  }
+
+  /*
+   * A category of the archive is written when it is new (created) or when its parents changed (moved), in
+   * parents-first order. `visibleRoot` is the tree as the actor reads it.
+   * A stored category is found with `get`, as the visible tree misses the ones under a category the actor can not see.
+   */
+  private def checkRuleCategories(
+      r:           RuleCategoryArchive,
+      visibleRoot: RuleCategory,
+      pending:     RuleCategoryId => Option[DestinationContainer]
+  )(using cc: ChangeContext): IOResult[List[RuleCategoryWrite]] = {
+    val newRoot = r.toRuleCategory
+    withParents(r)
+      .filter(_._1.id != visibleRoot.id)
+      .accumulate {
+        case (c, parentId) =>
+          val category = c.toRuleCategory
+          visibleRoot.find(c.id).toOption match {
+            case Some((s, _)) if (readable(s) && hasSameParents(visibleRoot, newRoot, c.id)) => None.succeed
+            case _                                                                           =>
+              for {
+                _      <- woRuleCategoryRepos.decideSaveRuleCategory(category, parentId, pending)
+                stored <- roRuleCategoryRepos.get(c.id)(using cc.toQC)
+              } yield Some(
+                stored.fold(RuleCategoryWrite.Create(category, parentId))(_ => RuleCategoryWrite.Move(category, parentId))
+              )
+          }
+      }
+      .map(_.flatten)
+  }
+
+  private def checkRule(r: Rule, mergePolicy: MergePolicy, pending: RuleCategoryId => Option[DestinationContainer])(using
+      cc: ChangeContext
+  ): IOResult[Option[Rule]] = {
+    roRuleRepos.getOpt(r.id)(using cc.toQC).flatMap { stored =>
+      val toSave = ruleToSave(r, stored, mergePolicy)
+      stored match {
+        case Some(s) if (unchanged(s, toSave)) => None.succeed
+        case _                                 => woRuleRepos.decideSaveRule(toSave, pending).as(Some(r))
+      }
+    }
+  }
+
+  // a technique category can not move: its id is its path
+  private def checkTechniqueCat(a: TechniqueCategoryArchive, pending: String => Option[DestinationContainer])(using
+      cc: ChangeContext
+  ): IOResult[Option[TechniqueCategoryArchive]] = {
+    for {
+      id     <- TechniqueCategoryId.parse(a.category.mkString("/")).toIO
+      stored <- TenantScopedTechniqueWriter.storedCategory(techniqueRepo, id)(using cc.toQC)
+      res    <- stored match {
+                  case Some(s) if (unchanged(s, a.metadata)) => None.succeed
+                  case _                                     =>
+                    techniqueCategoryWriter.decideSaveTechniqueCategory(a.category, a.metadata, pending).as(Some(a))
+                }
+    } yield res
+  }
+
+  /*
+   * The files of the archive are those of the technique library. The generated files of a YAML technique are not
+   * archived, so they do not make it changed.
+   */
+  private def sameFiles(t: TechniqueArchive): IOResult[Boolean] = {
+    val dir = techniqueDirectory(t)
+    TechniqueWriterImpl.buildDiff(t.toFiles, dir).flatMap { diff =>
+      val onlyGenerated = diff.forall {
+        case ResourceFile(path, ResourceFileState.Deleted) =>
+          t.technique.kind == TechniqueType.Yaml && TechniqueFiles.Generated.all.contains(path)
+        case ResourceFile(_, ResourceFileState.New)        => false
+        case _                                             => true
+      }
+      if (!onlyGenerated) false.succeed
+      else {
+        IOResult.attempt(t.files.forall {
+          case (p, bytes) => java.util.Arrays.equals(File(dir.pathAsString + "/" + p).byteArray, bytes)
+        })
+      }
+    }
+  }
+
+  // the versions of a technique name are one object for the law, see `TenantScopedTechniqueWriter.storedTechnique`
+  private def checkTechnique(t: TechniqueArchive, pending: String => Option[DestinationContainer])(using
+      cc: ChangeContext
+  ): IOResult[Option[TechniqueArchive]] = {
+    for {
+      stored <- TenantScopedTechniqueWriter.storedTechnique(techniqueRepo, t.technique.id.name)(using cc.toQC)
+      same   <- if (stored.exists(readable(_))) sameFiles(t) else false.succeed
+      res    <- if (same) None.succeed else techniqueWriter.decideWriteTechniqueFiles(t.toFiles, pending).as(Some(t))
+    } yield res
+  }
+
+  // what an authorized archive writes: rule categories are written as decided, not from the archive tree
+  final private case class ArchiveWrites(archive: PolicyArchive, ruleCategories: List[RuleCategoryWrite])
+
+  /*
+   * Decide every object of the archive, and give back the archive restricted to the objects that are written.
+   */
+  private def authorize(archive: PolicyArchive, mergePolicy: MergePolicy)(using cc: ChangeContext): IOResult[ArchiveWrites] = {
+    val catMap = archive.groupCats.map(c => (c.catPath, NodeGroupCategoryId(c.category.id))).toMap
+
+    // the containers the archive creates, with the tag they are written with
+    val techniqueCats   = archive.techniqueCats.map(a => (a.category.mkString("/"), DestinationContainer.of(a.metadata))).toMap
+    // a new technique gets its active technique, with the tag the technique declares
+    val activeTechnique = archive.techniques.map(t => (t.technique.id.name, DestinationContainer.of(t.toFiles))).toMap
+    val groupCats       =
+      archive.groupCats.map(c => (NodeGroupCategoryId(c.category.id), DestinationContainer.of(toGroupCategory(c)))).toMap
+    // `saveGroup` creates the category of a group when it is missing
+    def groupCategory(id: NodeGroupCategoryId): Option[DestinationContainer] = {
+      Some(groupCats.getOrElse(id, DestinationContainer.of(missingGroupCategory(id))))
+    }
+    val ruleCats =
+      archive.ruleCats.flatMap(withParents).map { case (c, _) => (c.id, DestinationContainer.of(c.toRuleCategory)) }.toMap
+
+    for {
+      visible     <- visibleNodes(using cc.toQC)
+      visibleRoot <- roRuleCategoryRepos.getRootCategory()(using cc.toQC)
+      techCats    <- archive.techniqueCats.accumulateNEL(checkTechniqueCat(_, techniqueCats.get)).either
+      techniques  <- archive.techniques.accumulateNEL(checkTechnique(_, techniqueCats.get)).either
+      directives  <- archive.directives.accumulateNEL(checkDirective(_, activeTechnique.get)).either
+      groupCatsW  <- archive.groupCats.accumulateNEL(checkGroupCat(_, catMap, groupCats.get)).either
+      groups      <- archive.groups.accumulateNEL(checkGroup(_, visible, groupCategory)).either
+      ruleCatsW   <- archive.ruleCats.accumulateNEL(checkRuleCategories(_, visibleRoot, ruleCats.get)).either
+      rules       <- archive.rules.accumulateNEL(checkRule(_, mergePolicy, ruleCats.get)).either
+      refusals     = List(techCats, techniques, directives, groupCatsW, groups, ruleCatsW, rules).flatMap(
+                       _.left.toOption.toList.flatMap(_.toList)
+                     )
+      _           <- NonEmptyList.fromList(refusals) match {
+                       case None      => ZIO.unit
+                       case Some(nel) =>
+                         Chained(s"Archive '${archive.metadata.filename}' can not be imported, nothing was written", Accumulated(nel)).fail
+                     }
+    } yield {
+      def kept[A](r: Either[?, List[Option[A]]]): Chunk[A] = Chunk.fromIterable(r.toOption.toList.flatten.flatten)
+      val written = archive
+        .modify(_.techniqueCats)
+        .setTo(kept(techCats))
+        .modify(_.techniques)
+        .setTo(kept(techniques))
+        .modify(_.directives)
+        .setTo(kept(directives))
+        .modify(_.groupCats)
+        .setTo(kept(groupCatsW))
+        .modify(_.groups)
+        .setTo(kept(groups))
+        .modify(_.rules)
+        .setTo(kept(rules))
+      ArchiveWrites(written, ruleCatsW.toOption.toList.flatten.flatten)
+    }
   }
 
   /*
    * For rules/directives/groups, we build a change request & commit it.
    * For techniques, we just write them in fs, commit, reload tech lib.
    * Starts with techniques then other things.
+   * Everything is written in the actor's change context, once the whole archive is authorized.
    */
   override def save(archive: PolicyArchive, mergePolicy: MergePolicy)(implicit qc: QueryContext): IOResult[Unit] = {
     implicit val cc: ChangeContext =
       qc.newCC(Some(s"Importing archive '${archive.metadata.filename}'"), Some(ModificationId(uuidGen.newUuid)))
-    val eventMetadata = cc.transformInto[EventMetadata]
     for {
-      _ <- ZIO.foreach(archive.techniqueCats)(saveTechniqueCat(eventMetadata, _))
-      _ <- ZIO.foreach(archive.techniques)(saveTechnique(eventMetadata, _))
+      writes <- authorize(archive, mergePolicy)
+      toWrite = writes.archive
+      _      <- ZIO.foreach(toWrite.techniqueCats)(saveTechniqueCat(_))
+      _      <- ZIO.foreach(toWrite.techniques)(saveTechnique(_))
       // update technique lib, regenerate policies now since we need to have the possible new techniques available
       // for directives below
-      _ <- ZIO.when(archive.techniques.nonEmpty) {
-             techLibUpdate
-               .update()
-               .toIO
-               .chainError(
-                 s"An error occurred during technique update after import of archive"
-               )
-           }
-      _ <- ZIO.foreach(archive.directives)(saveDirective(eventMetadata, _))
+      _      <- ZIO.when(toWrite.techniques.nonEmpty) {
+                  techLibUpdate
+                    .update()
+                    .toIO
+                    .chainError(
+                      s"An error occurred during technique update after import of archive"
+                    )
+                }
+      _      <- ZIO.foreach(toWrite.directives)(saveDirective(_))
       // we need the map of all (categoryPath -> id) in the archive
-      m  = archive.groupCats.map(c => (c.catPath, NodeGroupCategoryId(c.category.id))).toMap
-      _ <- ZIO.foreach(archive.groupCats)(saveGroupCat(eventMetadata, _, m))
-      _ <- ZIO.foreach(archive.groups)(saveGroup(_))
-      _ <- ZIO.foreach(archive.ruleCats)(saveRuleCategory(eventMetadata, _))
-      _ <- ZIO.foreach(archive.rules)(saveRule(eventMetadata, mergePolicy, _))
-      _ <- IOResult.attempt(asyncDeploy ! AutomaticStartDeployment(cc.modId, cc.actor))
+      m       = archive.groupCats.map(c => (c.catPath, NodeGroupCategoryId(c.category.id))).toMap
+      _      <- ZIO.foreach(toWrite.groupCats)(saveGroupCat(_, m))
+      _      <- ZIO.foreach(toWrite.groups)(saveGroup(_))
+      _      <- ZIO.foreach(writes.ruleCategories)(saveRuleCategory(_))
+      _      <- ZIO.foreach(toWrite.rules)(saveRule(mergePolicy, _))
+      _      <- IOResult.attempt(asyncDeploy ! AutomaticStartDeployment(cc.modId, cc.actor))
     } yield ()
   }
 }

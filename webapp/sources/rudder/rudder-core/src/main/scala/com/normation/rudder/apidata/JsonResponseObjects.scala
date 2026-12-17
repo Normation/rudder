@@ -70,6 +70,7 @@ import com.normation.rudder.facts.nodes.NodeFact
 import com.normation.rudder.facts.nodes.NodeFact.ToCompat
 import com.normation.rudder.facts.nodes.NodeFactSerialisation.*
 import com.normation.rudder.facts.nodes.NodeFactSerialisation.SimpleCodec.*
+import com.normation.rudder.facts.nodes.VisibleNodes
 import com.normation.rudder.hooks.Hooks
 import com.normation.rudder.ncf.ResourceFile
 import com.normation.rudder.ncf.TechniqueParameter
@@ -2128,21 +2129,17 @@ object JsonResponseObjects {
       security = None
     )
 
-    // `visibleNodes` is the set of node ids the caller may see (from `nodeFactRepo.getNodeAndServerIds()(qc)`);
-    // `None` means "no tenant filter" (admin/system paths). We filter the serialized `nodeIds` to it so a group
-    // visible to a tenant does not leak the ids of member nodes in tenants the caller can not see.
+    // `visibleNodes` are the nodes the caller may see (`nodeFactRepo.getVisibleNodes()`). We filter the serialized
+    // `nodeIds` to it so a group visible to a tenant does not leak the ids of member nodes in tenants the caller can not see.
     def fromGroup(
         group:        NodeGroup,
         catId:        NodeGroupCategoryId,
         crId:         Option[ChangeRequestId],
-        visibleNodes: Option[Set[NodeId]]
+        visibleNodes: VisibleNodes
     )(using
         qc:           QueryContext
     ): JRGroup = {
-      val nodeIds = (visibleNodes match {
-        case None      => group.serverList
-        case Some(vis) => group.serverList.filter(vis.contains)
-      }).toList.map(_.value).sorted
+      val nodeIds = VisibleNodes.restrict(visibleNodes, group.serverList).toList.map(_.value).sorted
       group
         .into[JRGroup]
         .enableBeanGetters
@@ -2214,7 +2211,7 @@ object JsonResponseObjects {
     def fromCategory(
         cat:          FullNodeGroupCategory,
         parent:       Option[NodeGroupCategoryId],
-        visibleNodes: Option[Set[NodeId]] // caller's visible node ids for `nodeIds` filtering; None = no filter
+        visibleNodes: VisibleNodes // the caller's visible nodes, for `nodeIds` filtering
     )(using qc: QueryContext): JRFullGroupCategory = {
       cat
         .into[JRFullGroupCategory]

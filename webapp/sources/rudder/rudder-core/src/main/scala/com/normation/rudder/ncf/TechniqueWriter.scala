@@ -52,10 +52,15 @@ import com.normation.rudder.repository.EventLogRepository
 import com.normation.rudder.repository.xml.TechniqueArchiver
 import com.normation.rudder.repository.xml.TechniqueFiles
 import com.normation.rudder.tenants.ChangeContext
+import com.normation.rudder.tenants.HasSecurityTag
+import com.normation.rudder.tenants.SecurityTag
+import com.normation.rudder.tenants.TenantTagLifecycle
 import com.normation.utils.FileUtils
 import com.normation.zio.currentTimeMillis
+import com.softwaremill.quicklens.*
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
+import java.nio.file.NoSuchFileException
 import java.nio.file.Paths
 import scala.jdk.CollectionConverters.*
 import zio.*
@@ -86,6 +91,38 @@ trait TechniqueWriter {
   def writeTechniques(
       techniques: List[EditorTechnique]
   )(implicit cc: ChangeContext): IOResult[List[EditorTechnique]]
+
+  /*
+   * Write the files of a technique version as they are, delete the other files of that version, and commit.
+   * The technique library is not reloaded.
+   */
+  def writeTechniqueFiles(technique: TechniqueVersionFiles)(implicit cc: ChangeContext): IOResult[Unit]
+}
+
+/*
+ * A technique version given as the files of its directory, with paths relative to it, from an archive import.
+ * `security` is the tag its descriptor (technique.yml or metadata.xml) declares: the files are written as they are,
+ * so it is the tag the technique gets.
+ */
+final case class TechniqueVersionFiles(
+    id:       TechniqueId,
+    category: Chunk[String],
+    security: Option[SecurityTag],
+    files:    Chunk[(String, Array[Byte])]
+)
+
+object TechniqueVersionFiles {
+  given HasSecurityTag[TechniqueVersionFiles] with {
+    extension (a: TechniqueVersionFiles) {
+      override def security:                                             Option[SecurityTag]   = a.security
+      // a system technique is never written from files: the law decides on the stored technique when there is one
+      override def isSystem:                                             Boolean               = false
+      override def tenantTagLifecycle:                                   TenantTagLifecycle    = TenantTagLifecycle.Monotonic
+      override def debugId:                                              String                = a.id.debugString
+      override def updateSecurityContext(security: Option[SecurityTag]): TechniqueVersionFiles =
+        a.modify(_.security).setTo(security)
+    }
+  }
 }
 
 /**
@@ -143,6 +180,44 @@ class TechniqueWriterImpl(
       techniques: List[EditorTechnique]
   )(implicit cc: ChangeContext): IOResult[List[EditorTechnique]] = {
     ZIO.foreach(techniques)(compileArchiveTechnique(_).map(_._1))
+  }
+
+  override def writeTechniqueFiles(technique: TechniqueVersionFiles)(implicit cc: ChangeContext): IOResult[Unit] = {
+    val name = technique.id.serialize
+    for {
+      dir  <- FileUtils.sanitizePath(File(baseConfigRepoPath) / "techniques", (technique.category :+ name).toList)
+      diff <- TechniqueWriterImpl.buildDiff(technique, dir)
+      _    <- TechniqueWriterLoggerPure.trace(
+                s"Deleting technique files for technique '${name}': ${diff.collect {
+                    case ResourceFile(p, ResourceFileState.Deleted) => p
+                  }.mkString(", ")}"
+              )
+      _    <- ZIO.foreachDiscard(diff) {
+                case ResourceFile(p, ResourceFileState.Deleted) =>
+                  IOResult.attempt(File(dir.pathAsString + "/" + p).delete()).catchSome {
+                    case SystemError(_, _: NoSuchFileException) => ZIO.unit
+                  }
+                case _                                          => ZIO.unit
+              }
+      _    <- ZIO.foreachDiscard(technique.files) {
+                case (p, bytes) =>
+                  FileUtils.sanitizePath(dir, p).flatMap { f =>
+                    IOResult.attempt {
+                      // the technique, or the sub-directories of its resources, may not exist yet
+                      f.parent.createDirectoryIfNotExists(createParents = true)
+                      f.writeBytes(bytes.iterator)
+                    }
+                  }
+              }
+      _    <- archiver.saveTechnique(
+                technique.id,
+                technique.category,
+                diff,
+                cc.modId,
+                cc.actor,
+                cc.message.getOrElse(s"Committing technique '${name}' from archive")
+              )
+    } yield ()
   }
 
   ///// utility methods /////
@@ -216,6 +291,23 @@ class TechniqueWriterImpl(
 }
 
 object TechniqueWriterImpl {
+
+  /*
+   * The changes that writing `t` makes in its version directory `dir`: its files are new or modified, the other files
+   * of `dir` are deleted. Everything is new when `dir` does not exist.
+   */
+  def buildDiff(t: TechniqueVersionFiles, dir: File): IOResult[Chunk[ResourceFile]] = {
+    val written = t.files.map(_._1).toSet
+    IOResult.attempt {
+      // the files of `dir`, relative to it; the archive has no directories, only files
+      val existing = {
+        if (dir.exists) dir.collectChildren(!_.isDirectory).to(Chunk).map(f => dir.relativize(f).toString)
+        else Chunk.empty
+      }
+      t.files.collect { case (p, _) if !existing.contains(p) => ResourceFile(p, ResourceFileState.New) } ++
+      existing.map(p => ResourceFile(p, if (written.contains(p)) ResourceFileState.Modified else ResourceFileState.Deleted))
+    }
+  }
 
   /**
     * write the given EditorTechnique as YAML file in ${technique.path}/technique.yml

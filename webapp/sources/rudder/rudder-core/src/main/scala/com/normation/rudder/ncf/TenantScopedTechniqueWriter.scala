@@ -43,14 +43,20 @@ import com.normation.cfclerk.domain.TechniqueCategoryMetadata
 import com.normation.cfclerk.domain.TechniqueName
 import com.normation.cfclerk.services.TechniqueRepository
 import com.normation.errors.*
+import com.normation.rudder.repository.DestinationContainer
+import com.normation.rudder.repository.TechniqueCategoryWriteDecider
+import com.normation.rudder.repository.TechniqueFilesWriteDecider
+import com.normation.rudder.tenants.Authorized
 import com.normation.rudder.tenants.ChangeContext
 import com.normation.rudder.tenants.Container
+import com.normation.rudder.tenants.HasSecurityTag
 import com.normation.rudder.tenants.IfAbsent
 import com.normation.rudder.tenants.Lookup
 import com.normation.rudder.tenants.SecurityTag
 import com.normation.rudder.tenants.TenantCheckLogic
 import com.softwaremill.quicklens.*
 import zio.*
+import zio.syntax.*
 
 /*
  * The proxy class for techniques on FS, equivalent to TenantFiltering repository for LDAP repositories.
@@ -62,27 +68,13 @@ class TenantScopedTechniqueWriter(
     underlying:    TechniqueWriter,
     techniqueRepo: TechniqueRepository,
     checkTenant:   TenantCheckLogic
-) extends TechniqueWriter {
+) extends TechniqueWriter with TechniqueFilesWriteDecider {
 
   import com.normation.rudder.ncf.TenantScopedTechniqueWriter.*
 
-  /*
-   * A technique name owns one directory on disk, so every version of it declares the same tenants.
-   * The lookup joins them as it is done in the active technique
-   * (`TechniqueLibraryTenantSync.declaredFor`).
-   */
-  private def stored(name: String): Lookup[Technique] = {
-    ZIO.succeed(joinVersions(techniqueRepo.getByName(TechniqueName(name)).values))
-  }
+  private def stored(name: String): Lookup[Technique] = storedTechnique(techniqueRepo, TechniqueName(name))
 
-  // the category a technique is written into, as the law needs to see it
-  private def into(categoryPath: String): Container[TechniqueCategoryMetadata] = {
-    TechniqueCategoryId
-      .parse(categoryPath)
-      .toIO
-      .flatMap(techniqueRepo.getTechniqueCategory)
-      .map(c => TechniqueCategoryMetadata(c.name, c.description, c.isSystem, c.security))
-  }
+  private def into(categoryPath: String): Container[TechniqueCategoryMetadata] = categoryContainer(techniqueRepo, categoryPath)
 
   override def deleteTechnique(
       techniqueName:    String,
@@ -118,6 +110,22 @@ class TenantScopedTechniqueWriter(
     } yield written.flatten
   }
 
+  override def writeTechniqueFiles(technique: TechniqueVersionFiles)(implicit cc: ChangeContext): IOResult[Unit] = {
+    decideWriteTechniqueFiles(technique, _ => None).flatMap(_.run(t => underlying.writeTechniqueFiles(t)))
+  }
+
+  // the files are written as they are, so the law must accept the tag they declare unchanged
+  override def decideWriteTechniqueFiles(technique: TechniqueVersionFiles, pending: String => Option[DestinationContainer])(using
+      cc: ChangeContext
+  ): IOResult[Authorized[TechniqueVersionFiles]] = {
+    val categoryPath = technique.category.mkString("/")
+    for {
+      container  <- resolveCategory(techniqueRepo, categoryPath, pending)
+      authorized <- checkTenant.decideSave(technique, stored(technique.id.name.value), container)
+      _          <- declaredTagKept(technique, authorized.value)
+    } yield authorized
+  }
+
   /*
    * Writing a technique creates it when its name is free and updates it otherwise, so it is a save.
    * `manageSave` gives back the object with the tag the actor may actually give it, and that tag is the
@@ -133,6 +141,61 @@ class TenantScopedTechniqueWriter(
 }
 
 object TenantScopedTechniqueWriter {
+
+  /*
+   * An object written from files (archive import) gets the tag its files declare. The law may change the tag of an
+   * object it accepts (no tag, or tenants the actor can not give): such a declaration is refused, not rewritten.
+   */
+  private[ncf] def declaredTagKept[A: HasSecurityTag](declared: A, authorized: A)(using cc: ChangeContext): IOResult[Unit] = {
+    ZIO
+      .unless(authorized.security == declared.security) {
+        Inconsistency(
+          s"'${declared.debugId}' declares the tenants [${SecurityTag.show(declared.security)}], but '${cc.actor.name}' can only give it " +
+          s"[${SecurityTag.show(authorized.security)}]"
+        ).fail
+      }
+      .unit
+  }
+
+  /*
+   * A technique name owns one directory on disk, so every version of it declares the same tenants.
+   * The lookup joins them as it is done in the active technique
+   * (`TechniqueLibraryTenantSync.declaredFor`).
+   */
+  def storedTechnique(techniqueRepo: TechniqueRepository, name: TechniqueName): Lookup[Technique] = {
+    ZIO.succeed(joinVersions(techniqueRepo.getByName(name).values))
+  }
+
+  def storedCategory(techniqueRepo: TechniqueRepository, id: TechniqueCategoryId): Lookup[TechniqueCategoryMetadata] = {
+    techniqueRepo
+      .getTechniqueCategory(id)
+      .map(c => Some(TechniqueCategoryMetadata(c.name, c.description, c.isSystem, c.security)))
+      .catchAll(_ => ZIO.none)
+  }
+
+  /*
+   * The destination category of an import, by its path from the root: the stored one, else the one the same import
+   * creates (`pending`).
+   */
+  private[ncf] def resolveCategory(
+      techniqueRepo: TechniqueRepository,
+      categoryPath:  String,
+      pending:       String => Option[DestinationContainer]
+  ): IOResult[Container[DestinationContainer]] = {
+    TechniqueCategoryId.parse(categoryPath).toIO.flatMap { id =>
+      DestinationContainer
+        .resolve(storedCategory(techniqueRepo, id), pending(categoryPath), s"Technique category '${categoryPath}'")
+    }
+  }
+
+  // the category a technique is written into, as the law needs to see it
+  def categoryContainer(techniqueRepo: TechniqueRepository, categoryPath: String): Container[TechniqueCategoryMetadata] = {
+    TechniqueCategoryId
+      .parse(categoryPath)
+      .toIO
+      .flatMap(techniqueRepo.getTechniqueCategory)
+      .map(c => TechniqueCategoryMetadata(c.name, c.description, c.isSystem, c.security))
+  }
 
   /*
    * The versions of one technique name as a single object for the law: the last version, carrying the join
@@ -154,14 +217,10 @@ class TenantScopedTechniqueCategoryWriter(
     underlying:    TechniqueCategoryWriter,
     techniqueRepo: TechniqueRepository,
     checkTenant:   TenantCheckLogic
-) extends TechniqueCategoryWriter {
+) extends TechniqueCategoryWriter with TechniqueCategoryWriteDecider {
 
-  private def stored(id: TechniqueCategoryId): Lookup[TechniqueCategoryMetadata] = {
-    techniqueRepo
-      .getTechniqueCategory(id)
-      .map(c => Some(TechniqueCategoryMetadata(c.name, c.description, c.isSystem, c.security)))
-      .catchAll(_ => ZIO.none)
-  }
+  private def stored(id: TechniqueCategoryId): Lookup[TechniqueCategoryMetadata] =
+    TenantScopedTechniqueWriter.storedCategory(techniqueRepo, id)
 
   override def createCategory(parent: TechniqueCategoryId, name: String, description: String, security: Option[SecurityTag])(
       implicit cc: ChangeContext
@@ -183,5 +242,25 @@ class TenantScopedTechniqueCategoryWriter(
 
   override def deleteCategory(id: TechniqueCategoryId)(implicit cc: ChangeContext): IOResult[Unit] = {
     checkTenant.manageDelete(stored(id), IfAbsent(()))(_ => underlying.deleteCategory(id))
+  }
+
+  override def saveCategory(path: NonEmptyChunk[String], metadata: TechniqueCategoryMetadata)(implicit
+      cc: ChangeContext
+  ): IOResult[Unit] = {
+    decideSaveTechniqueCategory(path, metadata, _ => None).flatMap(_.run(m => underlying.saveCategory(path, m)))
+  }
+
+  // the metadata is written as it is, so the law must accept the tag it declares unchanged
+  override def decideSaveTechniqueCategory(
+      path:     NonEmptyChunk[String],
+      metadata: TechniqueCategoryMetadata,
+      pending:  String => Option[DestinationContainer]
+  )(using cc: ChangeContext): IOResult[Authorized[TechniqueCategoryMetadata]] = {
+    for {
+      id         <- TechniqueCategoryId.parse(path.mkString("/")).toIO
+      container  <- TenantScopedTechniqueWriter.resolveCategory(techniqueRepo, path.init.mkString("/"), pending)
+      authorized <- checkTenant.decideSave(metadata, stored(id), container)
+      _          <- TenantScopedTechniqueWriter.declaredTagKept(metadata, authorized.value)
+    } yield authorized
   }
 }
