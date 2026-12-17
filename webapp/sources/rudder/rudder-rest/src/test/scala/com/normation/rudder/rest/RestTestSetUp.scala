@@ -108,6 +108,7 @@ import com.normation.rudder.ncf.ResourceFile
 import com.normation.rudder.ncf.ResourceFileService
 import com.normation.rudder.ncf.ResourceFileState
 import com.normation.rudder.ncf.TechniqueParameter
+import com.normation.rudder.ncf.TechniquePathSanitizerImpl
 import com.normation.rudder.ncf.TechniqueSerializer
 import com.normation.rudder.ncf.TechniqueWriter
 import com.normation.rudder.reports.execution.AgentRunWithNodeConfig
@@ -1040,6 +1041,7 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
       uuidGen,
       userPropertyService,
       resourceFileService,
+      new TechniquePathSanitizerImpl(ncfTechniqueReader, mockGitRepo.configurationRepositoryRoot.pathAsString),
       mockGitRepo.configurationRepositoryRoot.pathAsString
     ),
     new DirectiveApi(
