@@ -55,8 +55,9 @@ import com.normation.rudder.reports.ComplianceModeName.*
 import com.normation.rudder.reports.execution.AgentRunId
 import com.normation.rudder.reports.execution.AgentRunWithNodeConfig
 import com.normation.rudder.schedule.JsonDirectiveSchedule
-import com.normation.rudder.schedule.ScheduleWindow
-import com.normation.rudder.schedule.ScheduleWindows
+import com.normation.rudder.schedule.ScheduleOccurrence
+import com.normation.rudder.schedule.ScheduleOccurrenceKind
+import com.normation.rudder.schedule.ScheduleOccurrences
 import com.normation.utils.DateFormaterService.toJavaInstant
 import com.softwaremill.quicklens.*
 import io.scalaland.chimney.*
@@ -454,7 +455,9 @@ object NodeStatusReportInternal {
                 op.policy.directiveId,
                 PolicyTypes.rudderBase,
                 Some(op.overriddenBy.ruleId),
-                Nil
+                Nil,
+                agentRunTime = None,
+                occurrence = None
               )
             )
         }.toMap
@@ -479,7 +482,9 @@ object NodeStatusReportInternal {
             op.policy.directiveId,
             PolicyTypes.rudderBase,
             Some(op.overriddenBy.ruleId),
-            Nil
+            Nil,
+            agentRunTime = None,
+            occurrence = None
           )
         ),
         ra.expirationDateTime.orElse(ra.lastRunExpiration).getOrElse(DateTime.now(DateTimeZone.UTC))
@@ -527,13 +532,9 @@ object ExecutionBatch extends Loggable {
       status:      DirectiveStatusReport,
       ruleRunTime: Option[Instant]
   ) {
-    def lastUpdate: Option[Instant] = status.agentRunTime.orElse {
-      // the rule run time fallback is only meaningful if the directive carries actual
-      // compliance data: a pure "pending" status was not obtained from an agent execution,
-      // and using the rule run time for it would wrongly mark it as fresh at each run.
-      if (status.compliance.pending == status.compliance.total) None
-      else ruleRunTime
-    }
+    // a status without results never counts as an execution: otherwise a never-executing directive
+    // would stay pending forever, and a missing one would get a run time when kept
+    def lastUpdate: Option[Instant] = status.lastUpdate(ruleRunTime)
   }
 
   final private[reports] case class PreviousCompliance(
@@ -1242,7 +1243,7 @@ object ExecutionBatch extends Loggable {
       overrides:              List[OverriddenPolicy],
       schedules:              Map[CampaignId, JsonDirectiveSchedule],
       previous:               PreviousCompliance,
-      configBeginDate:        Option[Instant]
+      scheduleSince:          ConfigScheduleSince
   ): List[RuleNodeStatusReport] = {
 
     // An effective expected component contains only the component path from the root component to a unique Value
@@ -1360,18 +1361,27 @@ object ExecutionBatch extends Loggable {
                 }
                 // Merge all components together
                 ComponentStatusReport.merge(r.flatten)
-            }.toList
+            }.toList,
+            agentRunTime = None,
+            occurrence = None
           )
       }
     }
 
     // for scheduled directives that did report in that run: standard compliance was computed,
-    // just remember when the data was collected
+    // just remember when the data was collected and in which occurrence (ADR 30420)
     val directivesById        = toCompute.map(d => (d.directiveId, d)).toMap
+    val runTime               = mergeInfo.run.map(_.toJavaInstant)
     val expectedWithSchedules = expected.map { d =>
       directivesById.get(d.directiveId).flatMap(_.scheduleId) match {
-        case None    => d
-        case Some(_) => d.modify(_.agentRunTime).setTo(mergeInfo.run.map(_.toJavaInstant))
+        case None      => d
+        case Some(sid) =>
+          val occurrence = for {
+            s <- schedules.get(sid)
+            t <- runTime
+            o <- scheduleOccurrences(mergeInfo, sid, s, t).current
+          } yield o
+          d.modify(_.agentRunTime).setTo(runTime).modify(_.occurrence).setTo(occurrence)
       }
     }
 
@@ -1393,7 +1403,7 @@ object ExecutionBatch extends Loggable {
           sid,
           schedules.get(sid),
           previous.directives.get((ruleId, d.directiveId)),
-          configBeginDate
+          scheduleSince
         )
       }
     }
@@ -1427,8 +1437,35 @@ object ExecutionBatch extends Loggable {
       expected.directiveId,
       expected.policyTypes,
       getOverridden(ruleId, expected.directiveId, overrides),
-      expected.components.map(componentExpectedReportToStatusReport(status, _))
+      expected.components.map(componentExpectedReportToStatusReport(status, _)),
+      agentRunTime = None,
+      occurrence = None
     )
+  }
+
+  /*
+   * Occurrences of a schedule around run time `t` (see ScheduleOccurrences). An error on the
+   * recurrent windows is logged and only on-demand occurrences are kept: they do not depend on
+   * the recurrence.
+   */
+  private def scheduleOccurrences(
+      mergeInfo:  MergeInfo,
+      scheduleId: CampaignId,
+      schedule:   JsonDirectiveSchedule,
+      t:          Instant
+  ): ScheduleOccurrences = {
+    val recurrent = ScheduleOccurrences.recurrentWindows(schedule, t) match {
+      case Right(w)  => w
+      case Left(err) =>
+        ComplianceDebugLogger
+          .node(mergeInfo.nodeId)
+          .error(
+            s"Error when computing occurrence windows of schedule '${scheduleId.serialize}' at ${t} on node " +
+            s"'${mergeInfo.nodeId.value}': ${err.fullMsg}. Only on-demand occurrences are taken into account."
+          )
+        None
+    }
+    ScheduleOccurrences.at(scheduleId, schedule, recurrent, t)
   }
 
   /*
@@ -1446,15 +1483,15 @@ object ExecutionBatch extends Loggable {
    * in error (see logger `explain_compliance.${nodeId}`).
    */
   private def decideScheduledDirectiveWithoutReports(
-      mergeInfo:       MergeInfo,
-      ruleId:          RuleId,
-      expected:        DirectiveExpectedReports,
-      mkStatus:        ReportType => DirectiveStatusReport, // build the full status tree, only on need
-      missingStatus:   ReportType,                          // what "missing" means for the compliance mode (success in changes-only)
-      scheduleId:      CampaignId,
-      schedule:        Option[JsonDirectiveSchedule],
-      previous:        Option[PreviousDirectiveCompliance],
-      configBeginDate: Option[Instant]
+      mergeInfo:     MergeInfo,
+      ruleId:        RuleId,
+      expected:      DirectiveExpectedReports,
+      mkStatus:      ReportType => DirectiveStatusReport, // build the full status tree, only on need
+      missingStatus: ReportType,                          // what "missing" means for the compliance mode (success in changes-only)
+      scheduleId:    CampaignId,
+      schedule:      Option[JsonDirectiveSchedule],
+      previous:      Option[PreviousDirectiveCompliance],
+      scheduleSince: ConfigScheduleSince
   ): DirectiveStatusReport = {
     def log           = ComplianceDebugLogger.node(mergeInfo.nodeId)
     def directiveDesc = {
@@ -1474,12 +1511,12 @@ object ExecutionBatch extends Loggable {
       }
     }
 
-    def missing(start: Instant, end: Instant): DirectiveStatusReport = {
+    def missing(o: ScheduleOccurrence): DirectiveStatusReport = {
       log.info(
-        s"${directiveDesc} should have run during window [${start} -> ${end}] but no " +
-        s"report was received: reporting missing."
+        s"${directiveDesc} should have run during ${o.kind.entryName} window [${o.window.start} -> ${o.window.end}] " +
+        s"(event '${o.eventId}') but no report was received: reporting missing."
       )
-      mkStatus(missingStatus)
+      mkStatus(missingStatus).modify(_.occurrence).setTo(Some(o))
     }
 
     (schedule, mergeInfo.run.map(_.toJavaInstant)) match {
@@ -1492,73 +1529,62 @@ object ExecutionBatch extends Loggable {
       case (_, None)          =>
         keepOrPending("no run date available")
       case (Some(s), Some(t)) =>
-        // on-demand one shot windows ("run now") count whatever the campaign status is
-        val oneShotOpen   = s.os.exists(o => !t.isBefore(o.start) && t.isBefore(o.end))
-        val oneShotClosed = s.os.filter(o => !o.end.isAfter(t)).sortBy(_.start).lastOption
+        val occurrences = scheduleOccurrences(mergeInfo, scheduleId, s, t)
 
-        // recurrent windows only exist when the schedule is enabled
-        val recurrent: Option[ScheduleWindows.Windows] = {
-          if (!s.e) None
-          else {
-            ScheduleWindows.findWindows(s.s, t) match {
-              case Right(w)  => Some(w)
-              case Left(err) =>
-                log.error(
-                  s"Error when computing schedule occurrence windows for ${directiveDesc}: ${err.fullMsg}. " +
-                  s"Keeping last known compliance."
-                )
-                None
+        occurrences.current match {
+          case Some(o) =>
+            // window still open: the agent may not have run the directive yet
+            keepOrPending(o.kind match {
+              case ScheduleOccurrenceKind.OnDemand  => "an on-demand run window is open"
+              case ScheduleOccurrenceKind.Recurrent => "occurrence window is still open"
+            })
+          case None    =>
+            occurrences.lastClosed match {
+              case Some(o) =>
+                previous.flatMap(_.lastUpdate) match {
+                  case Some(lastUpdate) if !lastUpdate.isBefore(o.window.start) =>
+                    keepOrPending("compliance was updated during last occurrence window")
+                  case _                                                        =>
+                    // grace: the node may not have had what it needs to run the directive in the window
+                    val directiveSince = scheduleSince.directive(ruleId, expected.directiveId)
+                    o.kind match {
+                      case ScheduleOccurrenceKind.Recurrent if o.window.start.isBefore(directiveSince) =>
+                        keepOrPending(
+                          s"node configurations carry the directive with that schedule since ${directiveSince}, " +
+                          s"after the start of the last occurrence window"
+                        )
+                      case ScheduleOccurrenceKind.OnDemand                                             =>
+                        // the window starts when requested, before the configuration carrying its event:
+                        // the node can run it only if it got that configuration before the window end
+                        val since = Ordering[Instant].max(directiveSince, scheduleSince.onDemand(o.eventId))
+                        if (o.window.end.isAfter(since)) missing(o)
+                        else {
+                          keepOrPending(
+                            s"node configurations carry the on-demand run since ${since}, after the end of its window"
+                          )
+                        }
+                      case ScheduleOccurrenceKind.Recurrent                                            =>
+                        missing(o)
+                    }
+                }
+              case None    =>
+                if (!s.e) {
+                  log.info(
+                    s"Schedule '${scheduleId.serialize}' is disabled: ${directiveDesc} never runs on the agent. " +
+                    s"Enable the corresponding campaign to resume executions."
+                  )
+                  keepOrPending("schedule is disabled")
+                } else if (occurrences.recurrentPastHorizon.isDefined) {
+                  log.warn(
+                    s"Last occurrence window of schedule '${scheduleId.serialize}' is past " +
+                    s"the event generation horizon (${s.d.map(_.toString).getOrElse("no event generated")}): the agent " +
+                    s"could not run ${directiveDesc}. A policy regeneration is needed."
+                  )
+                  keepOrPending("event was not generated for last occurrence window")
+                } else {
+                  keepOrPending("no occurrence window happened yet")
+                }
             }
-          }
-        }
-
-        // was that recurrent window's event actually generated and sent to the node?
-        def hasEvent(window: ScheduleWindow): Boolean = s.d.exists(maxDate => !window.start.isAfter(maxDate))
-
-        // the last window during which the directive should have run (recurrent windows only count
-        // if their event was generated; one shots are always generated with their window)
-        val lastClosed: Option[(Instant, Instant)] = {
-          val r = recurrent.flatMap(_.lastClosed).collect { case w if hasEvent(w) => (w.start, w.end) }
-          val o = oneShotClosed.map(x => (x.start, x.end))
-          (r.toList ++ o.toList).sortBy(_._1).lastOption
-        }
-
-        if (oneShotOpen || recurrent.exists(_.current.isDefined)) {
-          // window still open: the agent may not have run the directive yet
-          keepOrPending(if (oneShotOpen) "an on-demand run window is open" else "occurrence window is still open")
-        } else {
-          lastClosed match {
-            case Some((start, end)) =>
-              previous.flatMap(_.lastUpdate) match {
-                case Some(lastUpdate) if !lastUpdate.isBefore(start) =>
-                  keepOrPending("compliance was updated during last occurrence window")
-                case _                                               =>
-                  // grace period: if the node configuration is more recent than the window
-                  // start, the agent may not have had the directive during the window
-                  if (configBeginDate.exists(begin => start.isBefore(begin))) {
-                    keepOrPending("node configuration is more recent than the last occurrence window")
-                  } else {
-                    missing(start, end)
-                  }
-              }
-            case None               =>
-              if (!s.e) {
-                log.info(
-                  s"Schedule '${scheduleId.serialize}' is disabled: ${directiveDesc} never runs on the agent. " +
-                  s"Enable the corresponding campaign to resume executions."
-                )
-                keepOrPending("schedule is disabled")
-              } else if (recurrent.exists(_.lastClosed.isDefined)) {
-                log.warn(
-                  s"Last occurrence window of schedule '${scheduleId.serialize}' is past " +
-                  s"the event generation horizon (${s.d.map(_.toString).getOrElse("no event generated")}): the agent " +
-                  s"could not run ${directiveDesc}. A policy regeneration is needed."
-                )
-                keepOrPending("event was not generated for last occurrence window")
-              } else {
-                keepOrPending("no occurrence window happened yet")
-              }
-          }
         }
     }
   }
@@ -1651,7 +1677,7 @@ object ExecutionBatch extends Loggable {
         overrides,
         schedules,
         previous,
-        Some(lastRunNodeConfig.beginDate.toJavaInstant)
+        lastRunNodeConfig.scheduleSinceOf
       )
 
       ruleCompliance.map { c =>
@@ -1824,7 +1850,9 @@ object ExecutionBatch extends Loggable {
                               }
                           }
                         )
-                    }
+                    },
+                    agentRunTime = None,
+                    occurrence = None
                   )
                 )
             },
@@ -1853,9 +1881,10 @@ object ExecutionBatch extends Loggable {
             r.reportId,
             MessageStatusReport(ReportType.Unexpected, r.message) :: Nil
           ) :: Nil
-        ) :: Nil
+        ) :: Nil,
+        agentRunTime = None,
+        occurrence = None
       )
-
     }
   }
 
@@ -1913,7 +1942,9 @@ object ExecutionBatch extends Loggable {
             d.directiveId,
             d.policyTypes,
             getOverridden(ruleId, d.directiveId, overrides),
-            d.components.map(c => componentExpectedReportToStatusReport(status, c))
+            d.components.map(c => componentExpectedReportToStatusReport(status, c)),
+            agentRunTime = None,
+            occurrence = None
           )
         }
         buildRuleNodeStatusReportFromDirective(mergeInfo, ruleId, reports)

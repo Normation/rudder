@@ -78,6 +78,9 @@ class ExecutionBatchTest extends Specification {
   implicit private def str2nodeId(s:      String): NodeId      = NodeId(s)
   implicit private def str2ruleUid(s:     String): RuleUid     = RuleUid(s)
 
+  // these tests have no scheduled directive
+  private val noScheduleSince = ConfigScheduleSince(ScheduleSince.empty, java.time.Instant.EPOCH)
+
   // a logger for timing information
   val logger: Logger = org.slf4j.LoggerFactory.getLogger("timing-test").asInstanceOf[ch.qos.logback.classic.Logger]
   // set to trace to see timing
@@ -173,6 +176,7 @@ class ExecutionBatchTest extends Specification {
       None,
       mode,
       Nil,
+      ScheduleSince.empty,
       expectedReports.toList,
       Nil
     )
@@ -207,6 +211,7 @@ class ExecutionBatchTest extends Specification {
         None,
         mode,
         Nil,
+        ScheduleSince.empty,
         List(RuleExpectedReports(RuleId(ruleId), directives)),
         Nil
       ), states.getOrElse(id, NodeState.Enabled)))
@@ -1347,7 +1352,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
     val withBad  = ExecutionBatch
@@ -1360,7 +1365,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -1534,7 +1539,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -1684,7 +1689,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -1906,7 +1911,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -1920,7 +1925,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -2130,7 +2135,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -2144,7 +2149,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -2314,7 +2319,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -2480,7 +2485,7 @@ class ExecutionBatchTest extends Specification {
         Nil,
         Map(),
         PreviousCompliance.empty,
-        None
+        noScheduleSince
       )
       .collect { case r => r.directives("policy") }
 
@@ -3111,7 +3116,7 @@ class ExecutionBatchTest extends Specification {
       Nil,
       Map(),
       PreviousCompliance.empty,
-      None
+      noScheduleSince
     )
 
     (result.size === 1) and

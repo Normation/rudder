@@ -48,6 +48,7 @@ import com.normation.rudder.domain.reports.NodeStatusReport
 import com.normation.rudder.domain.reports.RuleNodeStatusReport
 import com.normation.rudder.domain.reports.RunAnalysisKind
 import com.normation.rudder.domain.reports.RunComplianceInfo
+import com.normation.rudder.domain.reports.ScheduleSince
 import com.normation.rudder.facts.nodes.CoreNodeFact
 import com.normation.rudder.facts.nodes.CoreNodeFactRepository
 import com.normation.rudder.services.policies.NodeConfigData
@@ -95,7 +96,7 @@ class NodeStatusReportRepositoryTest extends Specification {
   // a list of node, one node by type of reports, in a triplet:
   // (node, expired report, still ok report)
   def expected(id: String, endDate: Option[DateTime]): NodeExpectedReports =
-    NodeExpectedReports(NodeId(id), NodeConfigId(id), beginDate, endDate, null, Nil, Nil, Nil)
+    NodeExpectedReports(NodeId(id), NodeConfigId(id), beginDate, endDate, null, Nil, ScheduleSince.empty, Nil, Nil)
 
   def initReportEachKind(endDate: Option[DateTime], runDate: DateTime): List[(NodeId, NodeStatusReport)] = {
     def buildOne(id: String)(f: NodeExpectedReports => RunAndConfigInfo) = {

@@ -67,6 +67,7 @@ import com.normation.rudder.domain.reports.NodeExpectedReports
 import com.normation.rudder.domain.reports.NodeModeConfig
 import com.normation.rudder.domain.reports.OverriddenPolicy
 import com.normation.rudder.domain.reports.RuleExpectedReports
+import com.normation.rudder.domain.reports.ScheduleSince
 import com.normation.rudder.domain.reports.ValueExpectedReport
 import com.normation.rudder.facts.nodes.CoreNodeFact
 import com.normation.rudder.hooks.HookEnvPairs
@@ -89,6 +90,7 @@ import com.normation.rudder.services.policies.write.RuleValGeneratedHookService
 import com.normation.rudder.services.reports.CachedNodeConfigurationService
 import com.normation.rudder.services.reports.CacheExpectedReportAction
 import com.normation.rudder.services.reports.FindNewNodeStatusReports
+import com.normation.utils.DateFormaterService.toJavaInstant
 import com.normation.zio.*
 import com.normation.zio.ZioRuntime
 import java.nio.charset.StandardCharsets
@@ -352,7 +354,19 @@ class PolicyGenerationServiceImpl(
                                                              )
 
                                  reportTime           <- Clock.nanoTime
-                                 expectedReports       = computeExpectedReports(allNodeConfigurations, updatedNodeConfigIds, generationTime, allNodeModes)
+                                 // the dates of ScheduleSince are carried over from the current configurations
+                                 currentScheduled     <- cachedNodeConfigurationService
+                                                           .getCurrentExpectedReports(
+                                                             updatedNodesId.filter(id => allNodeConfigurations.get(id).exists(_.schedules.nonEmpty))
+                                                           )
+                                                           .chainError("Cannot get current expected reports of nodes with schedules")
+                                 expectedReports       = computeExpectedReports(
+                                                           allNodeConfigurations,
+                                                           updatedNodeConfigIds,
+                                                           generationTime,
+                                                           allNodeModes,
+                                                           currentScheduled.collect { case (id, Some(c)) => (id, c) }
+                                                         )
                                  reportTime2          <- Clock.nanoTime
                                  timeSetExpectedReport = reportTime2 - reportTime
                                  _                    <- PolicyGenerationLoggerPure.timing.debug(
@@ -1083,11 +1097,16 @@ trait PolicyGeneration_setExpectedReports {
   def confExpectedRepo:               UpdateExpectedReportsRepository
   def cachedNodeConfigurationService: CachedNodeConfigurationService
 
+  /*
+   * `current`: the current expected reports of updated nodes with schedules, to carry over the
+   * dates of ScheduleSince.
+   */
   def computeExpectedReports(
       allNodeConfigurations: Map[NodeId, NodeConfiguration],
       updatedNodes:          Map[NodeId, NodeConfigId],
       generationTime:        DateTime,
-      allNodeModes:          Map[NodeId, NodeModeConfig]
+      allNodeModes:          Map[NodeId, NodeModeConfig],
+      current:               Map[NodeId, NodeExpectedReports]
   ): List[NodeExpectedReports] = {
 
     val updatedNodeIds = updatedNodes.keySet
@@ -1095,6 +1114,7 @@ trait PolicyGeneration_setExpectedReports {
       case (nodeId, nodeConfig) if (updatedNodeIds.contains(nodeId)) =>
         // overrides are in the reverse way, we need to transform them into OverriddenPolicy
         val overrides = nodeConfig.policies.flatMap(p => p.overrides.map(overridden => OverriddenPolicy(overridden, p.id)))
+        val rules     = RuleExpectedReportBuilder(nodeConfig.policies)
 
         NodeExpectedReports(
           nodeId,
@@ -1103,7 +1123,8 @@ trait PolicyGeneration_setExpectedReports {
           None,
           allNodeModes(nodeId), // that shall not throw, because we have all nodes here
           nodeConfig.schedules,
-          RuleExpectedReportBuilder(nodeConfig.policies),
+          ScheduleSince.next(current.get(nodeId), nodeConfig.schedules, rules, generationTime.toJavaInstant),
+          rules,
           overrides
         )
     }.toList

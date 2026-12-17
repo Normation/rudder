@@ -229,6 +229,7 @@ class ComplianceTest extends Specification {
         end,
         json.modes,
         json.schedules,
+        json.scheduleSince,
         json.ruleExpectedReports,
         Nil
       )
