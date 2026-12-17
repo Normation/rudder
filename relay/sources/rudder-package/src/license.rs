@@ -17,6 +17,7 @@ use tracing::debug;
 pub struct License {
     pub start_date: DateTime<Utc>,
     pub end_date: DateTime<Utc>,
+    pub licensee: String,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
@@ -45,6 +46,9 @@ impl Licenses {
                     let plugin = find_key_value("softwareid", &s)
                         .ok_or(anyhow!("Could not find software id in license"))?
                         .to_owned();
+                    let licensee = find_key_value("licensee", &s)
+                        .ok_or(anyhow!("Could not find licensee id in license"))?
+                        .to_owned();
                     let start_date_r = find_key_value("startdate", &s)
                         .ok_or(anyhow!("Could not find start date in license"))?
                         .to_owned();
@@ -58,6 +62,7 @@ impl Licenses {
                         License {
                             start_date,
                             end_date,
+                            licensee,
                         },
                     );
                 }
@@ -105,6 +110,17 @@ mod tests {
     #[test]
     fn it_parses_license() {
         let licenses = Licenses::from_path(Path::new("tests/licenses")).unwrap();
+        assert_eq!(licenses.inner.len(), 1);
+        let license = licenses.inner.get("rudder-plugin-dsc").unwrap();
+        assert_eq!(license.licensee, "Normation".to_string());
+        assert_eq!(
+            license.start_date,
+            DateTime::parse_from_rfc3339("2020-03-31T00:00:00Z").unwrap()
+        );
+        assert_eq!(
+            license.end_date,
+            DateTime::parse_from_rfc3339("2024-09-28T12:00:00Z").unwrap()
+        );
         dbg!(licenses);
     }
 }
