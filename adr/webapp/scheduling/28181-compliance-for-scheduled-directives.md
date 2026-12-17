@@ -3,6 +3,7 @@
 * Status: proposed (written for implementation review)
 * Deciders: FAR
 * Date: 2026-07-10
+* Extended by: [30420](30420-scheduled-directive-compliance-records-its-occurrence.md) (compliance records the occurrence it refers to)
 
 ## Context
 
