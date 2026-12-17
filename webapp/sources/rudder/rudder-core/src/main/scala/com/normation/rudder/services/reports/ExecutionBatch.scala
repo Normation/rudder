@@ -55,8 +55,9 @@ import com.normation.rudder.reports.ComplianceModeName.*
 import com.normation.rudder.reports.execution.AgentRunId
 import com.normation.rudder.reports.execution.AgentRunWithNodeConfig
 import com.normation.rudder.schedule.JsonDirectiveSchedule
-import com.normation.rudder.schedule.ScheduleWindow
-import com.normation.rudder.schedule.ScheduleWindows
+import com.normation.rudder.schedule.ScheduleOccurrence
+import com.normation.rudder.schedule.ScheduleOccurrenceKind
+import com.normation.rudder.schedule.ScheduleOccurrences
 import com.normation.utils.DateFormaterService.toJavaInstant
 import com.softwaremill.quicklens.*
 import io.scalaland.chimney.*
@@ -1428,6 +1429,31 @@ object ExecutionBatch extends Loggable {
   }
 
   /*
+   * Occurrences of a schedule around run time `t` (see ScheduleOccurrences). An error on the
+   * recurrent windows is logged and only on-demand occurrences are kept: they do not depend on
+   * the recurrence.
+   */
+  private def scheduleOccurrences(
+      mergeInfo:  MergeInfo,
+      scheduleId: CampaignId,
+      schedule:   JsonDirectiveSchedule,
+      t:          Instant
+  ): ScheduleOccurrences = {
+    val recurrent = ScheduleOccurrences.recurrentWindows(schedule, t) match {
+      case Right(w)  => w
+      case Left(err) =>
+        ComplianceDebugLogger
+          .node(mergeInfo.nodeId)
+          .error(
+            s"Error when computing occurrence windows of schedule '${scheduleId.serialize}' at ${t} on node " +
+            s"'${mergeInfo.nodeId.value}': ${err.fullMsg}. Only on-demand occurrences are taken into account."
+          )
+        None
+    }
+    ScheduleOccurrences.at(scheduleId, schedule, recurrent, t)
+  }
+
+  /*
    * Decide what to do for a scheduled directive when the run has no report for it.
    * Semantic:
    * - events are "once by occurrence window": within a window, only one run executes the
@@ -1470,10 +1496,10 @@ object ExecutionBatch extends Loggable {
       }
     }
 
-    def missing(start: Instant, end: Instant): DirectiveStatusReport = {
+    def missing(o: ScheduleOccurrence): DirectiveStatusReport = {
       log.info(
-        s"${directiveDesc} should have run during window [${start} -> ${end}] but no " +
-        s"report was received: reporting missing."
+        s"${directiveDesc} should have run during ${o.kind.entryName} window [${o.window.start} -> ${o.window.end}] " +
+        s"(event '${o.eventId}') but no report was received: reporting missing."
       )
       mkStatus(missingStatus)
     }
@@ -1488,73 +1514,48 @@ object ExecutionBatch extends Loggable {
       case (_, None)          =>
         keepOrPending("no run date available")
       case (Some(s), Some(t)) =>
-        // on-demand one shot windows ("run now") count whatever the campaign status is
-        val oneShotOpen   = s.os.exists(o => !t.isBefore(o.start) && t.isBefore(o.end))
-        val oneShotClosed = s.os.filter(o => !o.end.isAfter(t)).sortBy(_.start).lastOption
+        val occurrences = scheduleOccurrences(mergeInfo, scheduleId, s, t)
 
-        // recurrent windows only exist when the schedule is enabled
-        val recurrent: Option[ScheduleWindows.Windows] = {
-          if (!s.e) None
-          else {
-            ScheduleWindows.findWindows(s.s, t) match {
-              case Right(w)  => Some(w)
-              case Left(err) =>
-                log.error(
-                  s"Error when computing schedule occurrence windows for ${directiveDesc}: ${err.fullMsg}. " +
-                  s"Keeping last known compliance."
-                )
-                None
+        occurrences.current match {
+          case Some(o) =>
+            // window still open: the agent may not have run the directive yet
+            keepOrPending(o.kind match {
+              case ScheduleOccurrenceKind.OnDemand  => "an on-demand run window is open"
+              case ScheduleOccurrenceKind.Recurrent => "occurrence window is still open"
+            })
+          case None    =>
+            occurrences.lastClosed match {
+              case Some(o) =>
+                previous.flatMap(_.lastUpdate) match {
+                  case Some(lastUpdate) if !lastUpdate.isBefore(o.window.start) =>
+                    keepOrPending("compliance was updated during last occurrence window")
+                  case _                                                        =>
+                    // grace period: if the node configuration is more recent than the window
+                    // start, the agent may not have had the directive during the window
+                    if (configBeginDate.exists(begin => o.window.start.isBefore(begin))) {
+                      keepOrPending("node configuration is more recent than the last occurrence window")
+                    } else {
+                      missing(o)
+                    }
+                }
+              case None    =>
+                if (!s.e) {
+                  log.info(
+                    s"Schedule '${scheduleId.serialize}' is disabled: ${directiveDesc} never runs on the agent. " +
+                    s"Enable the corresponding campaign to resume executions."
+                  )
+                  keepOrPending("schedule is disabled")
+                } else if (occurrences.recurrentPastHorizon.isDefined) {
+                  log.warn(
+                    s"Last occurrence window of schedule '${scheduleId.serialize}' is past " +
+                    s"the event generation horizon (${s.d.map(_.toString).getOrElse("no event generated")}): the agent " +
+                    s"could not run ${directiveDesc}. A policy regeneration is needed."
+                  )
+                  keepOrPending("event was not generated for last occurrence window")
+                } else {
+                  keepOrPending("no occurrence window happened yet")
+                }
             }
-          }
-        }
-
-        // was that recurrent window's event actually generated and sent to the node?
-        def hasEvent(window: ScheduleWindow): Boolean = s.d.exists(maxDate => !window.start.isAfter(maxDate))
-
-        // the last window during which the directive should have run (recurrent windows only count
-        // if their event was generated; one shots are always generated with their window)
-        val lastClosed: Option[(Instant, Instant)] = {
-          val r = recurrent.flatMap(_.lastClosed).collect { case w if hasEvent(w) => (w.start, w.end) }
-          val o = oneShotClosed.map(x => (x.start, x.end))
-          (r.toList ++ o.toList).sortBy(_._1).lastOption
-        }
-
-        if (oneShotOpen || recurrent.exists(_.current.isDefined)) {
-          // window still open: the agent may not have run the directive yet
-          keepOrPending(if (oneShotOpen) "an on-demand run window is open" else "occurrence window is still open")
-        } else {
-          lastClosed match {
-            case Some((start, end)) =>
-              previous.flatMap(_.lastUpdate) match {
-                case Some(lastUpdate) if !lastUpdate.isBefore(start) =>
-                  keepOrPending("compliance was updated during last occurrence window")
-                case _                                               =>
-                  // grace period: if the node configuration is more recent than the window
-                  // start, the agent may not have had the directive during the window
-                  if (configBeginDate.exists(begin => start.isBefore(begin))) {
-                    keepOrPending("node configuration is more recent than the last occurrence window")
-                  } else {
-                    missing(start, end)
-                  }
-              }
-            case None               =>
-              if (!s.e) {
-                log.info(
-                  s"Schedule '${scheduleId.serialize}' is disabled: ${directiveDesc} never runs on the agent. " +
-                  s"Enable the corresponding campaign to resume executions."
-                )
-                keepOrPending("schedule is disabled")
-              } else if (recurrent.exists(_.lastClosed.isDefined)) {
-                log.warn(
-                  s"Last occurrence window of schedule '${scheduleId.serialize}' is past " +
-                  s"the event generation horizon (${s.d.map(_.toString).getOrElse("no event generated")}): the agent " +
-                  s"could not run ${directiveDesc}. A policy regeneration is needed."
-                )
-                keepOrPending("event was not generated for last occurrence window")
-              } else {
-                keepOrPending("no occurrence window happened yet")
-              }
-          }
         }
     }
   }
@@ -1851,7 +1852,6 @@ object ExecutionBatch extends Loggable {
           ) :: Nil
         ) :: Nil
       )
-
     }
   }
 
