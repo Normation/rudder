@@ -281,7 +281,7 @@ class NodeGroupForm(
         JsRaw(s"""
                  |var main = document.getElementById("groupHistoryApp")
                  |var initValues = {
-                 |  groupId : "${targetOrGroupIdStr}",
+                 |  groupId : "${StringEscapeUtils.escapeEcmaScript(targetOrGroupIdStr)}",
                  |  contextPath : contextPath,
                  |  timeZone :  localStorage.getItem('timeZone') ?? 'UTC',
                  |  canReadChangeLogs : ${checkRights(AuthorizationType.Administration.Read)}
