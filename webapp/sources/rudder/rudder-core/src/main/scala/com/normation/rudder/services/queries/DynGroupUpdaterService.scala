@@ -47,7 +47,8 @@ import com.normation.rudder.repository.RoNodeGroupRepository
 import com.normation.rudder.repository.WoNodeGroupRepository
 import com.normation.rudder.tenants.ChangeContext
 import com.normation.rudder.tenants.QueryContext
-import com.normation.rudder.tenants.TenantAccessGrant
+import com.normation.rudder.tenants.TenantReach
+import com.softwaremill.quicklens.*
 import net.liftweb.common.*
 
 /**
@@ -111,7 +112,7 @@ class DynGroupUpdaterServiceImpl(
           // Tenant boundary: a dynamic group only ever contains nodes its own tenants can see, whatever the
           // tenant grant of the actor triggering the update. We run the query under the group's tenant scope
           // (untagged/`None` group => `All`, so non-tenant setups are unaffected).
-          val groupScopedQc  = qc.copy(accessGrant = TenantAccessGrant.fromSecurityScope(group.security))
+          val groupScopedQc  = qc.modify(_.accessGrant).setTo(TenantReach.of(group.security).asReadGrant)
           for {
             newMembers      <-
               queryProcessor.process(

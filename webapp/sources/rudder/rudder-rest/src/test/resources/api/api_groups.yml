@@ -395,7 +395,7 @@ response:
             "displayName":"Even nodes",
             "description":"",
             "categoryId":"GroupRoot",
-            "nodeIds":["0","10","2","4","6","8"],
+            "nodeIds":[ "0", "2", "4", "6" ],
             "dynamic":false,
             "enabled":true,
             "groupClass":[
@@ -411,7 +411,7 @@ response:
             "displayName":"Odd nodes",
             "description":"",
             "categoryId":"GroupRoot",
-            "nodeIds":["1","3","5","7","9"],
+            "nodeIds":[ "1", "3", "5" ],
             "dynamic":false,
             "enabled":true,
             "groupClass":[
@@ -427,7 +427,7 @@ response:
             "displayName":"Nodes id divided by 3",
             "description":"",
             "categoryId":"GroupRoot",
-            "nodeIds":["0","3","6","9"],
+            "nodeIds":[ "0", "3", "6" ],
             "dynamic":false,
             "enabled":true,
             "groupClass":[
@@ -443,7 +443,7 @@ response:
             "displayName":"Nodes id divided by 5",
             "description":"",
             "categoryId":"GroupRoot",
-            "nodeIds":["0","10","5"],
+            "nodeIds":[ "0", "5" ],
             "dynamic":false,
             "enabled":true,
             "groupClass":[
@@ -478,15 +478,11 @@ response:
             "nodeIds" : [
               "0",
               "1",
-              "10",
               "2",
               "3",
               "4",
               "5",
-              "6",
-              "7",
-              "8",
-              "9"
+              "6"
             ],
             "dynamic" : false,
             "enabled" : true,
@@ -1079,7 +1075,7 @@ response:
                 }
               ]
             },
-            "nodeIds":[ "node1", "node1-pending", "node2", "node2-pending" ],
+            "nodeIds":[ "0", "1", "2", "3", "4", "5", "6", "node1", "node2" ],
             "dynamic":true,
             "enabled":false,
             "groupClass":[
@@ -1288,10 +1284,15 @@ response:
               ]
             },
             "nodeIds":[
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
               "node1",
-              "node1-pending",
-              "node2",
-              "node2-pending"
+              "node2"
             ],
             "dynamic":true,
             "enabled":false,
@@ -1357,10 +1358,15 @@ response:
               ]
             },
             "nodeIds":[
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
               "node1",
-              "node1-pending",
-              "node2",
-              "node2-pending"
+              "node2"
             ],
             "dynamic":true,
             "enabled":false,
@@ -1425,10 +1431,15 @@ response:
               ]
             },
             "nodeIds":[
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
               "node1",
-              "node1-pending",
-              "node2",
-              "node2-pending"
+              "node2"
             ],
             "dynamic":true,
             "enabled":false,
@@ -1488,10 +1499,15 @@ response:
               ]
             },
             "nodeIds":[
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
               "node1",
-              "node1-pending",
-              "node2",
-              "node2-pending"
+              "node2"
             ],
             "dynamic":true,
             "enabled":false,
@@ -1551,10 +1567,15 @@ response:
               ]
             },
             "nodeIds":[
+              "0",
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
               "node1",
-              "node1-pending",
-              "node2",
-              "node2-pending"
+              "node2"
             ],
             "dynamic":true,
             "enabled":false,
@@ -2126,11 +2147,9 @@ response:
               "categoryId" : "GroupRoot",
               "nodeIds" : [
                 "0",
-                "10",
                 "2",
                 "4",
-                "6",
-                "8"
+                "6"
               ],
               "dynamic" : false,
               "enabled" : true,
@@ -2185,9 +2204,7 @@ response:
               "nodeIds" : [
                 "1",
                 "3",
-                "5",
-                "7",
-                "9"
+                "5"
               ],
               "dynamic" : false,
               "enabled" : true,
@@ -2207,8 +2224,7 @@ response:
               "nodeIds" : [
                 "0",
                 "3",
-                "6",
-                "9"
+                "6"
               ],
               "dynamic" : false,
               "enabled" : true,
@@ -2227,7 +2243,6 @@ response:
               "categoryId" : "GroupRoot",
               "nodeIds" : [
                 "0",
-                "10",
                 "5"
               ],
               "dynamic" : false,
@@ -2266,15 +2281,11 @@ response:
               "nodeIds" : [
                 "0",
                 "1",
-                "10",
                 "2",
                 "3",
                 "4",
                 "5",
-                "6",
-                "7",
-                "8",
-                "9"
+                "6"
               ],
               "dynamic" : false,
               "enabled" : true,
