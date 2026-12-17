@@ -242,6 +242,21 @@ view model =
                         , btnClass = "btn btn-success"
                         , btnIconClass = ""
                         }
+
+        headerButtons =
+            div
+                [ class "header-buttons" ]
+                (List.append
+                    (if model.ui.hasWriteRights then
+                        [ button [ class "btn btn-success", type_ "button", onClick (GenerateId (\s -> NewRule (RuleId s))) ] [ text "Create", i [ class "fa fa-plus-circle" ] [] ]
+                        , button [ class "btn btn-default", type_ "button", onClick (GenerateId (\s -> NewCategory s)) ] [ text "Add category" ]
+                        ]
+
+                     else
+                        []
+                    )
+                    [ Html.map RudderTableMsg (Rudder.Table.viewCsvExportButton model.csvExportOptions) ]
+                )
     in
     div [ class "rudder-template" ]
         [ div [ class "template-sidebar sidebar-left" ]
@@ -250,15 +265,7 @@ view model =
                     [ h1 []
                         [ span [] [ text "Rules" ]
                         ]
-                    , if model.ui.hasWriteRights then
-                        div [ class "header-buttons" ]
-                            [ button [ class "btn btn-success", type_ "button", onClick (GenerateId (\s -> NewRule (RuleId s))) ] [ text "Create", i [ class "fa fa-plus-circle" ] [] ]
-                            , button [ class "btn btn-default", type_ "button", onClick (GenerateId (\s -> NewCategory s)) ] [ text "Add category" ]
-                            , Html.map RudderTableMsg (Rudder.Table.viewCsvExportButton model.csvExportOptions)
-                            ]
-
-                      else
-                        text ""
+                    , headerButtons
                     ]
                 , div [ class "header-filter" ]
                     [ div [ class "input-group" ]

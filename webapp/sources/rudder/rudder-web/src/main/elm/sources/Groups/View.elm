@@ -152,6 +152,18 @@ view model =
 
             else
                 ""
+
+        headerButtons =
+            div [ class "header-buttons" ]
+                (List.append
+                    (if model.ui.hasWriteRights then
+                        [ button [ id "newItem", class "btn btn-success", type_ "button", onClick OpenModal ] [ text "Create", i [ class "fa fa-plus-circle" ] [] ] ]
+
+                     else
+                        []
+                    )
+                    [ Html.map RudderTableMsg (Rudder.Table.viewCsvExportButton model.csvExportOptions) ]
+                )
     in
     div [ class "rudder-template" ]
         [ div [ class "template-sidebar sidebar-left" ]
@@ -160,17 +172,7 @@ view model =
                     [ h1 []
                         [ span [] [ text "Groups" ]
                         ]
-                    , if model.ui.hasWriteRights then
-                        div [ class "header-buttons" ]
-                            --[ button [class "btn btn-default", type_ "button", onClick (GenerateId (\s -> NewCategory s      ))][text "Add category"]
-                            --, button [class "btn btn-success", type_ "button", onClick (GenerateId (\s -> NewGroup (GroupId s) ))][text "Create", i[class "fa fa-plus-circle"][]]
-                            --]
-                            [ button [ id "newItem", class "btn btn-success", type_ "button", onClick OpenModal ] [ text "Create", i [ class "fa fa-plus-circle" ] [] ]
-                            , Html.map RudderTableMsg (Rudder.Table.viewCsvExportButton model.csvExportOptions)
-                            ]
-
-                      else
-                        text ""
+                    , headerButtons
                     ]
                 , div [ class "header-filter" ]
                     [ div [ class "input-group flex-nowrap" ]
