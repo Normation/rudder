@@ -14,7 +14,7 @@ init flags =
             defaultTableFilters Name
 
         initUI =
-            UI initFilters initFilters (ComplianceFilters False False []) RulesView True False
+            UI initFilters initFilters (ComplianceFilters False False []) RulesView True False False
 
         initModel =
             Model (GroupId flags.groupId) flags.contextPath "" initUI Nothing GlobalCompliance
