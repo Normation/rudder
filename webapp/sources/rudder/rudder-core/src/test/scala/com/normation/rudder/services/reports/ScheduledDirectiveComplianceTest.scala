@@ -55,6 +55,7 @@ import com.normation.rudder.schedule.JsonDirectiveSchedule
 import com.normation.rudder.schedule.ScheduleOccurrence
 import com.normation.rudder.schedule.ScheduleOccurrenceKind
 import com.normation.rudder.schedule.ScheduleWindow
+import com.normation.rudder.schedule.UnknownScheduleOccurrences
 import com.normation.rudder.services.policies.PolicyId
 import com.normation.utils.DateFormaterService.toJodaDateTime
 import java.time.Instant
@@ -569,6 +570,21 @@ class ScheduledDirectiveComplianceTest extends Specification {
       directiveStatus(malformed, schedDirId).occurrence === None and
       statusesOf(unknown) === ((Some(date(10, 5)), ComplianceLevel(success = 1))) and
       statusesOf(malformed) === ((Some(date(10, 5)), ComplianceLevel(success = 1)))
+    }
+    "be reported at start for scheduled directives with results, by schedule" in {
+      val unknown = List(UnknownScheduleOccurrences(campaignId, Set(schedDirId), Set(nodeId)))
+      val missing = compute(date(10, 7), expected, Some(previousAt(8)), Seq(reportNormal(date(10, 7))))
+
+      def find(r: NodeStatusReport, exp: Option[NodeExpectedReports]) = {
+        UnknownScheduleOccurrences.find(Map(nodeId -> r), Map(nodeId -> exp))
+      }
+
+      // the not scheduled directive has results without window too, and is not reported
+      find(read(v1), Some(expected)) === unknown and
+      find(read(v0), Some(expected)) === unknown and
+      find(previousAt(10), Some(expected)) === Nil and
+      find(read(withoutOccurrence(stored(missing))), Some(expected)) === Nil and
+      find(read(v1), None) === Nil
     }
   }
 
