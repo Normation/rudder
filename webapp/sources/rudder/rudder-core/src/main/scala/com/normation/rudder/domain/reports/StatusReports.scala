@@ -41,6 +41,9 @@ import com.normation.cfclerk.domain.ReportingLogic
 import com.normation.cfclerk.domain.ReportingLogic.*
 import com.normation.inventory.domain.NodeId
 import com.normation.rudder.domain.policies.*
+import com.normation.rudder.schedule.ScheduleOccurrence
+import com.normation.rudder.schedule.ScheduleOccurrenceKind
+import com.normation.rudder.schedule.ScheduleWindow
 import com.softwaremill.quicklens.*
 import enumeratum.Enum
 import enumeratum.EnumEntry
@@ -570,9 +573,11 @@ final case class DirectiveStatusReport(
     // a directive in rule with given ID.
     overridden:   Option[RuleId],
     components:   List[ComponentStatusReport],
-    // if different from parent rule in case of scheduled directives.
-    // Default value for compat
-    agentRunTime: Option[Instant] = None
+    // scheduled directives only (ADR 28181 compliance): when the data was collected, which may be
+    // older than the parent rule run since compliance is kept between occurrences
+    agentRunTime: Option[Instant],
+    // scheduled directives only (ADR 30420): the schedule occurrence the status refers to
+    occurrence:   Option[ScheduleOccurrence]
 ) extends StatusReport {
   override lazy val compliance: ComplianceLevel = ComplianceLevel.sum(components.map(_.compliance))
 
@@ -611,9 +616,10 @@ object DirectiveStatusReport {
         // in a merge, we keep the overridden only if all directive have an override
         val overridden    = if (reports.forall(_.overridden.isDefined)) reports.headOption.flatMap(_.overridden) else None
         val newComponents = ComponentStatusReport.merge(reports.flatMap(_.components))
-        // for scheduled directives, the meaningful run time is the most recent one
+        // for scheduled directives, the meaningful run time and occurrence are the most recent ones
         val runTime       = reports.flatMap(_.agentRunTime).maxOption
-        (directiveId, DirectiveStatusReport(directiveId, tags, overridden, newComponents, runTime))
+        val occurrence    = reports.flatMap(_.occurrence).maxByOption(_.window.start)
+        (directiveId, DirectiveStatusReport(directiveId, tags, overridden, newComponents, runTime, occurrence))
     }
   }
 }
@@ -1011,12 +1017,43 @@ object JsonPostgresqlSerialization {
       components:   List[JComponentStatusReport],
       // agent run time for scheduled directives, absent for pre-9.2 serialized compliance
       @jsonField("art")
-      agentRunTime: Option[Instant] = None
+      agentRunTime: Option[Instant] = None,
+      // occurrence of scheduled directives, absent for compliance serialized before ADR 30420
+      @jsonField("occ")
+      occurrence:   Option[JScheduleOccurrence] = None
   ) {
     def to: DirectiveStatusReport = this.transformInto[DirectiveStatusReport]
   }
 
+  final case class JScheduleOccurrence(
+      id: String,
+      k:  ScheduleOccurrenceKind,
+      s:  Instant,
+      e:  Instant
+  )
+
+  object JScheduleOccurrence {
+    implicit lazy val codecJScheduleOccurrence: JsonCodec[JScheduleOccurrence] = DeriveJsonCodec.gen
+
+    /*
+     * A stored occurrence that can not be read (malformed, or a kind unknown to this version, e.g.
+     * after a downgrade) is read as absent, i.e. no schedule information (ADR 30420): failing would
+     * fail the load of the compliance of every node (see JsonRaw.parseAllPar).
+     */
+    implicit lazy val lenientOptionDecoder: JsonDecoder[Option[JScheduleOccurrence]] = {
+      JsonDecoder[Option[zio.json.ast.Json]].map(_.flatMap(_.as[JScheduleOccurrence].toOption))
+    }
+
+    implicit lazy val toOccurrence:   Transformer[JScheduleOccurrence, ScheduleOccurrence] = { o =>
+      ScheduleOccurrence(o.id, o.k, ScheduleWindow(o.s, o.e))
+    }
+    implicit lazy val fromOccurrence: Transformer[ScheduleOccurrence, JScheduleOccurrence] = { o =>
+      JScheduleOccurrence(o.eventId, o.kind, o.window.start, o.window.end)
+    }
+  }
+
   object JDirectiveStatusReport {
+    import JScheduleOccurrence.*
     implicit lazy val i: Iso[JDirectiveStatusReport, DirectiveStatusReport] = Iso.derive
 
     implicit val codecJDirectiveStatusReport: JsonCodec[JDirectiveStatusReport] = DeriveJsonCodec.gen

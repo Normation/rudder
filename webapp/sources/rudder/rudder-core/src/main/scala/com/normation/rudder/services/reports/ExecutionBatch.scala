@@ -455,7 +455,9 @@ object NodeStatusReportInternal {
                 op.policy.directiveId,
                 PolicyTypes.rudderBase,
                 Some(op.overriddenBy.ruleId),
-                Nil
+                Nil,
+                agentRunTime = None,
+                occurrence = None
               )
             )
         }.toMap
@@ -480,7 +482,9 @@ object NodeStatusReportInternal {
             op.policy.directiveId,
             PolicyTypes.rudderBase,
             Some(op.overriddenBy.ruleId),
-            Nil
+            Nil,
+            agentRunTime = None,
+            occurrence = None
           )
         ),
         ra.expirationDateTime.orElse(ra.lastRunExpiration).getOrElse(DateTime.now(DateTimeZone.UTC))
@@ -1357,18 +1361,27 @@ object ExecutionBatch extends Loggable {
                 }
                 // Merge all components together
                 ComponentStatusReport.merge(r.flatten)
-            }.toList
+            }.toList,
+            agentRunTime = None,
+            occurrence = None
           )
       }
     }
 
     // for scheduled directives that did report in that run: standard compliance was computed,
-    // just remember when the data was collected
+    // just remember when the data was collected and in which occurrence (ADR 30420)
     val directivesById        = toCompute.map(d => (d.directiveId, d)).toMap
+    val runTime               = mergeInfo.run.map(_.toJavaInstant)
     val expectedWithSchedules = expected.map { d =>
       directivesById.get(d.directiveId).flatMap(_.scheduleId) match {
-        case None    => d
-        case Some(_) => d.modify(_.agentRunTime).setTo(mergeInfo.run.map(_.toJavaInstant))
+        case None      => d
+        case Some(sid) =>
+          val occurrence = for {
+            s <- schedules.get(sid)
+            t <- runTime
+            o <- scheduleOccurrences(mergeInfo, sid, s, t).current
+          } yield o
+          d.modify(_.agentRunTime).setTo(runTime).modify(_.occurrence).setTo(occurrence)
       }
     }
 
@@ -1424,7 +1437,9 @@ object ExecutionBatch extends Loggable {
       expected.directiveId,
       expected.policyTypes,
       getOverridden(ruleId, expected.directiveId, overrides),
-      expected.components.map(componentExpectedReportToStatusReport(status, _))
+      expected.components.map(componentExpectedReportToStatusReport(status, _)),
+      agentRunTime = None,
+      occurrence = None
     )
   }
 
@@ -1501,7 +1516,7 @@ object ExecutionBatch extends Loggable {
         s"${directiveDesc} should have run during ${o.kind.entryName} window [${o.window.start} -> ${o.window.end}] " +
         s"(event '${o.eventId}') but no report was received: reporting missing."
       )
-      mkStatus(missingStatus)
+      mkStatus(missingStatus).modify(_.occurrence).setTo(Some(o))
     }
 
     (schedule, mergeInfo.run.map(_.toJavaInstant)) match {
@@ -1821,7 +1836,9 @@ object ExecutionBatch extends Loggable {
                               }
                           }
                         )
-                    }
+                    },
+                    agentRunTime = None,
+                    occurrence = None
                   )
                 )
             },
@@ -1850,7 +1867,9 @@ object ExecutionBatch extends Loggable {
             r.reportId,
             MessageStatusReport(ReportType.Unexpected, r.message) :: Nil
           ) :: Nil
-        ) :: Nil
+        ) :: Nil,
+        agentRunTime = None,
+        occurrence = None
       )
     }
   }
@@ -1909,7 +1928,9 @@ object ExecutionBatch extends Loggable {
             d.directiveId,
             d.policyTypes,
             getOverridden(ruleId, d.directiveId, overrides),
-            d.components.map(c => componentExpectedReportToStatusReport(status, c))
+            d.components.map(c => componentExpectedReportToStatusReport(status, c)),
+            agentRunTime = None,
+            occurrence = None
           )
         }
         buildRuleNodeStatusReportFromDirective(mergeInfo, ruleId, reports)

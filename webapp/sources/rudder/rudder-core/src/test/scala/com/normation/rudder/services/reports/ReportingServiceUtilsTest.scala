@@ -80,10 +80,10 @@ class ReportingServiceUtilsTest extends Specification {
 
   val noOverrides = Nil
   def dirReport(id: DirectiveId): (DirectiveId, DirectiveStatusReport) =
-    (id, DirectiveStatusReport(id, PolicyTypes.rudderBase, None, Nil))
+    (id, DirectiveStatusReport(id, PolicyTypes.rudderBase, None, Nil, agentRunTime = None, occurrence = None))
 
   def dirReportOv(id: (DirectiveId, Option[RuleId])): (DirectiveId, DirectiveStatusReport) =
-    (id._1, DirectiveStatusReport(id._1, PolicyTypes.rudderBase, id._2, Nil))
+    (id._1, DirectiveStatusReport(id._1, PolicyTypes.rudderBase, id._2, Nil, agentRunTime = None, occurrence = None))
 
   def rnReport(nodeId: NodeId, ruleId: RuleId, directives: DirectiveId*): RuleNodeStatusReport = {
     RuleNodeStatusReport(nodeId, ruleId, PolicyTypeName.rudderBase, None, None, directives.map(dirReport).toMap, expiration)

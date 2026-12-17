@@ -394,7 +394,9 @@ class StatusReportTest extends Specification {
                             )
                           )
                         )
-                      )
+                      ),
+                      agentRunTime = None,
+                      occurrence = None
                     )
                   ),
                   DateTime.now.plusMinutes(5)

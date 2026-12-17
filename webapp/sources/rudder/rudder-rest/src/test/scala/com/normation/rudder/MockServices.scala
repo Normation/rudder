@@ -754,7 +754,9 @@ class MockCompliance(mockDirectives: MockDirectives) {
                 )
               )
             )
-          )
+          ),
+          agentRunTime = None,
+          occurrence = None
         )
       ),
       DateTime.parse("2100-01-01T00:00:00.000Z")

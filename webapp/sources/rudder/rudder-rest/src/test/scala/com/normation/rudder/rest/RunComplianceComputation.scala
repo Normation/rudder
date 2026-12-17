@@ -591,7 +591,9 @@ class SetUpCompliance(numNodes: Int, numRules: Int) {
                 )
               )
             )
-          )
+          ),
+          agentRunTime = None,
+          occurrence = None
         )
       ),
       DateTime.parse("2100-01-01T00:00:00.000Z")

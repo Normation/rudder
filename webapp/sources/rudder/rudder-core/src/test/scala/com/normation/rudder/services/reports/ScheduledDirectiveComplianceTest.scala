@@ -49,8 +49,12 @@ import com.normation.rudder.domain.reports.*
 import com.normation.rudder.reports.AgentRunInterval
 import com.normation.rudder.reports.ComplianceModeName.FullCompliance
 import com.normation.rudder.reports.GlobalComplianceMode
+import com.normation.rudder.schedule.DirectiveScheduleEvents
 import com.normation.rudder.schedule.DirectiveScheduleOneShot
 import com.normation.rudder.schedule.JsonDirectiveSchedule
+import com.normation.rudder.schedule.ScheduleOccurrence
+import com.normation.rudder.schedule.ScheduleOccurrenceKind
+import com.normation.rudder.schedule.ScheduleWindow
 import com.normation.rudder.services.policies.PolicyId
 import com.normation.utils.DateFormaterService.toJodaDateTime
 import java.time.Instant
@@ -180,6 +184,16 @@ class ScheduledDirectiveComplianceTest extends Specification {
     compute(t, expected, None, Seq(reportNormal(t), reportSched(t)))
   }
 
+  // the recurrent occurrence of `day`, 4:00-6:00
+  def recurrentOccurrence(day: Int): ScheduleOccurrence = {
+    val w = ScheduleWindow(date(day, 4), date(day, 6))
+    ScheduleOccurrence(DirectiveScheduleEvents.eventId(campaignId, w), ScheduleOccurrenceKind.Recurrent, w)
+  }
+
+  def onDemandOccurrence(o: DirectiveScheduleOneShot): ScheduleOccurrence = {
+    ScheduleOccurrence(o.eventId, ScheduleOccurrenceKind.OnDemand, ScheduleWindow(o.start, o.end))
+  }
+
   "a scheduled directive with reports in the run" should {
     val t      = date(10, 5)
     val result = compute(t, expected, None, Seq(reportNormal(t), reportSched(t)))
@@ -193,11 +207,37 @@ class ScheduledDirectiveComplianceTest extends Specification {
     "not stamp the unscheduled directive" in {
       directiveStatus(result, normalId).agentRunTime === None
     }
-    "also compute compliance for reports sent outside of the window (pre-9.2 agent compat)" in {
+    "also compute compliance for reports sent outside of the window (pre-9.2 agent compat), without occurrence" in {
       val out = date(10, 12)
       val r   = compute(out, expected, None, Seq(reportNormal(out), reportSched(out)))
       directiveStatus(r, schedDirId).compliance === ComplianceLevel(success = 1) and
-      directiveStatus(r, schedDirId).agentRunTime === Some(out)
+      directiveStatus(r, schedDirId).agentRunTime === Some(out) and
+      directiveStatus(r, schedDirId).occurrence === None
+    }
+    "stamp the directive with the recurrent occurrence containing the run" in {
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(10))
+    }
+    "not set an occurrence on the unscheduled directive" in {
+      directiveStatus(result, normalId).occurrence === None
+    }
+    "stamp the on-demand occurrence when it overlaps the recurrent one" in {
+      val oneShot = DirectiveScheduleOneShot("event-1", date(10, 4, 30), date(10, 5, 30))
+      val exp     = expectedReports(schedule(os = List(oneShot)) :: Nil)
+      val r       = compute(t, exp, None, Seq(reportNormal(t), reportSched(t)))
+      directiveStatus(r, schedDirId).occurrence === Some(onDemandOccurrence(oneShot))
+    }
+    "stamp the on-demand occurrence when the schedule is disabled" in {
+      val oneShot = DirectiveScheduleOneShot("event-1", date(10, 6, 50), date(10, 7, 20))
+      val exp     = expectedReports(schedule(enabled = false, os = List(oneShot)) :: Nil)
+      val run     = date(10, 7)
+      val r       = compute(run, exp, None, Seq(reportNormal(run), reportSched(run)))
+      directiveStatus(r, schedDirId).occurrence === Some(onDemandOccurrence(oneShot))
+    }
+    "not stamp a recurrent occurrence when the schedule is disabled" in {
+      val exp = expectedReports(schedule(enabled = false) :: Nil)
+      val r   = compute(t, exp, None, Seq(reportNormal(t), reportSched(t)))
+      directiveStatus(r, schedDirId).agentRunTime === Some(t) and
+      directiveStatus(r, schedDirId).occurrence === None
     }
   }
 
@@ -210,6 +250,7 @@ class ScheduledDirectiveComplianceTest extends Specification {
 
       directiveStatus(result, schedDirId).compliance === ComplianceLevel(success = 1) and
       directiveStatus(result, schedDirId).agentRunTime === Some(date(10, 5)) and
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(10)) and
       directiveStatus(result, normalId).compliance === ComplianceLevel(success = 1)
     }
 
@@ -248,17 +289,28 @@ class ScheduledDirectiveComplianceTest extends Specification {
       val result   = compute(t, expected, Some(previous), Seq(reportNormal(t)))
 
       directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
-      directiveStatus(result, schedDirId).agentRunTime === None
+      directiveStatus(result, schedDirId).agentRunTime === None and
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(10))
     }
 
-    "stay missing without a run time at the next run" in {
+    "stay missing without a run time at the next run, with the missed window" in {
       val previous = compute(date(10, 7), expected, Some(previousAt(8)), Seq(reportNormal(date(10, 7))))
       val t        = date(10, 7, 5)
       val result   = compute(t, expected, Some(previous), Seq(reportNormal(t)))
 
       directiveStatus(previous, schedDirId).compliance === ComplianceLevel(missing = 1) and
       directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
-      directiveStatus(result, schedDirId).agentRunTime === None
+      directiveStatus(result, schedDirId).agentRunTime === None and
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(10))
+    }
+
+    "be missing for the latest missed window when windows keep going by without update" in {
+      val previous = compute(date(10, 7), expected, Some(previousAt(8)), Seq(reportNormal(date(10, 7))))
+      val t        = date(11, 7)
+      val result   = compute(t, expected, Some(previous), Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(11))
     }
 
     "keep last compliance while the current window is still open" in {
@@ -267,7 +319,8 @@ class ScheduledDirectiveComplianceTest extends Specification {
       val result   = compute(t, expected, Some(previous), Seq(reportNormal(t)))
 
       directiveStatus(result, schedDirId).compliance === ComplianceLevel(success = 1) and
-      directiveStatus(result, schedDirId).agentRunTime === Some(date(9, 5))
+      directiveStatus(result, schedDirId).agentRunTime === Some(date(9, 5)) and
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(9))
     }
 
     "keep last compliance when the last window is past the event generation horizon" in {
@@ -338,7 +391,21 @@ class ScheduledDirectiveComplianceTest extends Specification {
       val t        = date(10, 8) // the on-demand window is closed, last update on day 8
       val result   = compute(t, exp, Some(previous), Seq(reportNormal(t)))
 
-      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1)
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).occurrence === Some(onDemandOccurrence(oneShot))
+    }
+
+    "keep the on-demand occurrence with the compliance once the window is closed and pruned" in {
+      val withOneShot = expectedReports(schedule(enabled = false, os = List(oneShot)) :: Nil)
+      val run         = date(10, 7)
+      val previous    = compute(run, withOneShot, None, Seq(reportNormal(run), reportSched(run)))
+      // next generation pruned the expired one-shot, the schedule is still disabled
+      val t           = date(11, 7)
+      val result      = compute(t, expectedReports(schedule(enabled = false) :: Nil), Some(previous), Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(success = 1) and
+      directiveStatus(result, schedDirId).agentRunTime === Some(run) and
+      directiveStatus(result, schedDirId).occurrence === Some(onDemandOccurrence(oneShot))
     }
 
     "be missing when the window closed without update, even when past the event generation horizon" in {
@@ -357,7 +424,8 @@ class ScheduledDirectiveComplianceTest extends Specification {
       val t      = date(10, 7)
       val result = compute(t, exp, None, Seq(reportNormal(t)))
 
-      directiveStatus(result, schedDirId).compliance === ComplianceLevel(pending = 1)
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(pending = 1) and
+      directiveStatus(result, schedDirId).occurrence === None
     }
   }
 
@@ -409,6 +477,108 @@ class ScheduledDirectiveComplianceTest extends Specification {
       val readBack = json.fromJson[JNodeStatusReport].map(_.to)
 
       readBack.map(r => directiveStatus(r, schedDirId).agentRunTime) === Right(Some(t))
+    }
+  }
+
+  "the occurrence of a scheduled directive" should {
+    import com.normation.rudder.domain.reports.JsonPostgresqlSerialization.JNodeStatusReport
+    import zio.json.*
+
+    val t      = date(10, 5)
+    val report = compute(t, expected, None, Seq(reportNormal(t), reportSched(t)))
+    val json   = JNodeStatusReport.from(report).toJson
+
+    "survive a serialization round trip" in {
+      json.fromJson[JNodeStatusReport].map(r => directiveStatus(r.to, schedDirId).occurrence) ===
+      Right(Some(recurrentOccurrence(10)))
+    }
+    "be serialized once, only for the scheduled directive" in {
+      val o = recurrentOccurrence(10)
+      ("\"occ\"".r.findAllIn(json).size === 1) and (json must contain(
+        s""""occ":{"id":"${o.eventId}","k":"recurrent","s":"2026-06-10T04:00:00Z","e":"2026-06-10T06:00:00Z"}"""
+      ))
+    }
+    "be absent when reading compliance serialized before it existed" in {
+      json
+        .replaceAll(""",?"occ":\{[^}]*\}""", "")
+        .fromJson[JNodeStatusReport]
+        .map(r => directiveStatus(r.to, schedDirId).occurrence) === Right(None)
+    }
+  }
+
+  /*
+   * Compliance stored before ADR 30420 has no window ("occ"), and compliance stored by 9.2 before it
+   * may carry a run time on a kept "missing" status. Stored documents are built from the current
+   * serialization with those fields removed or changed, i.e. as they are in nodelastcompliance.
+   */
+  "compliance stored before the occurrence was recorded" should {
+    import com.normation.rudder.domain.reports.JsonPostgresqlSerialization.JNodeStatusReport
+    import zio.json.*
+
+    def stored(r: NodeStatusReport): String = JNodeStatusReport.from(r).toJson
+    def read(json: String): NodeStatusReport = {
+      json.fromJson[JNodeStatusReport].map(_.to).fold(err => throw new Exception(err), identity)
+    }
+    def withoutOccurrence(json: String): String = json.replaceAll(""",?"occ":\{[^}]*\}""", "")
+    // the run time of directive statuses only, which follows their components ("csrs"); the rule one stays
+    def withoutRunTime(json:    String): String = json.replaceAll("""\],"art":"[^"]*"""", "]")
+
+    // 9.2 compliance with results for the day 10 window, and the pre-9.2 one without per directive run time
+    val v1 = withoutOccurrence(stored(previousAt(10)))
+    val v0 = withoutRunTime(v1)
+
+    "keep 9.2 results, with their run time and without window" in {
+      val result = compute(date(10, 7), expected, Some(read(v1)), Seq(reportNormal(date(10, 7))))
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(success = 1) and
+      directiveStatus(result, schedDirId).agentRunTime === Some(date(10, 5)) and
+      directiveStatus(result, schedDirId).occurrence === None
+    }
+    "keep pre-9.2 results, dated by the rule run, without window" in {
+      val result = compute(date(10, 7), expected, Some(read(v0)), Seq(reportNormal(date(10, 7))))
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(success = 1) and
+      directiveStatus(result, schedDirId).agentRunTime === Some(date(10, 5)) and
+      directiveStatus(result, schedDirId).occurrence === None
+    }
+    "get the window at the next run reporting in a window" in {
+      val t      = date(11, 5)
+      val result = compute(t, expected, Some(read(v1)), Seq(reportNormal(t), reportSched(t)))
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(11))
+    }
+    "drop the run time stored by 9.2 on a kept missing status" in {
+      val missing   = compute(date(10, 7), expected, Some(previousAt(8)), Seq(reportNormal(date(10, 7))))
+      // as 9.2 stored it once kept: no window, the run time of the run that found it missing
+      val v1Missing = stored(missing).replaceAll(""""occ":\{[^}]*\}""", """"art":"2026-06-10T07:00:00Z"""")
+      val previous  = read(v1Missing)
+      val t         = date(10, 7, 5)
+      val result    = compute(t, expected, Some(previous), Seq(reportNormal(t)))
+
+      directiveStatus(previous, schedDirId).agentRunTime === Some(date(10, 7)) and
+      directiveStatus(previous, schedDirId).lastUpdate(None) === None and
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).agentRunTime === None and
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(10))
+    }
+    "read an unreadable window as absent, and the rest of the compliance as stored" in {
+      val json       = stored(previousAt(10))
+      val unknown    = read(json.replace(""""k":"recurrent"""", """"k":"from-the-future""""))
+      val malformed  = read(json.replaceAll(""""occ":\{[^}]*\}""", """"occ":42"""))
+      val statusesOf =
+        (r: NodeStatusReport) => (directiveStatus(r, schedDirId).agentRunTime, directiveStatus(r, schedDirId).compliance)
+
+      directiveStatus(unknown, schedDirId).occurrence === None and
+      directiveStatus(malformed, schedDirId).occurrence === None and
+      statusesOf(unknown) === ((Some(date(10, 5)), ComplianceLevel(success = 1))) and
+      statusesOf(malformed) === ((Some(date(10, 5)), ComplianceLevel(success = 1)))
+    }
+  }
+
+  "merging directive status reports" should {
+    "keep the occurrence with the most recent window" in {
+      def status(day: Int) = {
+        DirectiveStatusReport(schedDirId, PolicyTypes.rudderBase, None, Nil, Some(date(day, 5)), Some(recurrentOccurrence(day)))
+      }
+      DirectiveStatusReport.merge(List(status(9), status(10), status(8)))(schedDirId).occurrence ===
+      Some(recurrentOccurrence(10))
     }
   }
 }
