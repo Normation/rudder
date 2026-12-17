@@ -69,7 +69,6 @@ import com.normation.rudder.domain.RudderLDAPConstants.OC_RUDDER_NODE_GROUP
 import com.normation.rudder.domain.RudderLDAPConstants.OC_SPECIAL_TARGET
 import com.normation.rudder.domain.nodes.*
 import com.normation.rudder.domain.policies.*
-import com.normation.rudder.facts.nodes.NodeFactRepository
 import com.normation.rudder.repository.CategoryAndNodeGroup
 import com.normation.rudder.repository.EventLogRepository
 import com.normation.rudder.repository.FullNodeGroupCategory
@@ -95,7 +94,6 @@ class RoLDAPNodeGroupRepository(
     val rudderDit:     RudderDit,
     val ldap:          LDAPConnectionProvider[RoLDAPConnection],
     val mapper:        LDAPEntityMapper,
-    val nodeFactRepo:  NodeFactRepository,
     val groupLibMutex: ScalaReadWriteLock // that's a scala-level mutex to have some kind of consistency with LDAP
 ) extends RoNodeGroupRepository with NamedZioLogger {
   repo =>
@@ -216,14 +214,11 @@ class RoLDAPNodeGroupRepository(
                    case None    => None.succeed
                    case Some(x) =>
                      for {
-                       g        <- mapper
-                                     .entry2NodeGroup(x)
-                                     .toIO
-                                     .chainError(s"Error when mapping server group entry to its entity. Entry: ${sgEntry}")
-                       allNodes <- nodeFactRepo.getAll()
-                       nodeIds   = g.serverList.intersect(allNodes.keySet.toSet)
-                       y         = g.modify(_.serverList).setTo(nodeIds)
-                     } yield Some((y, mapper.dn2NodeGroupCategoryId(x.dn.getParent)))
+                       g <- mapper
+                              .entry2NodeGroup(x)
+                              .toIO
+                              .chainError(s"Error when mapping server group entry to its entity. Entry: ${sgEntry}")
+                     } yield Some((g, mapper.dn2NodeGroupCategoryId(x.dn.getParent)))
                  }
     } yield {
       sg

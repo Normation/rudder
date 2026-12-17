@@ -1,0 +1,220 @@
+---
+description: admin reads the members the group reaches (zoneA or zoneB), not the nodes without tenant or of zoneD
+user: admin
+method: GET
+url: /api/latest/groups/tenant-members-group
+response:
+  code: 200
+  content: >-
+    {
+      "action" : "groupDetails",
+      "id" : "tenant-members-group",
+      "result" : "success",
+      "data" : {
+        "groups" : [
+          {
+            "id" : "tenant-members-group",
+            "displayName" : "Tenant members group",
+            "description" : "a group with a node of every tenant case",
+            "categoryId" : "GroupRoot",
+            "nodeIds" : [
+              "1",
+              "2",
+              "3",
+              "6"
+            ],
+            "dynamic" : false,
+            "enabled" : true,
+            "groupClass" : [
+              "group_tenant_members_group",
+              "group_tenant_members_group"
+            ],
+            "properties" : [],
+            "target" : "group:tenant-members-group",
+            "system" : false,
+            "security" : {
+              "tenants" : [
+                "zoneA",
+                "zoneB"
+              ]
+            }
+          }
+        ]
+      }
+    }
+---
+description: zoneA reads the members it can see among the ones the group reaches
+user: zoneA
+method: GET
+url: /api/latest/groups/tenant-members-group
+response:
+  code: 200
+  content: >-
+    {
+      "action" : "groupDetails",
+      "id" : "tenant-members-group",
+      "result" : "success",
+      "data" : {
+        "groups" : [
+          {
+            "id" : "tenant-members-group",
+            "displayName" : "Tenant members group",
+            "description" : "a group with a node of every tenant case",
+            "categoryId" : "GroupRoot",
+            "nodeIds" : [
+              "1",
+              "3",
+              "6"
+            ],
+            "dynamic" : false,
+            "enabled" : true,
+            "groupClass" : [
+              "group_tenant_members_group",
+              "group_tenant_members_group"
+            ],
+            "properties" : [],
+            "target" : "group:tenant-members-group",
+            "system" : false,
+            "security" : {
+              "tenants" : [
+                "zoneA"
+              ]
+            }
+          }
+        ]
+      }
+    }
+---
+description: zoneB (read-only) reads the members it can see among the ones the group reaches
+user: zoneB
+method: GET
+url: /api/latest/groups/tenant-members-group
+response:
+  code: 200
+  content: >-
+    {
+      "action" : "groupDetails",
+      "id" : "tenant-members-group",
+      "result" : "success",
+      "data" : {
+        "groups" : [
+          {
+            "id" : "tenant-members-group",
+            "displayName" : "Tenant members group",
+            "description" : "a group with a node of every tenant case",
+            "categoryId" : "GroupRoot",
+            "nodeIds" : [
+              "2",
+              "3"
+            ],
+            "dynamic" : false,
+            "enabled" : true,
+            "groupClass" : [
+              "group_tenant_members_group",
+              "group_tenant_members_group"
+            ],
+            "properties" : [],
+            "target" : "group:tenant-members-group",
+            "system" : false,
+            "security" : {
+              "tenants" : [
+                "zoneB"
+              ]
+            }
+          }
+        ]
+      }
+    }
+---
+description: zoneA updates the group, which keeps the zoneB member zoneA can not see
+user: zoneA
+method: POST
+url: /api/latest/groups/tenant-members-group
+headers:
+  - "Content-Type: application/json"
+body: >-
+  {
+    "id": "tenant-members-group",
+    "description": "updated by zoneA"
+  }
+response:
+  code: 200
+  content: >-
+    {
+      "action" : "updateGroup",
+      "id" : "tenant-members-group",
+      "result" : "success",
+      "data" : {
+        "groups" : [
+          {
+            "id" : "tenant-members-group",
+            "displayName" : "Tenant members group",
+            "description" : "updated by zoneA",
+            "categoryId" : "GroupRoot",
+            "nodeIds" : [
+              "1",
+              "3",
+              "6"
+            ],
+            "dynamic" : false,
+            "enabled" : true,
+            "groupClass" : [
+              "group_tenant_members_group",
+              "group_tenant_members_group"
+            ],
+            "properties" : [],
+            "target" : "group:tenant-members-group",
+            "system" : false,
+            "security" : {
+              "tenants" : [
+                "zoneA"
+              ]
+            }
+          }
+        ]
+      }
+    }
+---
+description: admin reads the members after the zoneA update, the zoneB member is still there
+user: admin
+method: GET
+url: /api/latest/groups/tenant-members-group
+response:
+  code: 200
+  content: >-
+    {
+      "action" : "groupDetails",
+      "id" : "tenant-members-group",
+      "result" : "success",
+      "data" : {
+        "groups" : [
+          {
+            "id" : "tenant-members-group",
+            "displayName" : "Tenant members group",
+            "description" : "updated by zoneA",
+            "categoryId" : "GroupRoot",
+            "nodeIds" : [
+              "1",
+              "2",
+              "3",
+              "6"
+            ],
+            "dynamic" : false,
+            "enabled" : true,
+            "groupClass" : [
+              "group_tenant_members_group",
+              "group_tenant_members_group"
+            ],
+            "properties" : [],
+            "target" : "group:tenant-members-group",
+            "system" : false,
+            "security" : {
+              "tenants" : [
+                "zoneA",
+                "zoneB"
+              ]
+            }
+          }
+        ]
+      }
+    }

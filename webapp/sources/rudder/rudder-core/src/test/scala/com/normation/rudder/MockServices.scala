@@ -223,7 +223,7 @@ object revisionRepo {
 }
 
 class MockTenants() {
-  val tenantRepo = InMemoryTenantService.make(List(TenantId("zoneA"), TenantId("zoneB"))).runNow
+  val tenantRepo = InMemoryTenantService.make(List(TenantId("zoneA"), TenantId("zoneB"), TenantId("zoneD"))).runNow
   val checkTenant: TenantCheckLogic = new DefaultTenantCheckLogic(tenantRepo)
 }
 
@@ -2392,6 +2392,36 @@ Uu/CwaqyaPf39pzyXLNdZszknsXk+ih1+Kn/X7cTTUjNsvlMRqlh/wW2Ss0FK3R3
 
   val dscNodeFact = NodeFact.fromCompat(dscNode1, Right(FullInventory(dscInventory1, None)), softwares.drop(5).take(7), None)
 
+  /**
+   * Some more nodes, one per tenant case, by id:
+   * - "0": no tenant;
+   * - "1": zoneA;
+   * - "2": zoneB;
+   * - "3": zoneA and zoneB;
+   * - "4": zoneD;
+   * - "5": no tenant, a second one so that groups hold several nodes of a case;
+   * - "6": zoneA, idem.
+   * zoneC stays the tenant of no object (see the api-tenant tests).
+   */
+  val tenantNodeFacts: Map[NodeId, NodeFact] = {
+    def tag(ids: String*): Option[SecurityTag] = Some(SecurityTag.ByTenants(Chunk.fromIterable(ids.map(TenantId(_)))))
+    List(None, tag("zoneA"), tag("zoneB"), tag("zoneA", "zoneB"), tag("zoneD"), None, tag("zoneA")).zipWithIndex.map {
+      case (security, i) =>
+        val id = NodeId(i.toString)
+        id -> node2NodeFact
+          .modify(_.id)
+          .setTo(id)
+          .modify(_.fqdn)
+          .setTo(s"node-${i}.localhost")
+          .modify(_.properties)
+          .setTo(Chunk.empty)
+          .modify(_.rudderSettings.security)
+          .setTo(security)
+    }.toMap
+  }
+
+  val nodeIds: Set[NodeId] = tenantNodeFacts.keySet
+
   val allNodeFacts:       Map[NodeId, NodeFact] = Map(
     rootId      -> rootNodeFact,
     node1.id    -> node1NodeFact,
@@ -2399,7 +2429,7 @@ Uu/CwaqyaPf39pzyXLNdZszknsXk+ih1+Kn/X7cTTUjNsvlMRqlh/wW2Ss0FK3R3
     dscNode1.id -> dscNodeFact,
     pendingId1  -> pendingNode1Fact,
     pendingId2  -> pendingNode2Fact
-  )
+  ) ++ tenantNodeFacts
   val defaultModesConfig: NodeModeConfig        = NodeModeConfig(
     globalComplianceMode = GlobalComplianceMode(ComplianceModeName.FullCompliance),
     globalAgentRun = AgentRunInterval(None, 5, 0, 0, 0),
@@ -2437,53 +2467,6 @@ Uu/CwaqyaPf39pzyXLNdZszknsXk+ih1+Kn/X7cTTUjNsvlMRqlh/wW2Ss0FK3R3
     parameters = Set[ParameterForConfiguration](),
     schedules = Nil
   )
-
-  /**
-   * Some more nodes
-   */
-  val nodeIds: Set[NodeId] = (
-    for {
-      i <- 0 to 10
-    } yield {
-      NodeId(s"${i}")
-    }
-  ).toSet
-
-  def newNode(id: NodeId): Node = {
-    Node(
-      id,
-      "",
-      description = "",
-      state = NodeState.Enabled,
-      isSystem = false,
-      isPolicyServer = false,
-      creationDate = Instant.now(),
-      nodeReportingConfiguration = ReportingConfiguration(None, None),
-      properties = Nil,
-      policyMode = None,
-      security = None
-    )
-  }
-
-  val nodes: Map[NodeId, NodeInfo] = (
-    Set(root, node1, node2) ++ nodeIds.map { id =>
-      NodeInfo(
-        newNode(id),
-        s"Node-${id}",
-        None,
-        Linux(LinuxType.Debian, "Jessie", new Version("7.0"), None, new Version("3.2")),
-        Nil,
-        Instant.now(),
-        UndefinedKey,
-        Seq(AgentInfo(CfeCommunity, None, UnverifiedToken("node certificate"), Set())),
-        NodeId("root"),
-        "",
-        None,
-        None,
-        None
-      )
-    }
-  ).map(n => (n.id, n)).toMap
 
   private def copyInventory(base: NodeInventory, targetNode: NodeInfo, status: InventoryStatus): NodeInventory = {
     import com.softwaremill.quicklens.*
@@ -3078,7 +3061,11 @@ class MockNodeGroups(mockNodes: MockNodes, mockGlobalParam: MockGlobalParam, moc
 
     override def updateDiffNodes(group: NodeGroupId, add: List[NodeId], delete: List[NodeId])(implicit
         cc: ChangeContext
-    ): IOResult[Option[ModifyNodeGroupDiff]] = ???
+    ): IOResult[Option[ModifyNodeGroupDiff]] = {
+      getNodeGroupOpt(group)
+        .notOptional(s"Group '${group.serialize}' not found")
+        .flatMap { case (g, _) => update(g.modify(_.serverList).using(_ ++ add -- delete)) }
+    }
 
     override def updateSystemGroup(group: NodeGroup)(implicit cc: ChangeContext): IOResult[Option[ModifyNodeGroupDiff]] = ???
 
@@ -3164,14 +3151,21 @@ class MockNodeGroups(mockNodes: MockNodes, mockGlobalParam: MockGlobalParam, moc
     }
   }
 
-  // the tenant-filtering repository used by services/tests, backed by the in-memory `groupsRepoImpl`
+  private val groupsRoRepo =
+    new RoTenantNodeGroupRepo(mockTenants.checkTenant, groupsRepoImpl, mockNodes.nodeFactRepo.getNodeSecurityTags())
+
+  // the tenant-filtering repositories used by services/tests, backed by the in-memory `groupsRepoImpl` and wired as in
+  // `RudderConfig`: the write proxy reads the unfiltered storage, reads go through the read proxy
   object groupsRepo
       extends WoTenantNodeGroupRepo(
         mockTenants.checkTenant,
         groupsRepoImpl,
-        new RoTenantNodeGroupRepo(mockTenants.checkTenant, groupsRepoImpl)
-      ) {
+        groupsRepoImpl,
+        mockNodes.nodeFactRepo.getVisibleNodes(),
+        mockNodes.nodeFactRepo.getNodeSecurityTags()
+      ) with RoNodeGroupRepository {
     export groupsRepoImpl.categories
+    export groupsRoRepo.*
   }
 
   // data

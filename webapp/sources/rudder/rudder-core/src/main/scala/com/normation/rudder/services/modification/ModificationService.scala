@@ -69,17 +69,19 @@ class ModificationService(
   // the state just *before* a change is the parent of the commit that change led to
   private def parentOf(commit: GitCommitId): GitCommitId = GitCommitId(commit.value + "^")
 
+  /*
+   * Both rollbacks run in the change context of the user asking for them: it carries their tenant grant, which the
+   * archive manager checks (a rollback restores whole libraries, so it is admin-only, ADR 30394-group-members-and-tenants).
+   */
   def restoreToEventLog(
       eventLog:         EventLog,
       commiter:         PersonIdent,
       rollbackedEvents: Seq[EventLog],
       target:           EventLog
-  ): IOResult[GitCommitId] = {
+  )(using cc: ChangeContext): IOResult[GitCommitId] = {
     for {
       commit   <- commitOf(eventLog)
-      rollback <- itemArchiveManager.rollback(commit, commiter, rollbackedEvents, target, RollbackPosition.After)(using
-                    QueryContext.systemQC.newCC(None).copy(actor = eventLog.principal)
-                  )
+      rollback <- itemArchiveManager.rollback(commit, commiter, rollbackedEvents, target, RollbackPosition.After)
     } yield {
       rollback
     }
@@ -90,12 +92,10 @@ class ModificationService(
       commiter:         PersonIdent,
       rollbackedEvents: Seq[EventLog],
       target:           EventLog
-  ): IOResult[GitCommitId] = {
+  )(using cc: ChangeContext): IOResult[GitCommitId] = {
     for {
       commit   <- commitOf(eventLog)
-      rollback <- itemArchiveManager.rollback(parentOf(commit), commiter, rollbackedEvents, target, RollbackPosition.Before)(using
-                    QueryContext.systemQC.newCC(None).copy(actor = eventLog.principal)
-                  )
+      rollback <- itemArchiveManager.rollback(parentOf(commit), commiter, rollbackedEvents, target, RollbackPosition.Before)
     } yield {
       rollback
     }
