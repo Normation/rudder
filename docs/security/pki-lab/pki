@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Generate the certificates of a test PKI for Rudder's HTTPS + CA mode.
+
+'pki ca' builds a root CA and an intermediate CA, then each 'pki node' run builds
+the leaf certificates of one node, with the extensions from ca.conf. The PKI stays simple
+but realistic (root and intermediate CAs, the strictest key usages) so that tools and
+procedures can be validated against it. See README.md for the workflow.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import Path
+from typing import Callable, TypeVar
+
+LAB = Path(__file__).resolve().parent
+CA_CONF = LAB / "ca.conf"
+INSTALL_SCRIPT = LAB / "install.sh"
+# Everything generated, ignored by git
+TARGET_DIR = LAB / "target"
+CERTS_DIR = TARGET_DIR / "certs"
+CA_DIR = TARGET_DIR / "ca"
+ROOT_CA_CERT = CA_DIR / "rootca.crt"
+ROOT_CA_KEY = CA_DIR / "rootca.key"
+INTER_CA_CERT = CA_DIR / "interca.crt"
+INTER_CA_KEY = CA_DIR / "interca.key"
+CA_KEY_TYPE_FILE = CA_DIR / "key_type"
+CA_IDENTITY_FILE = CA_DIR / "identity"
+NODES_AUTH_CONF = "rudder-apache-nodes-auth.conf"
+
+DEFAULT_KEY_TYPE = "rsa:2048"
+DEFAULT_CA_KEY_TYPE = "p384"
+# Long enough that expiry never gets in the way of a lab
+VALIDITY_DAYS = "36500"
+# Domain of the SAN entry carrying the node id, with a SAN identity: <node id>.<domain>.
+# .test is reserved (RFC 2606), so no public CA issues certificates for it.
+NODE_ID_DOMAIN = "nodes.rudder.test"
+
+# Node ids as the policy server's Apache accepts them in /policies/<id>/
+NODE_ID = re.compile(r"[A-Za-z0-9_-]+")
+DNS_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+HOSTNAME = re.compile(rf"(?=.{{1,253}}$){DNS_LABEL}(?:\.{DNS_LABEL})*")
+
+
+class LabError(Exception):
+    """A failure to report to the user, without a traceback."""
+
+
+@dataclass(frozen=True)
+class KeyType:
+    """A key algorithm and size, named as on the command line: rsa:3072, p256, ed25519..."""
+
+    name: str
+    new_key: tuple[str, ...]
+    """openssl req options generating a key of this type"""
+    digest: tuple[str, ...]
+    """openssl option for the digest of signatures made with such a key, sized to its
+    strength. EdDSA has its own digest, so it has none."""
+
+    @classmethod
+    def parse(cls, value: str) -> KeyType:
+        curves = {"p256": ("P-256", "-sha256"), "p384": ("P-384", "-sha384"), "p521": ("P-521", "-sha512")}
+        if value in curves:
+            curve, digest = curves[value]
+            return cls(value, ("-newkey", "ec", "-pkeyopt", f"ec_paramgen_curve:{curve}"), (digest,))
+        if value in ("ed25519", "ed448"):
+            return cls(value, ("-newkey", value), ())
+        if re.fullmatch(r"rsa:\d+", value):
+            return cls(value, ("-newkey", value), ("-sha256",))
+        raise ValueError(f"unknown key type '{value}' (rsa:<bits>, p256, p384, p521, ed25519 or ed448)")
+
+
+class Identity(Enum):
+    """Where node certificates carry the node id, which the policy server's Apache matches
+    against the requested /policies/<id>/."""
+
+    SAN = "san"
+    """in the first DNS entry of the subjectAltName, <node id>.NODE_ID_DOMAIN, which policy
+    servers read with a rudder-apache-nodes-auth.conf"""
+    UID = "uid"
+    """in the subject UID, which policy servers read without extra configuration"""
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class CertType(Enum):
+    """The certificates a node gets."""
+
+    AGENT = "agent"
+    """agent only: a client certificate"""
+    MIXED = "mixed"
+    """one certificate for both the agent and Apache, e.g. on a relay"""
+    SPLIT = "split"
+    """one certificate for the agent, another one for Apache, e.g. on a root server"""
+
+    def __str__(self) -> str:
+        return self.value
+
+    def serves_https(self) -> bool:
+        return {CertType.AGENT: False, CertType.MIXED: True, CertType.SPLIT: True}[self]
+
+
+@dataclass(frozen=True)
+class CaProfile:
+    """What the lab's CA was created with, recorded in its folder for later node runs."""
+
+    key_type: KeyType
+    """gives the digest of every signature the CA makes"""
+    identity: Identity
+
+
+@dataclass(frozen=True)
+class Issuer:
+    """A CA signing certificates."""
+
+    cert: Path
+    key: Path
+    key_type: KeyType
+
+
+@dataclass(frozen=True)
+class Leaf:
+    """A leaf certificate of a node, and the key it certifies."""
+
+    name: str
+    """file name without extension: agent-http or server, as install.sh and Apache expect"""
+    extensions: str
+    """section of ca.conf"""
+    purposes: tuple[str, ...]
+    """openssl verify -purpose values the certificate must pass"""
+    subject: str
+    san: tuple[str, ...]
+    """subjectAltName entries, in this order"""
+
+
+def node_id(value: str) -> str:
+    if not NODE_ID.fullmatch(value):
+        raise ValueError(f"invalid node id '{value}' (letters, digits, '-' and '_' only)")
+    return value
+
+
+def hostname(value: str) -> str:
+    if not HOSTNAME.fullmatch(value):
+        raise ValueError(f"invalid hostname '{value}'")
+    return value
+
+
+T = TypeVar("T")
+
+
+def argument(parse: Callable[[str], T]) -> Callable[[str], T]:
+    """Makes argparse show the parser's error message."""
+
+    def convert(value: str) -> T:
+        try:
+            return parse(value)
+        except ValueError as e:
+            raise argparse.ArgumentTypeError(str(e)) from e
+
+    return convert
+
+
+def leaves(cert_type: CertType, identity: Identity, node: str, host: str) -> list[Leaf]:
+    """Certificates of a node. The agent is identified by its id where the identity puts it,
+    the server by its hostname in the SAN. With a SAN identity, the node id comes first in
+    the SAN, where rudder-apache-nodes-auth.conf reads it."""
+    host_dns = f"DNS:{host}"
+    client_subject, client_san = {
+        Identity.UID: (f"/UID={node}", ()),
+        Identity.SAN: (f"/CN={host}", (f"DNS:{node}.{NODE_ID_DOMAIN}",)),
+    }[identity]
+    agent = Leaf("agent-http", "client-only", ("sslclient",), client_subject, client_san)
+    return {
+        CertType.AGENT: [agent],
+        CertType.MIXED: [Leaf("agent-http", "mixed", ("sslclient", "sslserver"), client_subject,
+                              (*client_san, host_dns))],
+        CertType.SPLIT: [agent, Leaf("server", "server-only", ("sslserver",), f"/CN={host}", (host_dns,))],
+    }[cert_type]
+
+
+def nodes_auth_conf(identity: Identity) -> str | None:
+    """Policy server configuration matching the node id where the identity puts it, None
+    when Rudder's default configuration already does (the RewriteCond precedes the
+    RewriteRule serving /policies/<id>/, whose id is $1)."""
+    return {
+        Identity.UID: None,
+        Identity.SAN: (
+            "# Generated by the PKI lab: node ids are in the first DNS entry of the SAN\n"
+            "SSLUserName SSL_CLIENT_SAN_DNS_0\n"
+            f'RewriteCond "%{{SSL:SSL_CLIENT_SAN_DNS_0}}=$1.{NODE_ID_DOMAIN}" "^(.+)=\\1$"\n'
+        ),
+    }[identity]
+
+
+def openssl(*args: str | Path) -> None:
+    command = ["openssl", *map(str, args)]
+    logging.debug("%s", shlex.join(command))
+    result = subprocess.run(command, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise LabError(f"{shlex.join(command)} failed:\n{result.stderr.strip()}")
+
+
+def issue(key_type: KeyType, key: Path, cert: Path, subject: str, san: tuple[str, ...], extensions: str,
+          issuer: Issuer | None) -> None:
+    """Generates a key and its certificate, with the extensions of a ca.conf section and the
+    given subjectAltName, signed by the issuer, or self-signed without one."""
+    san_option = ("-addext", f"subjectAltName={','.join(san)}") if san else ()
+    signing = ("-CA", issuer.cert, "-CAkey", issuer.key, *issuer.key_type.digest) if issuer else key_type.digest
+    openssl("req", "-config", CA_CONF, "-x509", "-new", "-noenc", *key_type.new_key, "-days", VALIDITY_DAYS,
+            "-subj", subject, *san_option, "-extensions", extensions, *signing, "-keyout", key, "-out", cert)
+
+
+def clean(_: argparse.Namespace) -> None:
+    shutil.rmtree(TARGET_DIR, ignore_errors=True)
+
+
+def create_ca(args: argparse.Namespace) -> None:
+    """Both CA keys have the same type. The CA profile is recorded last, once the CA is
+    complete."""
+    profile = CaProfile(args.key_type, args.identity)
+    key_type = profile.key_type
+    if TARGET_DIR.exists():
+        raise LabError(f"{TARGET_DIR} already exists. Run 'pki clean' to start over.")
+    print(f"Generating new CA and cert chain (with {key_type.name} keys, {profile.identity} node identity)")
+    CA_DIR.mkdir(parents=True)
+    issue(key_type, ROOT_CA_KEY, ROOT_CA_CERT, "/CN=test-ca", (), "root", None)
+    issue(key_type, INTER_CA_KEY, INTER_CA_CERT, "/CN=test-intermediate", (), "intermediate",
+          Issuer(ROOT_CA_CERT, ROOT_CA_KEY, key_type))
+    CA_IDENTITY_FILE.write_text(f"{profile.identity}\n")
+    CA_KEY_TYPE_FILE.write_text(f"{key_type.name}\n")
+    print(f"CA generated in {CA_DIR}")
+
+
+def ca_profile() -> CaProfile:
+    """Profile of the lab's CA, recorded by create_ca()."""
+    try:
+        return CaProfile(KeyType.parse(CA_KEY_TYPE_FILE.read_text().strip()),
+                         Identity(CA_IDENTITY_FILE.read_text().strip()))
+    except FileNotFoundError as e:
+        raise LabError(f"no complete CA in {CA_DIR} ({e.filename} is missing). "
+                       "Run 'pki ca' first, or 'pki clean' to start over.") from e
+    except ValueError as e:
+        raise LabError(f"invalid CA profile in {CA_DIR}: {e}. Run 'pki clean' to start over.") from e
+
+
+def make_leaf(leaf: Leaf, out_dir: Path, key_type: KeyType, ca_key: KeyType) -> None:
+    key, cert = out_dir / f"{leaf.name}.key", out_dir / f"{leaf.name}.cert"
+    issue(key_type, key, cert, leaf.subject, leaf.san, leaf.extensions, Issuer(INTER_CA_CERT, INTER_CA_KEY, ca_key))
+    for purpose in leaf.purposes:
+        openssl("verify", "-x509_strict", "-purpose", purpose,
+                "-CAfile", ROOT_CA_CERT, "-untrusted", INTER_CA_CERT, cert)
+    # Peers only trust the root: send the intermediate along with the leaf
+    with cert.open("a") as chain:
+        chain.write(INTER_CA_CERT.read_text())
+
+
+def create_node(args: argparse.Namespace) -> None:
+    profile = ca_profile()
+    out_dir = CERTS_DIR / args.hostname
+    shutil.rmtree(out_dir, ignore_errors=True)
+    out_dir.mkdir(parents=True)
+    print(f"Generating certs for node {args.hostname} (id: {args.id}) of {args.type} type "
+          f"(with a {args.key_type.name} key)")
+    for leaf in leaves(args.type, profile.identity, args.id, args.hostname):
+        make_leaf(leaf, out_dir, args.key_type, profile.key_type)
+    # A policy server must read node ids where the lab's certificates carry them
+    auth_conf = nodes_auth_conf(profile.identity)
+    if auth_conf is not None and args.type.serves_https():
+        (out_dir / NODES_AUTH_CONF).write_text(auth_conf)
+    shutil.copy(ROOT_CA_CERT, out_dir)
+    shutil.copy(INSTALL_SCRIPT, out_dir)
+    print(f"Certificates generated in {out_dir}")
+
+
+KEY_TYPES = "rsa:<bits>, p256, p384, p521, ed25519 or ed448"
+
+
+def parse_args() -> argparse.Namespace:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-v", "--verbose", action="store_true", help="print the openssl commands")
+    parser = argparse.ArgumentParser(
+        description="Generate a test PKI: create the CA once, then the certificates of each node. "
+                    "Install a node's certificates with the install.sh copied next to them.")
+    commands = parser.add_subparsers(title="commands", required=True, metavar="{ca,node,clean}")
+
+    ca = commands.add_parser("ca", parents=[common], help="create the root and intermediate CAs")
+    ca.add_argument("-k", "--key-type", type=argument(KeyType.parse), default=KeyType.parse(DEFAULT_CA_KEY_TYPE),
+                    help=f"key type of both CAs: {KEY_TYPES} (default: {DEFAULT_CA_KEY_TYPE})")
+    ca.add_argument("--identity", type=argument(Identity), choices=list(Identity), default=Identity.SAN,
+                    help=f"where node certificates carry the node id: the first DNS entry of the SAN, "
+                         f"<node id>.{NODE_ID_DOMAIN}, or the subject UID (default: %(default)s)")
+    ca.set_defaults(run=create_ca)
+
+    node = commands.add_parser("node", parents=[common], help="generate the certificates of a node")
+    node.add_argument("-i", "--id", type=argument(node_id), required=True, help="node id (root for the root server)")
+    node.add_argument("-n", "--hostname", type=argument(hostname), required=True,
+                      help="node hostname, as the other nodes reach it")
+    node.add_argument("-t", "--type", type=argument(CertType), choices=list(CertType), default=CertType.SPLIT,
+                      help="certificates to generate (default: %(default)s)")
+    node.add_argument("-k", "--key-type", type=argument(KeyType.parse), default=KeyType.parse(DEFAULT_KEY_TYPE),
+                      help=f"node key type: {KEY_TYPES} (default: {DEFAULT_KEY_TYPE})")
+    node.set_defaults(run=create_node)
+
+    remove = commands.add_parser("clean", parents=[common], help="remove the CA and all certificates (the target/ folder)")
+    remove.set_defaults(run=clean)
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="+ %(message)s")
+    args.run(args)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except LabError as e:
+        sys.exit(f"Error: {e}")
