@@ -24,7 +24,8 @@ to the 10.0 branches unless stated otherwise.
 | RSA | 4096 bits | Agent key pair (Linux and Windows), also the server and relay key | Current default |
 | RSA | 2048 bits | Agent key pair of Linux agents installed before 4.3 (2018), never rotated | Legacy, still accepted (see [Inventory signature](#inventory-signature), *Key size*) |
 | RSA | 4096 bits | `security@rudder.io` GPG key (encrypted mail) | Current |
-| RSA | 4096 bits | Package signing key (plugins, RPM, DEB) | Current |
+| RSA | 4096 bits | Package signing key: GPG signatures of plugins and Linux packages (RPM, DEB) | Current |
+| RSA | 4096 bits | Windows agent code signing (EV code signing certificate) | Current |
 | SHA-2 | 256-bit digest | HTTPS public-key pinning (`sha256//<base64(SHA-256(SPKI DER))>`), node key hash in relayd `nodeslist.json`, agent certificate signature, S/MIME report digest | Current |
 | SHA-2 | 512-bit digest | API token hashing, inventory signatures, plugin `SHA512SUMS`, shared-file signatures (default) | Current |
 | MD5 | | Names of CFEngine key files (`ppkeys/<user>-MD5=<hex>.pub`), used to look up a peer's stored key on the CFEngine protocol | Legacy, inherited from CFEngine |
@@ -52,6 +53,7 @@ to the 10.0 branches unless stated otherwise.
 | Accepted node certificates | X.509 bundle | `/var/rudder/lib/ssl/nodescerts.pem` (Apache, and relayd on relays), `/var/rudder/lib/ssl/allnodescerts.pem` (relayd on the root) | Policy generation (webapp), from the certificates of accepted nodes | | On each policy generation |
 | User PKI (HTTPS + CA mode) | Any supported by OpenSSL | `/opt/rudder/etc/ssl/agent-http.{cert,key}`, `server.{cert,key}`, `/var/rudder/lib/ssl/policy_server_ca.pem` | User | User | User |
 | Package and plugin signing key | RSA-4096 OpenPGP, the Rudder release key (`7C16 9817 7904 212D D58C B4D1 9322 C330 474A 19E8`) | Rudder build infrastructure; public keyrings `/opt/rudder/etc/rudder-pkg/rudder_plugins_key.{asc,gpg}`, shipped by the `rudder-relay` package | Rudder team | Offline/infra | Rudder team |
+| Windows agent code signing key | RSA-4096, EV code signing certificate | Cloud HSM | Rudder team | Cloud HSM | Rudder team |
 | Local user password hashes | Argon2id / bcrypt | `rudder-users.xml` | Webapp | | On password change |
 | API token hashes | SHA-512, `v2:` prefix | Database | Webapp | | On token regeneration |
 | TOTP secrets | Base32, 160 bits (otp-java `SecretGenerator` default) | Database | Webapp | | On re-enrollment |
@@ -413,12 +415,15 @@ Notation: `N` is a node, `R` a relay (possibly several hops), `S` the root serve
 
 ### Packages and plugins
 
-OS packages and plugins are signed with the Rudder release key (see
+Linux packages and plugins carry GPG signatures made with the Rudder release key. The
+Windows agent is the exception: it is code-signed with a certificate instead (see
 [Keys and trust anchors](#keys-and-trust-anchors)).
 
-- **OS packages** (RPM, DEB): the installation documentation has users import the key
-  and enable the checks: `gpgcheck=1` for yum and dnf, `signed-by=` for APT. zypper
-  checks signatures by default.
+- **Linux packages** (RPM, DEB, GPG signatures): the installation documentation has
+  users import the key and enable the checks: `gpgcheck=1` for yum and dnf,
+  `signed-by=` for APT. zypper checks signatures by default.
+- **Windows agent**: code-signed with an RSA-4096 EV code signing certificate, whose
+  key is stored in a cloud HSM (see [Keys and trust anchors](#keys-and-trust-anchors)).
 - **Plugins** installed by name (`rudder package install <name>`): `rudder-package`
   downloads the archive, and the `SHA512SUMS` and `SHA512SUMS.asc` files of its
   folder, over HTTPS. It verifies the detached signature of `SHA512SUMS`, then
