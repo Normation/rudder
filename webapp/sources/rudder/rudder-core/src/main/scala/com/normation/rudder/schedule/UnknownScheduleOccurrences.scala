@@ -91,7 +91,7 @@ object UnknownScheduleOccurrences {
     ZIO.foreachDiscard(unknown) { u =>
       DirectiveScheduleLogger.info(
         s"Directive schedule '${u.scheduleId.value}': the run window of the last results of ${u.nodes.size} node(s) " +
-        s"for directive(s) ${u.directives.map(_.serialize).toList.sorted.mkString("'", "', '", "'")} is unknown. These " +
+        s"is unknown for directive(s) ${u.directives.map(_.serialize).toList.sorted.mkString("'", "', '", "'")}. These " +
         s"results were collected before Rudder recorded run windows in compliance, or by agents that ignore " +
         s"schedules (older than 9.2). Each node gets its run window back with its next run in a window of the schedule."
       )
