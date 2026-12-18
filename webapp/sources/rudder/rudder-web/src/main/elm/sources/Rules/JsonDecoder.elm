@@ -162,8 +162,8 @@ decodeGetRulesCompliance =
     at [ "data", "rules" ] (list decodeRuleCompliance)
 
 
-decodeGetRulesComplianceDetails : Decoder RuleCompliance
-decodeGetRulesComplianceDetails =
+decodeGetRuleComplianceDetails : Decoder RuleCompliance
+decodeGetRuleComplianceDetails =
     at [ "data", "rules" ] (oneOrMore (\a _ -> a) decodeRuleComplianceDetails)
 
 

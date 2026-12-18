@@ -62,13 +62,16 @@ technicalLogsTab model details =
             model.intervals |> Maybe.map .all |> Maybe.withDefault []
 
         latestCount =
-            Dict.get details.rule.id.value model.latest.changes |> Maybe.withDefault 0
+            model.latest |> Maybe.andThen (\l -> Dict.get details.rule.id.value l.changes) |> Maybe.withDefault 0
+
+        latestInterval =
+            model.latest |> Maybe.andThen .interval
 
         tableTitle =
             div [ class "table-title" ]
                 [ div [ class "input-group w-auto" ]
                     [ label [ class "input-group-text", for "dateRange" ] [ i [ class "fa fa-calendar" ] [] ]
-                    , select [ id "dateRange", onInput (\s -> GetRepairedReport details.rule.id (String.toInt s)), class "form-select" ] (options model.zone model.latest.interval latestCount intervals changes)
+                    , select [ id "dateRange", onInput (\s -> GetRepairedReport details.rule.id (String.toInt s)), class "form-select" ] (options model.zone latestInterval latestCount intervals changes)
                     ]
                 ]
     in

@@ -222,6 +222,14 @@ editionTemplate model details =
 
                 Nothing ->
                     0
+
+        isComplianceTabActive =
+            case details.tab of
+                ComplianceTab _ ->
+                    True
+
+                _ ->
+                    False
     in
     div [ class "main-container" ]
         [ div [ class "main-header " ]
@@ -337,14 +345,14 @@ editionTemplate model details =
                             , type_ "button"
                             , class
                                 ("nav-link"
-                                    ++ (if (details.tab == ComplianceTab ByDirective) || (details.tab == ComplianceTab ByNode) then
+                                    ++ (if isComplianceTabActive then
                                             " active"
 
                                         else
                                             ""
                                        )
                                 )
-                            , onClick (UpdateRuleForm { details | tab = ComplianceTab ByDirective })
+                            , onClick (SetComplianceTab details)
                             ]
                             [ text "Compliance"
                             ]
@@ -370,7 +378,7 @@ editionTemplate model details =
                             ]
                             [ text "Recent changes"
                             , span [ class "badge badge-secondary badge-resources" ]
-                                [ span [ class "nb-resources" ] [ text (String.fromFloat (countRecentChanges details.rule.id model.latest.changes)) ]
+                                [ span [ class "nb-resources" ] [ text (countRecentChanges details.rule.id model.latest |> Maybe.Extra.unwrap "-" String.fromFloat) ]
                                 ]
                             ]
                         ]

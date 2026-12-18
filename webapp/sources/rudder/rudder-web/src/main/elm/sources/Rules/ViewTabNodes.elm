@@ -18,8 +18,8 @@ import Ui.Datatable exposing (Category, SortOrder(..), generateLoadingTable, get
 import Utils.CsvExportUtils exposing (csvExportDropdownAllEntries)
 
 
-nodesTab : RuleDetails -> Model -> Html Msg
-nodesTab details model =
+nodesTab : RuleDetails -> RuleCompliance -> Model -> Html Msg
+nodesTab details compliance model =
     let
         ui =
             details.ui
@@ -57,7 +57,7 @@ nodesTab details model =
             tableFilters.filter
 
         childs =
-            Maybe.withDefault [] (Maybe.map .nodes details.compliance)
+            compliance.nodes
 
         childrenSort =
             childs
@@ -116,100 +116,95 @@ nodesTab details model =
                     ]
 
         nodeComplianceTable =
-            if Maybe.Extra.isNothing details.compliance then
-                -- Compliance is not loaded yet
-                [ generateLoadingTable True 2 ]
+            [ div [ class "table-header extra-filters" ]
+                [ div [ class "main-filters" ]
+                    [ input
+                        [ type_ "text"
+                        , placeholder "Filter"
+                        , class "input-sm form-control"
+                        , value tableFilters.filter
+                        , onInput (\s -> UpdateGroupFilters { groupFilters | tableFilters = { tableFilters | filter = s } })
+                        ]
+                        []
+                    , button [ class "btn btn-default btn-sm btn-icon", onClick (UpdateComplianceFilters { complianceFilters | showComplianceFilters = not complianceFilters.showComplianceFilters }), style "min-width" "170px" ]
+                        [ text
+                            ((if complianceFilters.showComplianceFilters then
+                                "Hide "
 
-            else
-                [ div [ class "table-header extra-filters" ]
-                    [ div [ class "main-filters" ]
-                        [ input
-                            [ type_ "text"
-                            , placeholder "Filter"
-                            , class "input-sm form-control"
-                            , value tableFilters.filter
-                            , onInput (\s -> UpdateGroupFilters { groupFilters | tableFilters = { tableFilters | filter = s } })
+                              else
+                                "Show "
+                             )
+                                ++ "compliance filters"
+                            )
+                        , i
+                            [ class
+                                ("fa "
+                                    ++ (if complianceFilters.showComplianceFilters then
+                                            "fa-minus"
+
+                                        else
+                                            "fa-plus"
+                                       )
+                                )
                             ]
                             []
-                        , button [ class "btn btn-default btn-sm btn-icon", onClick (UpdateComplianceFilters { complianceFilters | showComplianceFilters = not complianceFilters.showComplianceFilters }), style "min-width" "170px" ]
-                            [ text
-                                ((if complianceFilters.showComplianceFilters then
-                                    "Hide "
-
-                                  else
-                                    "Show "
-                                 )
-                                    ++ "compliance filters"
-                                )
-                            , i
-                                [ class
-                                    ("fa "
-                                        ++ (if complianceFilters.showComplianceFilters then
-                                                "fa-minus"
-
-                                            else
-                                                "fa-plus"
-                                           )
-                                    )
-                                ]
-                                []
-                            ]
-                        , div [ class "ms-auto my-auto" ]
-                            [ csvExportDropdownAllEntries (CallApi model.ui.saving (\_ -> Task.perform (ExportRuleComplianceByNode details.rule.id) Date.today)) "me-2"
-                            , button [ class "btn btn-default btn-refresh", onCustomClick (RefreshComplianceTable details.rule.id) ] [ i [ class "fa fa-refresh" ] [] ]
-                            ]
                         ]
-                    , displayComplianceFilters complianceFilters UpdateComplianceFilters
+                    , div [ class "ms-auto my-auto" ]
+                        [ csvExportDropdownAllEntries (CallApi model.ui.saving (\_ -> Task.perform (ExportRuleComplianceByNode details.rule.id) Date.today)) "me-2"
+                        , button [ class "btn btn-default btn-refresh", onCustomClick (RefreshComplianceTable details.rule.id) ] [ i [ class "fa fa-refresh" ] [] ]
+                        ]
                     ]
-                , div [ class "table-container" ]
-                    [ table [ class "dataTable compliance-table" ]
-                        [ thead []
-                            [ tr [ class "head" ]
-                                (List.map
-                                    (\row ->
-                                        th
-                                            [ onClick
-                                                (ToggleRowSort rowId
-                                                    row
-                                                    (if row == sortId then
-                                                        newOrder
+                , displayComplianceFilters complianceFilters UpdateComplianceFilters
+                ]
+            , div [ class "table-container" ]
+                [ table [ class "dataTable compliance-table" ]
+                    [ thead []
+                        [ tr [ class "head" ]
+                            (List.map
+                                (\row ->
+                                    th
+                                        [ onClick
+                                            (ToggleRowSort rowId
+                                                row
+                                                (if row == sortId then
+                                                    newOrder
 
-                                                     else
-                                                        Asc
-                                                    )
+                                                 else
+                                                    Asc
                                                 )
-                                            , class
-                                                ("sorting"
-                                                    ++ (if row == sortId then
-                                                            "_" ++ order
+                                            )
+                                        , class
+                                            ("sorting"
+                                                ++ (if row == sortId then
+                                                        "_" ++ order
 
-                                                        else
-                                                            ""
-                                                       )
-                                                )
-                                            ]
-                                            [ text row ]
-                                    )
-                                    nodeRows
+                                                    else
+                                                        ""
+                                                   )
+                                            )
+                                        ]
+                                        [ text row ]
                                 )
-                            ]
-                        , tbody []
-                            (if List.length childs <= 0 then
-                                [ tr []
-                                    [ td [ class "empty", colspan 2 ] [ i [ class "fa fa-exclamation-triangle" ] [], text "This rule is not applied on any node." ] ]
-                                ]
-
-                             else if List.length nodesChildren == 0 then
-                                [ tr []
-                                    [ td [ class "empty", colspan 2 ] [ i [ class "fa fa-exclamation-triangle" ] [], text "No nodes match your filters." ] ]
-                                ]
-
-                             else
-                                List.concatMap (\d -> showComplianceDetails fun d rowId ui.openedRows model) nodesChildren
+                                nodeRows
                             )
                         ]
+                    , tbody []
+                        (if List.length childs <= 0 then
+                            [ tr []
+                                [ td [ class "empty", colspan 2 ] [ i [ class "fa fa-exclamation-triangle" ] [], text "This rule is not applied on any node." ] ]
+                            ]
+
+                         else if List.length nodesChildren == 0 then
+                            [ tr []
+                                [ td [ class "empty", colspan 2 ] [ i [ class "fa fa-exclamation-triangle" ] [], text "No nodes match your filters." ] ]
+                            ]
+
+                         else
+                            List.concatMap (\d -> showComplianceDetails fun d rowId ui.openedRows model) nodesChildren
+                        )
                     ]
                 ]
+            ]
     in
     div [ class "tab-table-content" ]
         (List.append

@@ -11,6 +11,7 @@ import Rules.ViewTabGroups exposing (groupsTab)
 import Rules.ViewTabHistory exposing (historyTab)
 import Rules.ViewTabInformation exposing (informationTab)
 import Rules.ViewTabNodes exposing (nodesTab)
+import Ui.Datatable exposing (generateLoadingTable)
 
 
 
@@ -25,8 +26,8 @@ tabContent model details =
         Information ->
             informationTab model details
 
-        ComplianceTab sortBy ->
-            viewComplianceTab model details sortBy
+        ComplianceTab tab ->
+            viewComplianceTab model details tab
 
         Directives ->
             selectDirectivesTab details model
@@ -44,8 +45,26 @@ tabContent model details =
             historyTab model.historyTable
 
 
-viewComplianceTab : Model -> RuleDetails -> ComplianceSortBy -> Html Msg
-viewComplianceTab model details sortBy =
+viewComplianceTab : Model -> RuleDetails -> ComplianceTab -> Html Msg
+viewComplianceTab model details compliance =
+    case compliance of
+        ComplianceTabDetails c sortBy ->
+            viewComplianceTabDetails model details c sortBy
+
+        ComplianceTabNoRights ->
+            div [ class "tab-table-content" ]
+                [ div [ class "callout-fade callout-warning" ]
+                    [ i [ class "fa fa-warning me-2" ] []
+                    , text "You have no rights to see the compliance of this rule."
+                    ]
+                ]
+
+        ComplianceTabLoading ->
+            generateLoadingTable True 2
+
+
+viewComplianceTabDetails : Model -> RuleDetails -> RuleCompliance -> ComplianceSortBy -> Html Msg
+viewComplianceTabDetails model details compliance sortBy =
     div [ class "tab-table-content" ]
         (List.append
             [ ul [ class "nav nav-underline" ]
@@ -62,7 +81,7 @@ viewComplianceTab model details sortBy =
                                         ""
                                    )
                             )
-                        , onClick (UpdateRuleForm { details | tab = ComplianceTab ByDirective })
+                        , onClick (UpdateRuleForm { details | tab = ComplianceTab (ComplianceTabDetails compliance ByDirective) })
                         ]
                         [ text "By directive" ]
                     ]
@@ -79,7 +98,7 @@ viewComplianceTab model details sortBy =
                                         ""
                                    )
                             )
-                        , onClick (UpdateRuleForm { details | tab = ComplianceTab ByNode })
+                        , onClick (UpdateRuleForm { details | tab = ComplianceTab (ComplianceTabDetails compliance ByNode) })
                         ]
                         [ text "By node" ]
                     ]
@@ -87,9 +106,9 @@ viewComplianceTab model details sortBy =
             ]
             [ case sortBy of
                 ByDirective ->
-                    Html.Lazy.lazy (directivesComplianceTab details) model
+                    Html.Lazy.lazy (directivesComplianceTab details compliance) model
 
                 ByNode ->
-                    Html.Lazy.lazy (nodesTab details) model
+                    Html.Lazy.lazy (nodesTab details compliance) model
             ]
         )

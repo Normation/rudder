@@ -6,6 +6,7 @@ import Html exposing (Html, div, i, span, td, text, tr)
 import Html.Attributes exposing (attribute, class, colspan, title)
 import Html.Events exposing (onClick)
 import List
+import Maybe.Extra
 import NaturalOrdering
 import Rules.DataTypes exposing (..)
 import Rules.ViewUtils exposing (..)
@@ -29,7 +30,7 @@ getSortFunction model r1 r2 =
                 RuleChanges ->
                     let
                         getChanges =
-                            \r -> countRecentChanges r.id model.latest.changes
+                            \r -> countRecentChanges r.id model.latest |> Maybe.withDefault -1.0
 
                         r1Changes =
                             getChanges r1
@@ -56,10 +57,10 @@ getSortFunction model r1 r2 =
 
                 Compliance ->
                     let
-                        getCompliance : Maybe RuleComplianceGlobal -> Float
+                        getCompliance : RuleTableCompliance -> Float
                         getCompliance rc =
                             case rc of
-                                Just c ->
+                                RuleTableCompliance c ->
                                     let
                                         allComplianceValues =
                                             getAllComplianceValues c.complianceDetails
@@ -70,7 +71,7 @@ getSortFunction model r1 r2 =
                                     else
                                         c.compliance
 
-                                Nothing ->
+                                _ ->
                                     -2.0
 
                         r1Compliance =
@@ -119,14 +120,17 @@ buildRulesTable model rules =
 
                 compliance =
                     case getRuleCompliance model r.id of
-                        Just co ->
+                        RuleTableCompliance co ->
                             buildComplianceBar defaultComplianceFilter co.complianceDetails
 
-                        Nothing ->
+                        NoRuleTableCompliance ->
                             div [ class "skeleton-loading" ] [ span [] [] ]
 
+                        NoRuleTableComplianceRights ->
+                            text "No rights"
+
                 changes =
-                    text (String.fromFloat (countRecentChanges r.id model.latest.changes))
+                    text (countRecentChanges r.id model.latest |> Maybe.Extra.unwrap "-" String.fromFloat)
 
                 displayStatus : Html Msg
                 displayStatus =
