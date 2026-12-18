@@ -55,7 +55,10 @@ of a higher-trust one.
   - the first inventory of a new node. For an accepted node, resetting the key
     authorizes the next valid inventory to establish its replacement. The node stays accepted;
   - `trustkeysfrom` on root and relays, permanently open to the allowed networks.
-  Node acceptance is the human trust decision. Registering a node key through the
+  Node acceptance is the human trust decision. The proof of possession in a first
+  inventory does not replace it: acceptance and certification are separate decisions
+  (`cryptography.md`, *Node key lifecycle*, which lists every allowed state change of a
+  node key). Registering a node key through the
   API (node creation, or node update with `agentKey`) is also a trust decision, made by
   the API caller: it pre-provisions nodes and rotates keys without trust on first use
   (`cryptography.md`, *Inventory signature*). `Node.Write` is enough to set a node's
@@ -101,7 +104,8 @@ explicit design discussion.
   defaulted.
 - **A signature authenticates exactly the bytes it covers.** Everything the verifier
   relies on (target, identifier, path, expiry, algorithm, node id) must be inside the
-  signed data, or come from the verifier's own trusted state.
+  signed data, or come from the verifier's own trusted state. A message signed for one
+  node or one purpose must be refused for another.
 - **A signature gives no freshness.** Without a challenge from the receiver, any signed
   message can be replayed. Identify the state used to detect duplicates and how long
   it is retained. For example, relayd checks for a run log's first report in retained history.
