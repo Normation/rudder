@@ -62,7 +62,8 @@ class TestHideApiTokenHashes extends Specification with BoxSpecMatcher {
       cause = None,
       severity = 30,
       reason = None,
-      details = <details/>
+      details = <details/>,
+      securityTag = None
     )
   )
   val deleteEventLog = DeleteAPIAccountEventLog(
@@ -74,7 +75,8 @@ class TestHideApiTokenHashes extends Specification with BoxSpecMatcher {
       cause = Some(1),
       severity = 60,
       reason = Some("this api account is no longer used"),
-      details = <details/>
+      details = <details/>,
+      securityTag = None
     )
   )
   val modifyEventLog = ModifyAPIAccountEventLog(
@@ -85,7 +87,8 @@ class TestHideApiTokenHashes extends Specification with BoxSpecMatcher {
       creationDate = Instant.parse("2026-06-06T15:59:35.297+02:00"),
       cause = None,
       reason = None,
-      details = <details/>
+      details = <details/>,
+      securityTag = None
     )
   )
 
