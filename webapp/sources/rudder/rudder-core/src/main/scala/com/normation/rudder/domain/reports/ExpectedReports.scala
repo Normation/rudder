@@ -591,7 +591,7 @@ object ExpectedReportsSerialisation {
       def transform = JsonRuleExpectedReports7_1(x.ruleId, x.directives.map(_.transform))
     }
 
-    final case class JsonDirectiveSince7_1(rid: RuleId, did: DirectiveId, s: Instant)
+    final case class JsonDirectiveSince7_1(rid: RuleId, did: DirectiveId, s: Instant) derives JsonDecoder, JsonEncoder
 
     @jsonExplicitEmptyCollections(encoding = false, decoding = false) // needed for compat for ss, sd, so
     final case class JsonNodeExpectedReports7_1(
@@ -684,8 +684,6 @@ object ExpectedReportsSerialisation {
     }
     implicit lazy val decodeJsonDirectiveExpectedReports8_2: JsonDecoder[JsonDirectiveExpectedReports8_2] = DeriveJsonDecoder.gen
     implicit lazy val encodeJsonDirectiveExpectedReports8_2: JsonEncoder[JsonDirectiveExpectedReports8_2] = DeriveJsonEncoder.gen
-    implicit lazy val decodeJsonDirectiveSince7_1:           JsonDecoder[JsonDirectiveSince7_1]           = DeriveJsonDecoder.gen
-    implicit lazy val encodeJsonDirectiveSince7_1:           JsonEncoder[JsonDirectiveSince7_1]           = DeriveJsonEncoder.gen
     implicit lazy val decodeJsonRuleExpectedReports7_1:      JsonDecoder[JsonRuleExpectedReports7_1]      = DeriveJsonDecoder.gen
     implicit lazy val encodeJsonRuleExpectedReports7_1:      JsonEncoder[JsonRuleExpectedReports7_1]      = DeriveJsonEncoder.gen
     implicit lazy val decodeJsonNodeExpectedReports7_1:      JsonDecoder[JsonNodeExpectedReports7_1]      = DeriveJsonDecoder.gen

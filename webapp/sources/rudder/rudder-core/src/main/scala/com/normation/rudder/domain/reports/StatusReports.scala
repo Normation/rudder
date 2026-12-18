@@ -1030,30 +1030,28 @@ object JsonPostgresqlSerialization {
       k:  ScheduleOccurrenceKind,
       s:  Instant,
       e:  Instant
-  )
+  ) derives JsonCodec
 
   object JScheduleOccurrence {
-    implicit lazy val codecJScheduleOccurrence: JsonCodec[JScheduleOccurrence] = DeriveJsonCodec.gen
-
     /*
      * A stored occurrence that can not be read (malformed, or a kind unknown to this version, e.g.
      * after a downgrade) is read as absent, i.e. no schedule information (ADR 30420): failing would
      * fail the load of the compliance of every node (see JsonRaw.parseAllPar).
      */
-    implicit lazy val lenientOptionDecoder: JsonDecoder[Option[JScheduleOccurrence]] = {
+    given lenientOptionDecoder: JsonDecoder[Option[JScheduleOccurrence]] = {
       JsonDecoder[Option[zio.json.ast.Json]].map(_.flatMap(_.as[JScheduleOccurrence].toOption))
     }
 
-    implicit lazy val toOccurrence:   Transformer[JScheduleOccurrence, ScheduleOccurrence] = { o =>
+    given toOccurrence:   Transformer[JScheduleOccurrence, ScheduleOccurrence] = { o =>
       ScheduleOccurrence(o.id, o.k, ScheduleWindow(o.s, o.e))
     }
-    implicit lazy val fromOccurrence: Transformer[ScheduleOccurrence, JScheduleOccurrence] = { o =>
+    given fromOccurrence: Transformer[ScheduleOccurrence, JScheduleOccurrence] = { o =>
       JScheduleOccurrence(o.eventId, o.kind, o.window.start, o.window.end)
     }
   }
 
   object JDirectiveStatusReport {
-    import JScheduleOccurrence.*
+    import JScheduleOccurrence.given
     implicit lazy val i: Iso[JDirectiveStatusReport, DirectiveStatusReport] = Iso.derive
 
     implicit val codecJDirectiveStatusReport: JsonCodec[JDirectiveStatusReport] = DeriveJsonCodec.gen

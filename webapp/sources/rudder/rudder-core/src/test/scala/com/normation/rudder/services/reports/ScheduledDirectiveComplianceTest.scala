@@ -194,6 +194,22 @@ class ScheduledDirectiveComplianceTest extends Specification {
     ScheduleOccurrence(DirectiveScheduleEvents.eventId(campaignId, w), ScheduleOccurrenceKind.Recurrent, w)
   }
 
+  /*
+   * Compliance as stored in nodelastcompliance by a version without some fields of the directive
+   * statuses: `f` sets them to None, which the encoder omits.
+   */
+  def storedWith(r: NodeStatusReport)(
+      f: JsonPostgresqlSerialization.JDirectiveStatusReport => JsonPostgresqlSerialization.JDirectiveStatusReport
+  ): String = {
+    import zio.json.*
+    JsonPostgresqlSerialization.JNodeStatusReport.from(r).modify(_.reports.each._2.reports.each.directives.each).using(f).toJson
+  }
+
+  val withoutOccurrence
+      : JsonPostgresqlSerialization.JDirectiveStatusReport => JsonPostgresqlSerialization.JDirectiveStatusReport = {
+    _.modify(_.occurrence).setTo(None)
+  }
+
   def onDemandOccurrence(o: DirectiveScheduleOneShot): ScheduleOccurrence = {
     ScheduleOccurrence(o.eventId, ScheduleOccurrenceKind.OnDemand, ScheduleWindow(o.start, o.end))
   }
@@ -646,33 +662,28 @@ class ScheduledDirectiveComplianceTest extends Specification {
       ))
     }
     "be absent when reading compliance serialized before it existed" in {
-      json
-        .replaceAll(""",?"occ":\{[^}]*\}""", "")
-        .fromJson[JNodeStatusReport]
-        .map(r => directiveStatus(r.to, schedDirId).occurrence) === Right(None)
+      val before = storedWith(report)(withoutOccurrence)
+      (before must not(contain("\"occ\""))) and
+      before.fromJson[JNodeStatusReport].map(r => directiveStatus(r.to, schedDirId).occurrence) === Right(None)
     }
   }
 
   /*
    * Compliance stored before ADR 30420 has no window ("occ"), and compliance stored by 9.2 before it
-   * may carry a run time on a kept "missing" status. Stored documents are built from the current
-   * serialization with those fields removed or changed, i.e. as they are in nodelastcompliance.
+   * may carry a run time on a kept "missing" status.
    */
   "compliance stored before the occurrence was recorded" should {
     import com.normation.rudder.domain.reports.JsonPostgresqlSerialization.JNodeStatusReport
+    import io.scalaland.chimney.syntax.*
     import zio.json.*
 
     def stored(r: NodeStatusReport): String = JNodeStatusReport.from(r).toJson
     def read(json: String): NodeStatusReport = {
       json.fromJson[JNodeStatusReport].map(_.to).fold(err => throw new Exception(err), identity)
     }
-    def withoutOccurrence(json: String): String = json.replaceAll(""",?"occ":\{[^}]*\}""", "")
-    // the run time of directive statuses only, which follows their components ("csrs"); the rule one stays
-    def withoutRunTime(json:    String): String = json.replaceAll("""\],"art":"[^"]*"""", "]")
-
     // 9.2 compliance with results for the day 10 window, and the pre-9.2 one without per directive run time
-    val v1 = withoutOccurrence(stored(previousAt(10)))
-    val v0 = withoutRunTime(v1)
+    val v1 = storedWith(previousAt(10))(withoutOccurrence)
+    val v0 = storedWith(previousAt(10))(withoutOccurrence.andThen(_.modify(_.agentRunTime).setTo(None)))
 
     "keep 9.2 results, with their run time and without window" in {
       val result = compute(date(10, 7), expected, Some(read(v1)), Seq(reportNormal(date(10, 7))))
@@ -694,7 +705,9 @@ class ScheduledDirectiveComplianceTest extends Specification {
     "drop the run time stored by 9.2 on a kept missing status" in {
       val missing   = compute(date(10, 7), expected, Some(previousAt(8)), Seq(reportNormal(date(10, 7))))
       // as 9.2 stored it once kept: no window, the run time of the run that found it missing
-      val v1Missing = stored(missing).replaceAll(""""occ":\{[^}]*\}""", """"art":"2026-06-10T07:00:00Z"""")
+      val v1Missing = storedWith(missing)(d => {
+        withoutOccurrence(d).modify(_.agentRunTime).setToIf(d.directiveId == schedDirId)(Some(date(10, 7)))
+      })
       val previous  = read(v1Missing)
       val t         = date(10, 7, 5)
       val result    = compute(t, expected, Some(previous), Seq(reportNormal(t)))
@@ -708,7 +721,8 @@ class ScheduledDirectiveComplianceTest extends Specification {
     "read an unreadable window as absent, and the rest of the compliance as stored" in {
       val json       = stored(previousAt(10))
       val unknown    = read(json.replace(""""k":"recurrent"""", """"k":"from-the-future""""))
-      val malformed  = read(json.replaceAll(""""occ":\{[^}]*\}""", """"occ":42"""))
+      val occurrence = recurrentOccurrence(10).transformInto[JsonPostgresqlSerialization.JScheduleOccurrence].toJson
+      val malformed  = read(json.replace(occurrence, "42"))
       val statusesOf =
         (r: NodeStatusReport) => (directiveStatus(r, schedDirId).agentRunTime, directiveStatus(r, schedDirId).compliance)
 
@@ -729,7 +743,7 @@ class ScheduledDirectiveComplianceTest extends Specification {
       find(read(v1), Some(expected)) === unknown and
       find(read(v0), Some(expected)) === unknown and
       find(previousAt(10), Some(expected)) === Nil and
-      find(read(withoutOccurrence(stored(missing))), Some(expected)) === Nil and
+      find(read(storedWith(missing)(withoutOccurrence)), Some(expected)) === Nil and
       find(read(v1), None) === Nil
     }
   }
