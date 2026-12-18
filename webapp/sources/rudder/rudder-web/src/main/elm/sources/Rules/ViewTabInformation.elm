@@ -32,11 +32,14 @@ informationTab model details =
 
         compliance =
             case getRuleCompliance model rule.id of
-                Just co ->
+                RuleTableCompliance co ->
                     buildComplianceBar defaultComplianceFilter co.complianceDetails
 
-                Nothing ->
+                NoRuleTableCompliance ->
                     div [ class "text-muted" ] [ text "No data available" ]
+
+                NoRuleTableComplianceRights ->
+                    div [ class "text-muted" ] [ text "No rights" ]
 
         rightCol =
             if isNewRule then

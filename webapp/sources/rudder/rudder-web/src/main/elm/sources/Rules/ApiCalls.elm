@@ -325,8 +325,8 @@ getRulesCompliance model =
     req
 
 
-getRulesComplianceDetails : RuleId -> Model -> Cmd Msg
-getRulesComplianceDetails ruleId model =
+getRuleComplianceDetails : RuleId -> Model -> Cmd Msg
+getRuleComplianceDetails ruleId model =
     let
         req =
             request
@@ -334,7 +334,7 @@ getRulesComplianceDetails ruleId model =
                 , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
                 , url = getUrl model [ "compliance", "rules", ruleId.value ] [ int "level" 10 ]
                 , body = emptyBody
-                , expect = expectJson (GetRuleComplianceResult ruleId) decodeGetRulesComplianceDetails
+                , expect = expectJson (GetRuleComplianceResult ruleId) decodeGetRuleComplianceDetails
                 , timeout = Nothing
                 , tracker = Nothing
                 }

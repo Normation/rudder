@@ -316,7 +316,7 @@ update msg model =
                 Ok r ->
                     let
                         newModel =
-                            { model | mode = RuleForm (RuleDetails (Just r) r Information defaultRulesUI Nothing Nothing Nothing []) }
+                            { model | mode = RuleForm (RuleDetails (Just r) r Information defaultRulesUI Nothing Nothing []) }
 
                         getPendingCR =
                             case model.ui.crSettings of
@@ -331,14 +331,14 @@ update msg model =
                                         Cmd.none
 
                         getChanges =
-                            case model.latest.interval of
+                            case Maybe.andThen .interval model.latest of
                                 Nothing ->
                                     []
 
                                 Just interval ->
                                     [ getRepairedReports newModel r.id interval.start interval.end ]
                     in
-                    ( newModel, Cmd.batch (getRulesComplianceDetails r.id newModel :: getRuleNodesDirectives r.id newModel :: getPendingCR :: getChanges) )
+                    ( newModel, Cmd.batch (getRuleNodesDirectives r.id newModel :: getPendingCR :: getChanges) )
 
                 Err err ->
                     processApiError "Getting Rule details" err model
@@ -381,17 +381,21 @@ update msg model =
         GetRulesComplianceResult res ->
             case res of
                 Ok r ->
-                    ( { model | rulesCompliance = Dict.Extra.fromListBy (.id >> .value) r } |> updateRulesTableData
+                    ( updateRulesCompliance r model
                     , initTooltips ""
                     )
 
                 Err err ->
-                    processApiError "Getting compliance" err model
+                    let
+                        ( newModel, cmd ) =
+                            processComplianceApiError err model
+                    in
+                    ( newModel |> updateRulesTableData, cmd )
 
         GetLatestChanges res ->
             case res of
                 Ok r ->
-                    ( { model | latest = r } |> updateRulesTableData
+                    ( { model | latest = Just r } |> updateRulesTableData
                     , initTooltips ""
                     )
 
@@ -438,19 +442,14 @@ update msg model =
         GetRuleComplianceResult id res ->
             case res of
                 Ok r ->
-                    case model.mode of
-                        RuleForm details ->
-                            let
-                                newDetails =
-                                    { details | compliance = Just r }
-                            in
-                            ( { model | mode = RuleForm newDetails }, initTooltips "" )
-
-                        _ ->
-                            ( model, Cmd.none )
+                    updateRuleComplianceDetails r model
 
                 Err err ->
-                    processApiError ("Getting compliance details of Rule " ++ id.value) err model
+                    let
+                        ( newModel, cmd ) =
+                            processComplianceDetailApiError err id model
+                    in
+                    ( newModel, cmd )
 
         GetRepairedReportsResult id start end res ->
             case res of
@@ -594,7 +593,7 @@ update msg model =
                     Rule id "" "rootRuleCategory" "" "" True False [] [] "" (RuleStatus "" Nothing) [] Nothing Nothing
 
                 ruleDetails =
-                    RuleDetails Nothing rule Information { defaultRulesUI | editGroups = True, editDirectives = True } Nothing Nothing Nothing []
+                    RuleDetails Nothing rule Information { defaultRulesUI | editGroups = True, editDirectives = True } Nothing Nothing []
             in
             ( { model | mode = RuleForm ruleDetails }, initTooltips "" )
 
@@ -664,7 +663,7 @@ update msg model =
                     , Cmd.batch
                         [ successNotif
                         , getRulesTree newModel
-                        , getRulesComplianceDetails ruleDetails.id newModel
+                        , getRuleComplianceDetails ruleDetails.id newModel
                         , getRuleNodesDirectives ruleDetails.id newModel
                         , unknownTargetsMsg
                         ]
@@ -848,7 +847,7 @@ update msg model =
                                     { rule | name = "Clone of " ++ rule.name, id = ruleId }
 
                                 newRuleDetails =
-                                    RuleDetails Nothing newRule Information defaultRulesUI Nothing Nothing Nothing []
+                                    RuleDetails Nothing newRule Information defaultRulesUI Nothing Nothing []
                             in
                             { model | mode = RuleForm newRuleDetails }
 
@@ -995,6 +994,13 @@ update msg model =
             in
             ( { model | ui = { ui | complianceFilters = filters } }, initTooltips "" )
 
+        SetComplianceTab details ->
+            let
+                newModel =
+                    model |> setRuleDetailsComplianceTab ComplianceTabLoading
+            in
+            ( newModel, getRuleComplianceDetails details.rule.id newModel )
+
         ToggleRow rowId defaultSortId ->
             case model.mode of
                 RuleForm r ->
@@ -1028,7 +1034,7 @@ update msg model =
                 interval =
                     case selection of
                         Nothing ->
-                            model.latest.interval
+                            model.latest |> Maybe.andThen .interval
 
                         Just idChange ->
                             model.intervals |> Maybe.map .all |> Maybe.andThen (List.Extra.getAt idChange)
@@ -1065,12 +1071,12 @@ update msg model =
             ( model, Nav.load link )
 
         RefreshComplianceTable ruleId ->
-            ( model, Cmd.batch [ getRulesComplianceDetails ruleId model, getRuleNodesDirectives ruleId model ] )
+            ( model, Cmd.batch [ getRuleComplianceDetails ruleId model, getRuleNodesDirectives ruleId model ] )
 
         RefreshReportsTable ruleId ->
             let
                 getChanges =
-                    case model.latest.interval of
+                    case Maybe.andThen .interval model.latest of
                         Nothing ->
                             []
 
@@ -1179,34 +1185,52 @@ update msg model =
                     ( model, copy s )
 
 
-toRuleWithCompliance : Model -> Rule -> RuleWithCompliance
-toRuleWithCompliance model rule =
-    { id = rule.id
-    , name = rule.name
-    , policyMode =
-        if rule.policyMode == "default" then
-            model.policyMode
-
-        else
-            rule.policyMode
-    , categoryId = rule.categoryId
-    , categoryName = getCategoryName model rule.categoryId
-    , status = rule.status
-    , compliance = getRuleCompliance model rule.id
-    , changes = countRecentChanges rule.id model.latest.changes
-    , tags = rule.tags
-    , security = rule.security
-    }
+updateRulesCompliance : List RuleComplianceGlobal -> Model -> Model
+updateRulesCompliance compliance model =
+    { model | rulesCompliance = RulesCompliance (Dict.Extra.fromListBy (.id >> .value) compliance) }
+        |> updateRulesTableData
 
 
+{-| Recomputes the rules table when some data arrives every so often.
+There can be partial loading due to the access to some "columns" being limited by user rights, see >> THE LOADING DATATYPE
+
+The field categoryName is guaranteed to be available at the same time of rulesTree (Rule model could have it),
+so it doesn't need a loading state.
+
+Therefore, in addition to "absent", we need a specific "no rights" representation for each of these fields:
+
+  - policy mode
+  - compliance
+  - changes
+
+-}
 updateRulesTableData : Model -> Model
 updateRulesTableData model =
     let
         rulesList =
             getListRules model.rulesTree
 
+        toRuleWithCompliance : Rule -> RuleWithCompliance
+        toRuleWithCompliance rule =
+            { id = rule.id
+            , name = rule.name
+            , policyMode =
+                if rule.policyMode == "default" then
+                    model.policyMode
+
+                else
+                    rule.policyMode
+            , categoryId = rule.categoryId
+            , categoryName = getCategoryName model rule.categoryId
+            , status = rule.status
+            , compliance = getRuleCompliance model rule.id
+            , changes = countRecentChanges rule.id model.latest
+            , tags = rule.tags
+            , security = rule.security
+            }
+
         data =
-            List.map (toRuleWithCompliance model) rulesList
+            List.map toRuleWithCompliance rulesList
     in
     { model | rulesTable = Rudder.Table.updateData data model.rulesTable }
 
@@ -1241,12 +1265,12 @@ updateRulesTableFilter model =
 
 
 handleOutMsg : Model -> Rudder.Table.Model RuleWithCompliance Msg -> Cmd Msg -> Maybe (OutMsg Msg) -> ( Model, Cmd Msg )
-handleOutMsg model groupsTable tabMsg outMsgOpt =
+handleOutMsg model table tabMsg outMsgOpt =
     case outMsgOpt of
         Just (OnHtml parentMsg) ->
             let
                 ( newModel, newMsg ) =
-                    update parentMsg { model | rulesTable = groupsTable }
+                    update parentMsg { model | rulesTable = table }
             in
             ( newModel, Cmd.batch [ newMsg, tabMsg ] )
 
@@ -1254,7 +1278,51 @@ handleOutMsg model groupsTable tabMsg outMsgOpt =
             ( model, Cmd.batch [ tabMsg, Task.perform (ExportCsvWithCurrentDate csvExportType) Date.today ] )
 
         _ ->
-            ( { model | rulesTable = groupsTable }, tabMsg )
+            ( { model | rulesTable = table }, tabMsg )
+
+
+updateRuleComplianceDetails : RuleCompliance -> Model -> ( Model, Cmd msg )
+updateRuleComplianceDetails res model =
+    let
+        setTabDetails tab =
+            case tab of
+                ComplianceTabNoRights ->
+                    -- could not change mid-session
+                    ComplianceTabNoRights
+
+                _ ->
+                    ComplianceTabDetails res ByDirective
+    in
+    ( model
+        |> updateRuleDetailsComplianceTab setTabDetails
+    , initTooltips ""
+    )
+
+
+processComplianceApiError : Error -> Model -> ( Model, Cmd Msg )
+processComplianceApiError err ({ ui } as model) =
+    case err of
+        Http.BadStatus 401 ->
+            ( { model | rulesCompliance = NoRulesComplianceRights, ui = { ui | loadingRules = False } }, Cmd.none )
+
+        Http.BadStatus 403 ->
+            ( { model | rulesCompliance = NoRulesComplianceRights, ui = { ui | loadingRules = False } }, Cmd.none )
+
+        _ ->
+            processApiError "getting compliance" err model
+
+
+processComplianceDetailApiError : Error -> RuleId -> Model -> ( Model, Cmd Msg )
+processComplianceDetailApiError err id ({ ui } as model) =
+    case err of
+        Http.BadStatus 401 ->
+            ( { model | ui = { ui | loadingRules = False } } |> setRuleDetailsComplianceTab ComplianceTabNoRights, Cmd.none )
+
+        Http.BadStatus 403 ->
+            ( { model | ui = { ui | loadingRules = False } } |> setRuleDetailsComplianceTab ComplianceTabNoRights, Cmd.none )
+
+        _ ->
+            processApiError ("getting compliance details of rule " ++ id.value) err model
 
 
 processApiError : String -> Error -> Model -> ( Model, Cmd Msg )
@@ -1370,6 +1438,35 @@ setModalState state ({ ui } as model) =
 setCrSettings : ChangeRequestSettings -> Model -> Model
 setCrSettings settings ({ ui } as model) =
     { model | ui = { ui | crSettings = Just settings } }
+
+
+setRuleDetailsComplianceTab : ComplianceTab -> Model -> Model
+setRuleDetailsComplianceTab value ({ mode } as model) =
+    { model | mode = updateRuleForm (\d -> { d | tab = ComplianceTab value }) mode }
+
+
+updateRuleDetailsComplianceTab : (ComplianceTab -> ComplianceTab) -> Model -> Model
+updateRuleDetailsComplianceTab f ({ mode } as model) =
+    let
+        updateTab d =
+            case d.tab of
+                ComplianceTab tab ->
+                    { d | tab = ComplianceTab (f tab) }
+
+                _ ->
+                    d
+    in
+    { model | mode = updateRuleForm updateTab mode }
+
+
+updateRuleForm : (RuleDetails -> RuleDetails) -> Mode -> Mode
+updateRuleForm f mode =
+    case mode of
+        RuleForm d ->
+            RuleForm (f d)
+
+        _ ->
+            mode
 
 
 crNotification : String -> String -> Cmd Msg

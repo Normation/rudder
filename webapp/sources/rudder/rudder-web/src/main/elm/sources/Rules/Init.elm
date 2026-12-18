@@ -9,6 +9,7 @@ import Html exposing (Html, div, i, span, text)
 import Html.Attributes exposing (attribute, class, title)
 import Html.Events exposing (onClick)
 import List.Nonempty as NonEmptyList
+import Maybe.Extra
 import Ordering exposing (Ordering)
 import Round
 import Rudder.Table exposing (Column, ColumnName(..), FilterOptionsType(..), buildConfig, buildCustomizations, buildOptions)
@@ -61,9 +62,9 @@ init flags =
             , rulesTree = initCategory
             , groupsTree = initCategory
             , techniquesTree = initCategory
-            , rulesCompliance = Dict.empty
+            , rulesCompliance = NoRulesCompliance
             , changes = Dict.empty
-            , latest = LatestChanges Nothing Dict.empty
+            , latest = Nothing
             , intervals = Nothing
             , directives = Dict.empty
             , nodes = Dict.empty
@@ -161,16 +162,19 @@ initTable =
                   , renderHtml =
                         \rule ->
                             case rule.compliance of
-                                Just co ->
+                                RuleTableCompliance co ->
                                     buildComplianceBar defaultComplianceFilter co.complianceDetails
 
-                                Nothing ->
+                                NoRuleTableCompliance ->
                                     div [ class "skeleton-loading" ] [ span [] [] ]
+
+                                NoRuleTableComplianceRights ->
+                                    text "No rights"
                   , ordering = Ordering.byField (.compliance >> complianceToString >> String.toLower)
                   }
                 , { name = ColumnName "Changes"
-                  , renderHtml = .changes >> String.fromFloat >> text
-                  , ordering = Ordering.byField .changes
+                  , renderHtml = .changes >> Maybe.Extra.unwrap "-" String.fromFloat >> text
+                  , ordering = Ordering.byField (.changes >> Maybe.Extra.unwrap "-" String.fromFloat)
                   }
                 ]
 
@@ -180,14 +184,17 @@ initTable =
     Rudder.Table.init config []
 
 
-complianceToString : Maybe RuleComplianceGlobal -> String
+complianceToString : RuleTableCompliance -> String
 complianceToString compliance =
     case compliance of
-        Just co ->
+        RuleTableCompliance co ->
             Round.round 2 co.compliance ++ "%"
 
-        Nothing ->
+        NoRuleTableCompliance ->
             "No report"
+
+        NoRuleTableComplianceRights ->
+            "No rights"
 
 
 entryToStringList : RuleWithCompliance -> List String
@@ -196,5 +203,5 @@ entryToStringList r =
     , r.categoryName
     , r.status |> (\{ value, details } -> value ++ (details |> Maybe.map (\det -> ": " ++ det) |> Maybe.withDefault ""))
     , r.compliance |> complianceToString
-    , r.changes |> String.fromFloat
+    , r.changes |> Maybe.Extra.unwrap "No rights" String.fromFloat
     ]

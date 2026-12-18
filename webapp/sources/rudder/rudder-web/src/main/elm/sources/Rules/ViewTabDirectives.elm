@@ -23,8 +23,8 @@ import Utils.CsvExportUtils exposing (csvExportDropdownAllEntries)
 import Utils.TooltipUtils exposing (buildTooltipContent)
 
 
-directivesComplianceTab : RuleDetails -> Model -> Html Msg
-directivesComplianceTab details model =
+directivesComplianceTab : RuleDetails -> RuleCompliance -> Model -> Html Msg
+directivesComplianceTab details compliance model =
     let
         rule =
             details.rule
@@ -92,7 +92,7 @@ directivesComplianceTab details model =
             model.ui.directiveFilters.tableFilters.filter
 
         childs =
-            Maybe.withDefault [] (Maybe.map .directives details.compliance)
+            compliance.directives
 
         childrenSort =
             childs
@@ -182,151 +182,146 @@ directivesComplianceTab details model =
                 )
 
         directiveComplianceTable =
-            if Maybe.Extra.isNothing details.compliance then
-                -- Compliance is not loaded yet
-                [ generateLoadingTable True 2 ]
-
-            else
-                [ div [ class "table-header extra-filters" ]
-                    [ div [ class "main-filters" ]
-                        [ input
-                            [ type_ "text"
-                            , placeholder "Filter"
-                            , class "input-sm form-control"
-                            , value filter
-                            , onInput (\s -> UpdateDirectiveFilters { directiveFilters | tableFilters = { tableFilters | filter = s } })
-                            ]
-                            []
-                        , complianceFilterBtn
-                        , div [ class "ms-auto my-auto" ]
-                            [ exportComplianceToCsvBtn
-                            , button [ class "btn btn-default btn-refresh", onCustomClick (RefreshComplianceTable rule.id) ] [ i [ class "fa fa-refresh" ] [] ]
-                            ]
+            [ div [ class "table-header extra-filters" ]
+                [ div [ class "main-filters" ]
+                    [ input
+                        [ type_ "text"
+                        , placeholder "Filter"
+                        , class "input-sm form-control"
+                        , value filter
+                        , onInput (\s -> UpdateDirectiveFilters { directiveFilters | tableFilters = { tableFilters | filter = s } })
                         ]
-                    , complianceFilterContainer
+                        []
+                    , complianceFilterBtn
+                    , div [ class "ms-auto my-auto" ]
+                        [ exportComplianceToCsvBtn
+                        , button [ class "btn btn-default btn-refresh", onCustomClick (RefreshComplianceTable rule.id) ] [ i [ class "fa fa-refresh" ] [] ]
+                        ]
                     ]
-                , div [ class "table-container" ]
-                    [ let
-                        filteredDirectives =
-                            ruleDirectives
-                                |> List.filter (\d -> d.enabled && filterSearch filter (searchFieldDirectives d))
-                                |> List.sortWith (\d1 d2 -> N.compare d1.displayName d2.displayName)
+                , complianceFilterContainer
+                ]
+            , div [ class "table-container" ]
+                [ let
+                    filteredDirectives =
+                        ruleDirectives
+                            |> List.filter (\d -> d.enabled && filterSearch filter (searchFieldDirectives d))
+                            |> List.sortWith (\d1 d2 -> N.compare d1.displayName d2.displayName)
 
-                        sortedDirectives =
-                            case tableFilters.sortOrder of
-                                Asc ->
-                                    filteredDirectives
+                    sortedDirectives =
+                        case tableFilters.sortOrder of
+                            Asc ->
+                                filteredDirectives
 
-                                Desc ->
-                                    List.reverse filteredDirectives
+                            Desc ->
+                                List.reverse filteredDirectives
 
-                        toggleSortOrder o =
-                            if o == Asc then
-                                Desc
+                    toggleSortOrder o =
+                        if o == Asc then
+                            Desc
 
-                            else
-                                Asc
-                      in
-                      if noCompliance then
-                        table [ class "dataTable" ]
-                            [ thead []
-                                [ tr [ class "head" ]
-                                    [ th
-                                        [ onClick (UpdateDirectiveFilters { directiveFilters | tableFilters = { tableFilters | sortOrder = toggleSortOrder tableFilters.sortOrder } })
-                                        , class
-                                            ("sorting_"
-                                                ++ (if tableFilters.sortOrder == Asc then
-                                                        "asc"
+                        else
+                            Asc
+                  in
+                  if noCompliance then
+                    table [ class "dataTable" ]
+                        [ thead []
+                            [ tr [ class "head" ]
+                                [ th
+                                    [ onClick (UpdateDirectiveFilters { directiveFilters | tableFilters = { tableFilters | sortOrder = toggleSortOrder tableFilters.sortOrder } })
+                                    , class
+                                        ("sorting_"
+                                            ++ (if tableFilters.sortOrder == Asc then
+                                                    "asc"
 
-                                                    else
-                                                        "desc"
-                                                   )
-                                            )
-                                        ]
-                                        [ text "Directive" ]
+                                                else
+                                                    "desc"
+                                               )
+                                        )
                                     ]
+                                    [ text "Directive" ]
                                 ]
-                            , tbody []
-                                (if noDirectives then
-                                    [ tr []
-                                        [ td [ class "empty" ] [ i [ class "fa fa-exclamation-triangle" ] [], text "This rule does not apply any directive." ] ]
-                                    ]
+                            ]
+                        , tbody []
+                            (if noDirectives then
+                                [ tr []
+                                    [ td [ class "empty" ] [ i [ class "fa fa-exclamation-triangle" ] [], text "This rule does not apply any directive." ] ]
+                                ]
 
-                                 else if List.length filteredDirectives == 0 then
-                                    [ tr []
-                                        [ td [ class "empty" ] [ i [ class "fa fa-exclamation-triangle" ] [], text "No directives match your filters." ] ]
-                                    ]
+                             else if List.length filteredDirectives == 0 then
+                                [ tr []
+                                    [ td [ class "empty" ] [ i [ class "fa fa-exclamation-triangle" ] [], text "No directives match your filters." ] ]
+                                ]
 
-                                 else
-                                    sortedDirectives
-                                        |> List.map
-                                            (\d ->
-                                                tr []
-                                                    [ td []
-                                                        [ a []
-                                                            [ badgePolicyMode model.policyMode d.policyMode
-                                                            , span [ class "item-name" ] [ text d.displayName ]
-                                                            , buildTagsTree d.tags
-                                                            , div [ class "treeActions-container" ]
-                                                                [ span [ class "treeActions" ] [ span [ class "fa action-icon ms-1 accept" ] [] ]
-                                                                ]
-                                                            , goToBtn (getDirectiveLink model.contextPath d.id)
+                             else
+                                sortedDirectives
+                                    |> List.map
+                                        (\d ->
+                                            tr []
+                                                [ td []
+                                                    [ a []
+                                                        [ badgePolicyMode model.policyMode d.policyMode
+                                                        , span [ class "item-name" ] [ text d.displayName ]
+                                                        , buildTagsTree d.tags
+                                                        , div [ class "treeActions-container" ]
+                                                            [ span [ class "treeActions" ] [ span [ class "fa action-icon ms-1 accept" ] [] ]
                                                             ]
+                                                        , goToBtn (getDirectiveLink model.contextPath d.id)
                                                         ]
                                                     ]
-                                            )
-                                )
-                            ]
-
-                      else
-                        table [ class "dataTable compliance-table" ]
-                            [ thead []
-                                [ tr [ class "head" ]
-                                    (List.map
-                                        (\row ->
-                                            th
-                                                [ onClick
-                                                    (ToggleRowSort rowId
-                                                        row
-                                                        (if row == sortId then
-                                                            newOrder
-
-                                                         else
-                                                            Asc
-                                                        )
-                                                    )
-                                                , class
-                                                    ("sorting"
-                                                        ++ (if row == sortId then
-                                                                "_" ++ order
-
-                                                            else
-                                                                ""
-                                                           )
-                                                    )
                                                 ]
-                                                [ text row ]
                                         )
-                                        directiveRows
+                            )
+                        ]
+
+                  else
+                    table [ class "dataTable compliance-table" ]
+                        [ thead []
+                            [ tr [ class "head" ]
+                                (List.map
+                                    (\row ->
+                                        th
+                                            [ onClick
+                                                (ToggleRowSort rowId
+                                                    row
+                                                    (if row == sortId then
+                                                        newOrder
+
+                                                     else
+                                                        Asc
+                                                    )
+                                                )
+                                            , class
+                                                ("sorting"
+                                                    ++ (if row == sortId then
+                                                            "_" ++ order
+
+                                                        else
+                                                            ""
+                                                       )
+                                                )
+                                            ]
+                                            [ text row ]
                                     )
-                                ]
-                            , tbody []
-                                (if List.length childs <= 0 then
-                                    [ tr []
-                                        [ td [ class "empty", colspan 2 ] [ i [ class "fa fa-exclamation-triangle" ] [], text "This rule does not apply any directive." ] ]
-                                    ]
-
-                                 else if List.length directivesChildren == 0 then
-                                    [ tr []
-                                        [ td [ class "empty", colspan 2 ] [ i [ class "fa fa-exclamation-triangle" ] [], text "No directives match your filters." ] ]
-                                    ]
-
-                                 else
-                                    List.concatMap (\d -> showComplianceDetails fun d "" ui.openedRows model) directivesChildren
+                                    directiveRows
                                 )
                             ]
-                    ]
+                        , tbody []
+                            (if List.length childs <= 0 then
+                                [ tr []
+                                    [ td [ class "empty", colspan 2 ] [ i [ class "fa fa-exclamation-triangle" ] [], text "This rule does not apply any directive." ] ]
+                                ]
+
+                             else if List.length directivesChildren == 0 then
+                                [ tr []
+                                    [ td [ class "empty", colspan 2 ] [ i [ class "fa fa-exclamation-triangle" ] [], text "No directives match your filters." ] ]
+                                ]
+
+                             else
+                                List.concatMap (\d -> showComplianceDetails fun d "" ui.openedRows model) directivesChildren
+                            )
+                        ]
                 ]
+            ]
     in
     div [ class "tab-table-content" ]
         (List.append
