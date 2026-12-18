@@ -31,9 +31,18 @@ onCustomClick msg =
         )
 
 
-getRuleCompliance : Model -> RuleId -> Maybe RuleComplianceGlobal
+getRuleCompliance : Model -> RuleId -> RuleTableCompliance
 getRuleCompliance model rId =
-    Dict.get rId.value model.rulesCompliance
+    case model.rulesCompliance of
+        RulesCompliance co ->
+            Dict.get rId.value co
+                |> Maybe.Extra.unwrap NoRuleTableCompliance RuleTableCompliance
+
+        NoRulesCompliance ->
+            NoRuleTableCompliance
+
+        NoRulesComplianceRights ->
+            NoRuleTableComplianceRights
 
 
 getListRules : Category Rule -> List Rule
@@ -871,14 +880,12 @@ generateLoadingList =
         ]
 
 
-countRecentChanges : RuleId -> Dict String Float -> Float
-countRecentChanges rId changes =
-    case Dict.get rId.value changes of
-        Just cl ->
-            cl
-
-        Nothing ->
-            0
+{-| Nothing when it's not yet available
+-}
+countRecentChanges : RuleId -> Maybe LatestChanges -> Maybe Float
+countRecentChanges rId latest =
+    latest
+        |> Maybe.andThen (.changes >> Dict.get rId.value)
 
 
 toRuleTarget : String -> RuleTarget

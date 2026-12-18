@@ -18,6 +18,12 @@ import Ui.Datatable exposing (Category, SortOrder, TableFilters, getAllCats, get
 --
 
 
+type ComplianceTab
+    = ComplianceTabDetails RuleCompliance ComplianceSortBy
+    | ComplianceTabLoading
+    | ComplianceTabNoRights
+
+
 type ComplianceSortBy
     = ByDirective
     | ByNode
@@ -25,7 +31,7 @@ type ComplianceSortBy
 
 type TabMenu
     = Information
-    | ComplianceTab ComplianceSortBy
+    | ComplianceTab ComplianceTab
     | Directives
     | Groups
     | TechnicalLogs
@@ -239,7 +245,7 @@ type alias RuleDetailsUI =
 
 
 type alias RuleDetails =
-    { originRule : Maybe Rule, rule : Rule, tab : TabMenu, ui : RuleDetailsUI, numberOfNodes : Maybe Int, numberOfDirectives : Maybe Int, compliance : Maybe RuleCompliance, reports : List RepairedReport }
+    { originRule : Maybe Rule, rule : Rule, tab : TabMenu, ui : RuleDetailsUI, numberOfNodes : Maybe Int, numberOfDirectives : Maybe Int, reports : List RepairedReport }
 
 
 type alias RuleNodesDirectives =
@@ -250,6 +256,24 @@ type alias CategoryDetails =
     { originCategory : Maybe (Category Rule), category : Category Rule, parentId : String, tab : TabMenu }
 
 
+type RulesCompliance
+    = RulesCompliance (Dict String RuleComplianceGlobal)
+    | NoRulesComplianceRights
+    | NoRulesCompliance
+
+
+type RuleTableCompliance
+    = RuleTableCompliance RuleComplianceGlobal
+    | NoRuleTableComplianceRights
+    | NoRuleTableCompliance
+
+
+type RuleDetailsCompliance
+    = RuleDetailsCompliance RuleCompliance
+    | NoRuleDetailsComplianceRights
+    | NoRuleDetailsCompliance
+
+
 type alias RuleWithCompliance =
     { id : RuleId
     , name : String
@@ -257,8 +281,8 @@ type alias RuleWithCompliance =
     , categoryId : String
     , categoryName : String
     , status : RuleStatus
-    , compliance : Maybe RuleComplianceGlobal
-    , changes : Float
+    , compliance : RuleTableCompliance
+    , changes : Maybe Float
     , tags : List Tag
     , security : Maybe SecurityTag
     }
@@ -348,9 +372,9 @@ type alias Model =
     , rulesTree : Category Rule
     , groupsTree : Category Group
     , techniquesTree : Category Technique
-    , rulesCompliance : Dict String RuleComplianceGlobal
+    , rulesCompliance : RulesCompliance
     , changes : Dict String (List Changes)
-    , latest : LatestChanges
+    , latest : Maybe LatestChanges
     , intervals : Maybe IntervalList
     , directives : Dict String Directive
     , nodes : Dict String NodeInfo
@@ -415,6 +439,7 @@ type Msg
     | UpdateDirectiveFilters Filters
     | UpdateGroupFilters Filters
     | UpdateComplianceFilters ComplianceFilters
+    | SetComplianceTab RuleDetails
     | GoTo String
     | FoldAllCategories Filters
     | RefreshComplianceTable RuleId
