@@ -41,6 +41,7 @@ import com.normation.ldap.ldif.DummyLDIFFileLogger
 import com.normation.ldap.listener.InMemoryDsConnectionProvider
 import com.normation.ldap.sdk.RoLDAPConnection
 import com.normation.ldap.sdk.RwLDAPConnection
+import java.net.URL
 import org.junit.runner.*
 import org.specs2.mutable.*
 import org.specs2.runner.*
@@ -54,18 +55,13 @@ import org.specs2.runner.*
 @RunWith(classOf[JUnitRunner])
 class LoadDemoDataTest extends Specification {
 
-  val bootstrapLDIFs: List[String] = ("ldap/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil) map { name =>
-    // toURI is needed for https://issues.rudder.io/issues/19186
-    this.getClass.getClassLoader.getResource(name).toURI.getPath
+  val bootstrapLDIFs: List[URL] = {
+    ("ldap/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil).map(
+      InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)
+    )
   }
 
-  val numEntries: Int = bootstrapLDIFs.foldLeft(0) {
-    case (x, path) =>
-      val reader = new com.unboundid.ldif.LDIFReader(path)
-      var i      = 0
-      while (reader.readEntry != null) i += 1
-      i + x
-  }
+  val numEntries: Int = InMemoryDsConnectionProvider.countEntries(bootstrapLDIFs)
 
   val ldap: InMemoryDsConnectionProvider[RwLDAPConnection & RoLDAPConnection] =
     InitTestLDAPServer.newLdapConnectionProvider(InitTestLDAPServer.schemaLDIFs, bootstrapLDIFs)
@@ -80,7 +76,7 @@ class LoadDemoDataTest extends Specification {
 }
 
 object InitTestLDAPServer {
-  val schemaLDIFs: List[String] = (
+  val schemaLDIFs: List[URL] = (
     "00-core" ::
       "01-pwpolicy" ::
       "04-rfc2307bis" ::
@@ -88,21 +84,18 @@ object InitTestLDAPServer {
       "099-0-inventory" ::
       "099-1-rudder" ::
       Nil
-  ) map { name =>
-    // toURI is needed for https://issues.rudder.io/issues/19186
-    this.getClass.getClassLoader.getResource("ldap-data/schema/" + name + ".ldif").toURI.getPath
-  }
+  ).map(name => InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)("ldap-data/schema/" + name + ".ldif"))
 
   val baseDN = "cn=rudder-configuration"
 
   def newLdapConnectionProvider(
-      schema:        List[String],
-      fullLdifPaths: List[String]
+      schema:   List[URL],
+      fullLdif: List[URL]
   ): InMemoryDsConnectionProvider[RwLDAPConnection & RoLDAPConnection] = {
     InMemoryDsConnectionProvider[RwLDAPConnection & RoLDAPConnection](
       baseDNs = baseDN :: Nil,
-      schemaLDIFPaths = schema,
-      bootstrapLDIFPaths = fullLdifPaths,
+      schemaLDIFs = schema,
+      bootstrapLDIFs = fullLdif,
       ldifFileLogger = new DummyLDIFFileLogger()
     )
   }
