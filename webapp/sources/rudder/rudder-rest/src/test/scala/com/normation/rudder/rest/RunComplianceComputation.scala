@@ -623,6 +623,7 @@ class SetUpCompliance(numNodes: Int, numRules: Int) {
               None
             ),
             Nil,
+            ScheduleSince.empty,
             List.empty,
             List.empty
           ),

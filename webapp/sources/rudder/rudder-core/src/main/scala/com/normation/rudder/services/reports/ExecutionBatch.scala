@@ -1243,7 +1243,7 @@ object ExecutionBatch extends Loggable {
       overrides:              List[OverriddenPolicy],
       schedules:              Map[CampaignId, JsonDirectiveSchedule],
       previous:               PreviousCompliance,
-      configBeginDate:        Option[Instant]
+      scheduleSince:          ConfigScheduleSince
   ): List[RuleNodeStatusReport] = {
 
     // An effective expected component contains only the component path from the root component to a unique Value
@@ -1403,7 +1403,7 @@ object ExecutionBatch extends Loggable {
           sid,
           schedules.get(sid),
           previous.directives.get((ruleId, d.directiveId)),
-          configBeginDate
+          scheduleSince
         )
       }
     }
@@ -1483,15 +1483,15 @@ object ExecutionBatch extends Loggable {
    * in error (see logger `explain_compliance.${nodeId}`).
    */
   private def decideScheduledDirectiveWithoutReports(
-      mergeInfo:       MergeInfo,
-      ruleId:          RuleId,
-      expected:        DirectiveExpectedReports,
-      mkStatus:        ReportType => DirectiveStatusReport, // build the full status tree, only on need
-      missingStatus:   ReportType,                          // what "missing" means for the compliance mode (success in changes-only)
-      scheduleId:      CampaignId,
-      schedule:        Option[JsonDirectiveSchedule],
-      previous:        Option[PreviousDirectiveCompliance],
-      configBeginDate: Option[Instant]
+      mergeInfo:     MergeInfo,
+      ruleId:        RuleId,
+      expected:      DirectiveExpectedReports,
+      mkStatus:      ReportType => DirectiveStatusReport, // build the full status tree, only on need
+      missingStatus: ReportType,                          // what "missing" means for the compliance mode (success in changes-only)
+      scheduleId:    CampaignId,
+      schedule:      Option[JsonDirectiveSchedule],
+      previous:      Option[PreviousDirectiveCompliance],
+      scheduleSince: ConfigScheduleSince
   ): DirectiveStatusReport = {
     def log           = ComplianceDebugLogger.node(mergeInfo.nodeId)
     def directiveDesc = {
@@ -1545,12 +1545,26 @@ object ExecutionBatch extends Loggable {
                   case Some(lastUpdate) if !lastUpdate.isBefore(o.window.start) =>
                     keepOrPending("compliance was updated during last occurrence window")
                   case _                                                        =>
-                    // grace period: if the node configuration is more recent than the window
-                    // start, the agent may not have had the directive during the window
-                    if (configBeginDate.exists(begin => o.window.start.isBefore(begin))) {
-                      keepOrPending("node configuration is more recent than the last occurrence window")
-                    } else {
-                      missing(o)
+                    // grace: the node may not have had what it needs to run the directive in the window
+                    val directiveSince = scheduleSince.directive(ruleId, expected.directiveId)
+                    o.kind match {
+                      case ScheduleOccurrenceKind.Recurrent if o.window.start.isBefore(directiveSince) =>
+                        keepOrPending(
+                          s"node configurations carry the directive with that schedule since ${directiveSince}, " +
+                          s"after the start of the last occurrence window"
+                        )
+                      case ScheduleOccurrenceKind.OnDemand                                             =>
+                        // the window starts when requested, before the configuration carrying its event:
+                        // the node can run it only if it got that configuration before the window end
+                        val since = Ordering[Instant].max(directiveSince, scheduleSince.onDemand(o.eventId))
+                        if (o.window.end.isAfter(since)) missing(o)
+                        else {
+                          keepOrPending(
+                            s"node configurations carry the on-demand run since ${since}, after the end of its window"
+                          )
+                        }
+                      case ScheduleOccurrenceKind.Recurrent                                            =>
+                        missing(o)
                     }
                 }
               case None    =>
@@ -1663,7 +1677,7 @@ object ExecutionBatch extends Loggable {
         overrides,
         schedules,
         previous,
-        Some(lastRunNodeConfig.beginDate.toJavaInstant)
+        lastRunNodeConfig.scheduleSinceOf
       )
 
       ruleCompliance.map { c =>

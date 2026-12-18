@@ -114,6 +114,7 @@ class ExpectedReportTest extends Specification {
           None
         ),
         List(SystemDirectiveSchedule.dailyOn4UTC.transformInto[JsonDirectiveSchedule]),
+        ScheduleSince.empty,
         List(
           RuleExpectedReports(
             "hasPolicyServer-root",

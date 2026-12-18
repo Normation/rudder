@@ -28,13 +28,27 @@ A status without results (pending, missing, no answer) has no collection date. B
 
 Storage: field `occ` of the directive status in `nodelastcompliance`, `{"id": <event id>, "k": "recurrent" | "on-demand", "s": <start>, "e": <end>}`, omitted when absent.
 
+### Grace of a closed window (rule 9 of 28181)
+
+Rule 9 compared the window start with the begin date of the current node configuration. Two consequences: an on-demand window starts at the request, before the configuration carrying its event, so it was never missing (pending forever without previous results, older results kept otherwise); and any change of the node configuration after a recurrent window start excused that window.
+
+The node expected reports carry, per node, since when its configurations carry what the agent needs (`ScheduleSince`), each date being the begin date of the first configuration of the uninterrupted chain carrying:
+
+* the directive in the rule, with the same schedule id and the same schedule enabled flag;
+* the on-demand event, by event id.
+
+Generation carries the dates over from the current configuration of the node and starts them at the generation time otherwise. Rule 9 gives grace to a recurrent window starting before the directive date, and to an on-demand window ending at or before the later of the directive and event dates.
+
+Storage: fields `sd` (`[{"rid", "did", "s"}]`) and `so` (`{<event id>: <date>}`) of the node configuration in `nodeconfigurations`, omitted when empty.
+
 ## Upgrade
 
 `occ` is an additive field: no migration, and older versions ignore it on downgrade. Compliance decisions never read the occurrence, so the upgrade changes no compliance status.
 
 * **absent `occ`**: occurrence unknown, never inferred from the run date, since the recurrence may have changed and expired on-demand windows are gone. The status gets one at the next run in a window or the next missed window, so within one recurrence period, or at the next "run now" for a schedule that only runs on demand;
 * **unreadable `occ`** (malformed, kind unknown to this version): read as absent, because one unparsable document fails the compliance load of every node;
-* **display**: consumers show the unknown case (benchmark header: "run window unknown for N nodes"), and the cause is logged at start, once per schedule (logger `directive-schedule`).
+* **display**: consumers show the unknown case (benchmark header: "run window unknown for N nodes"), and the cause is logged at start, once per schedule (logger `directive-schedule`);
+* **configuration without `sd`/`so`**: carries everything since its own begin date, the former rule 9 date, so compliance does not change until the next generation of the node; that generation carries this date over.
 
 ## Alternatives
 
@@ -45,5 +59,7 @@ Storage: field `occ` of the directive status in `nodelastcompliance`, `{"id": <e
 
 * The start of the last execution is available per node and per directive, for both kinds, in one field; consumers aggregate it over nodes like the run time (benchmarks: oldest and newest);
 * a missing status names the window that was missed;
+* a "run now" without results on a running node becomes missing when its window closes;
+* generation reads the current expected reports of updated nodes with schedules (from the expected reports cache) to carry the dates over;
 * each run computes the occurrence of each scheduled directive (a few date computations); unscheduled directives are unaffected;
 * the compliance REST API does not expose the occurrence yet.

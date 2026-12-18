@@ -47,7 +47,6 @@ import com.normation.rudder.domain.logger.TimingDebugLoggerPure
 import com.normation.rudder.domain.reports.ExpectedReportsSerialisation
 import com.normation.rudder.domain.reports.NodeAndConfigId
 import com.normation.rudder.domain.reports.NodeConfigId
-import com.normation.rudder.domain.reports.NodeExpectedReports
 import com.normation.rudder.repository.jdbc.PostgresqlInClause
 import com.normation.rudder.services.reports.NodeConfigurationService
 import com.normation.zio.*
@@ -163,18 +162,7 @@ final case class RoReportsExecutionRepositoryImpl(
         case (Some(id), Some(config), Some(begin), end, Some(json)) =>
           ExpectedReportsSerialisation.parseJsonNodeExpectedReports(json) match {
             case Full(x) =>
-              Some(
-                NodeExpectedReports(
-                  NodeId(id),
-                  NodeConfigId(config),
-                  begin,
-                  end,
-                  x.modes,
-                  x.schedules,
-                  x.ruleExpectedReports,
-                  x.overrides
-                )
-              )
+              Some(x.toNodeExpectedReports(NodeId(id), NodeConfigId(config), begin, end))
             case eb: EmptyBox =>
               val e = eb ?~! s"Error when deserialising node configuration for node with ID: ${id}, configId: ${config}"
               logger.error(e.messageChain)

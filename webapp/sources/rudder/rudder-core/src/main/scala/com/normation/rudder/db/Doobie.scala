@@ -259,9 +259,7 @@ object Doobie {
     Read[(NodeId, NodeConfigId, DateTime, Option[DateTime], String)].map(tuple => {
       parseJsonNodeExpectedReports(tuple._5) match {
         case Full(x) =>
-          Right(
-            NodeExpectedReports(tuple._1, tuple._2, tuple._3, tuple._4, x.modes, x.schedules, x.ruleExpectedReports, x.overrides)
-          )
+          Right(x.toNodeExpectedReports(tuple._1, tuple._2, tuple._3, tuple._4))
         case eb: EmptyBox =>
           Left((tuple._1, tuple._2, tuple._3))
       }

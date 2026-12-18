@@ -228,6 +228,7 @@ class StatusReportTest extends Specification {
             None,
             modesConfig,
             Nil,
+            ScheduleSince.empty,
             Nil,
             List()
           ), // TODO : correct that test

@@ -58,6 +58,7 @@ import com.normation.rudder.schedule.ScheduleWindow
 import com.normation.rudder.schedule.UnknownScheduleOccurrences
 import com.normation.rudder.services.policies.PolicyId
 import com.normation.utils.DateFormaterService.toJodaDateTime
+import com.softwaremill.quicklens.*
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -109,9 +110,10 @@ class ScheduledDirectiveComplianceTest extends Specification {
   }
 
   def expectedReports(
-      schedules: List[JsonDirectiveSchedule],
-      beginDate: Instant = date(1, 0),
-      overrides: List[OverriddenPolicy] = Nil
+      schedules:     List[JsonDirectiveSchedule],
+      beginDate:     Instant = date(1, 0),
+      overrides:     List[OverriddenPolicy] = Nil,
+      scheduleSince: ScheduleSince = ScheduleSince.empty
   ): NodeExpectedReports = {
     NodeExpectedReports(
       nodeId,
@@ -120,6 +122,7 @@ class ScheduledDirectiveComplianceTest extends Specification {
       None,
       mode,
       schedules,
+      scheduleSince,
       List(
         RuleExpectedReports(
           ruleId,
@@ -427,6 +430,149 @@ class ScheduledDirectiveComplianceTest extends Specification {
 
       directiveStatus(result, schedDirId).compliance === ComplianceLevel(pending = 1) and
       directiveStatus(result, schedDirId).occurrence === None
+    }
+
+    // the configuration carrying the event is generated after the request, i.e. after the window start
+    val requested = expectedReports(schedule(os = List(oneShot)) :: Nil, beginDate = date(10, 6, 51))
+
+    "be missing when the window closed without any report, with a configuration newer than the window start" in {
+      val t      = date(10, 8)
+      val result = compute(t, requested, None, Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).occurrence === Some(onDemandOccurrence(oneShot))
+    }
+
+    "be missing when the window closed without update, with a configuration newer than the window start" in {
+      val t      = date(10, 8)
+      val result = compute(t, requested, Some(previousAt(8)), Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).occurrence === Some(onDemandOccurrence(oneShot))
+    }
+
+    "be missing when a later configuration still carries the event" in {
+      // an unrelated generation at 9:00, after the window: the event is carried since 6:51
+      val exp    = expectedReports(
+        schedule(os = List(oneShot)) :: Nil,
+        beginDate = date(10, 9),
+        scheduleSince = ScheduleSince(Map((ruleId, schedDirId) -> date(1, 0)), Map(oneShot.eventId -> date(10, 6, 51)))
+      )
+      val t      = date(10, 9, 5)
+      val result = compute(t, exp, None, Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1)
+    }
+
+    "be pending when the node got the event after the end of the window" in {
+      val exp    = expectedReports(
+        schedule(os = List(oneShot)) :: Nil,
+        beginDate = date(10, 7, 30),
+        scheduleSince = ScheduleSince(Map((ruleId, schedDirId) -> date(1, 0)), Map(oneShot.eventId -> date(10, 7, 30)))
+      )
+      val t      = date(10, 8)
+      val result = compute(t, exp, None, Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(pending = 1)
+    }
+
+    "be pending when the node got the directive after the end of the window" in {
+      val exp    = expectedReports(
+        schedule(os = List(oneShot)) :: Nil,
+        beginDate = date(10, 7, 30),
+        scheduleSince = ScheduleSince(Map((ruleId, schedDirId) -> date(10, 7, 30)), Map(oneShot.eventId -> date(10, 6, 51)))
+      )
+      val t      = date(10, 8)
+      val result = compute(t, exp, Some(previousAt(8)), Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(success = 1)
+    }
+  }
+
+  "the grace of a recurrent window" should {
+    "not apply when the configuration changed after the window start but carried the directive before it" in {
+      val exp    = expectedReports(
+        schedule() :: Nil,
+        beginDate = date(10, 6, 30),
+        scheduleSince = ScheduleSince(Map((ruleId, schedDirId) -> date(1, 0)), Map.empty)
+      )
+      val t      = date(10, 7)
+      val result = compute(t, exp, Some(previousAt(8)), Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(missing = 1) and
+      directiveStatus(result, schedDirId).occurrence === Some(recurrentOccurrence(10))
+    }
+
+    "apply when the directive is carried since after the window start, in an older configuration" in {
+      val exp    = expectedReports(
+        schedule() :: Nil,
+        beginDate = date(10, 9),
+        scheduleSince = ScheduleSince(Map((ruleId, schedDirId) -> date(10, 5)), Map.empty)
+      )
+      val t      = date(10, 10)
+      val result = compute(t, exp, None, Seq(reportNormal(t)))
+
+      directiveStatus(result, schedDirId).compliance === ComplianceLevel(pending = 1)
+    }
+  }
+
+  "the dates since when a node carries scheduled directives and on-demand events" should {
+    val oneShot = DirectiveScheduleOneShot("event-1", date(10, 6, 50), date(10, 7, 20))
+    val dirKey  = (ruleId, schedDirId)
+    val genTime = date(10, 6, 51)
+    def rules(e: NodeExpectedReports) = e.ruleExpectedReports
+    val current = expectedReports(
+      schedule(os = List(oneShot)) :: Nil,
+      beginDate = date(5, 0),
+      scheduleSince = ScheduleSince(Map(dirKey -> date(2, 0)), Map(oneShot.eventId -> date(5, 0)))
+    )
+
+    "start at the generation for a node without configuration" in {
+      ScheduleSince.next(None, schedule(os = List(oneShot)) :: Nil, rules(current), genTime) ===
+      ScheduleSince(Map(dirKey -> genTime), Map(oneShot.eventId -> genTime))
+    }
+
+    "be carried over while the directive keeps its schedule and the event is still there" in {
+      ScheduleSince.next(Some(current), schedule(os = List(oneShot)) :: Nil, rules(current), genTime) ===
+      current.scheduleSince
+    }
+
+    "restart for the directive when the schedule is enabled again" in {
+      val disabled = current.modify(_.schedules).setTo(schedule(enabled = false, os = List(oneShot)) :: Nil)
+      ScheduleSince.next(Some(disabled), schedule(os = List(oneShot)) :: Nil, rules(current), genTime) ===
+      ScheduleSince(Map(dirKey -> genTime), Map(oneShot.eventId -> date(5, 0)))
+    }
+
+    "restart for the directive when its schedule changes" in {
+      val other = CampaignId("sched2")
+      val moved = rules(current).map(_.modify(_.directives.each.scheduleId).using(_.map(_ => other)))
+      ScheduleSince.next(Some(current), schedule().modify(_.id).setTo(other) :: Nil, moved, genTime).directives ===
+      Map(dirKey -> genTime)
+    }
+
+    "start at the generation for a new on-demand event" in {
+      val next = DirectiveScheduleOneShot("event-2", date(11, 6, 50), date(11, 7, 20))
+      ScheduleSince.next(Some(current), schedule(os = List(oneShot, next)) :: Nil, rules(current), genTime).onDemand ===
+      Map(oneShot.eventId -> date(5, 0), next.eventId -> genTime)
+    }
+
+    "be carried over from a configuration without dates as its begin date" in {
+      val legacy = current.modify(_.scheduleSince).setTo(ScheduleSince.empty)
+      ScheduleSince.next(Some(legacy), schedule(os = List(oneShot)) :: Nil, rules(current), genTime) ===
+      ScheduleSince(Map(dirKey -> date(5, 0)), Map(oneShot.eventId -> date(5, 0)))
+    }
+
+    "survive a serialization round trip, and be empty when absent" in {
+      import ExpectedReportsSerialisation.*
+      val json     = current.toCompactJson
+      val parsed   = parseJsonNodeExpectedReports(json).map(_.scheduleSince)
+      val noSince  = current.modify(_.scheduleSince).setTo(ScheduleSince.empty).toCompactJson
+      val parsedNo = parseJsonNodeExpectedReports(noSince).map(_.scheduleSince)
+
+      (parsed.toOption === Some(current.scheduleSince)) and
+      (noSince must not contain "\"sd\"") and
+      (noSince must not contain "\"so\"") and
+      (parsedNo.toOption === Some(ScheduleSince.empty))
     }
   }
 
