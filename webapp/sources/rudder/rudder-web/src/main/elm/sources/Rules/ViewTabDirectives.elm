@@ -137,7 +137,12 @@ directivesTab model details =
             model.ui.directiveFilters.tableFilters.filter
 
         childs =
-            Maybe.withDefault [] (Maybe.map .directives details.compliance)
+            case details.compliance of
+                RuleDetailsCompliance c ->
+                    c.directives
+
+                _ ->
+                    []
 
         childrenSort =
             childs
@@ -161,7 +166,12 @@ directivesTab model details =
             List.isEmpty ruleDirectives
 
         hasDirectivesButNoCompliance =
-            List.isEmpty childs && not noDirectives
+            case details.compliance of
+                RuleDetailsCompliance c ->
+                    List.isEmpty c.directives && not noDirectives
+
+                _ ->
+                    False
 
         noCompliance =
             not rule.enabled || hasDirectivesButNoCompliance
@@ -225,9 +235,12 @@ directivesTab model details =
                 )
 
         directiveComplianceTable =
-            if Maybe.Extra.isNothing details.compliance then
+            if details.compliance == NoRuleDetailsCompliance then
                 -- Compliance is not loaded yet
                 [ generateLoadingTable True 2 ]
+
+            else if details.compliance == NoRuleDetailsComplianceRights then
+                [ complianceNoRightsCallout ]
 
             else
                 [ div [ class "table-header extra-filters" ]

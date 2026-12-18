@@ -55,10 +55,10 @@ getSortFunction model r1 r2 =
 
                 Compliance ->
                     let
-                        getCompliance : Maybe RuleComplianceGlobal -> Float
+                        getCompliance : RuleTableCompliance -> Float
                         getCompliance rc =
                             case rc of
-                                Just c ->
+                                RuleTableCompliance c ->
                                     let
                                         allComplianceValues =
                                             getAllComplianceValues c.complianceDetails
@@ -69,7 +69,7 @@ getSortFunction model r1 r2 =
                                     else
                                         c.compliance
 
-                                Nothing ->
+                                _ ->
                                     -2.0
 
                         r1Compliance =
@@ -118,11 +118,14 @@ buildRulesTable model rules =
 
                 compliance =
                     case getRuleCompliance model r.id of
-                        Just co ->
+                        RuleTableCompliance co ->
                             buildComplianceBar defaultComplianceFilter co.complianceDetails
 
-                        Nothing ->
+                        NoRuleTableCompliance ->
                             div [ class "skeleton-loading" ] [ span [] [] ]
+
+                        NoRuleTableComplianceRights ->
+                            text "No rights"
 
                 changes =
                     text (String.fromFloat (countRecentChanges r.id model.changes))

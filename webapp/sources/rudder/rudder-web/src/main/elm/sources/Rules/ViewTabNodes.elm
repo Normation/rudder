@@ -8,7 +8,6 @@ import Html.Attributes exposing (..)
 import Html.Events exposing (onClick, onInput)
 import List
 import List.Extra
-import Maybe.Extra
 import Rules.DataTypes exposing (..)
 import Rules.ViewUtils exposing (..)
 import Tuple3
@@ -54,7 +53,12 @@ nodesTab model details =
             tableFilters.filter
 
         childs =
-            Maybe.withDefault [] (Maybe.map .nodes details.compliance)
+            case details.compliance of
+                RuleDetailsCompliance c ->
+                    c.nodes
+
+                _ ->
+                    []
 
         childrenSort =
             childs
@@ -113,9 +117,12 @@ nodesTab model details =
                     ]
 
         nodeComplianceTable =
-            if Maybe.Extra.isNothing details.compliance then
+            if details.compliance == NoRuleDetailsCompliance then
                 -- Compliance is not loaded yet
                 [ generateLoadingTable True 2 ]
+
+            else if details.compliance == NoRuleDetailsComplianceRights then
+                [ complianceNoRightsCallout ]
 
             else
                 [ div [ class "table-header extra-filters" ]

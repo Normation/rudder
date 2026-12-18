@@ -35,7 +35,7 @@ init flags =
                     { entryToStringList = entryToStringList, btnAttributes = [] }
 
         initModel =
-            Model flags.contextPath Loading "" initCategory initCategory initCategory Dict.empty Dict.empty Dict.empty Dict.empty initUI initTable exportCsvOptions.csvExport
+            Model flags.contextPath Loading "" initCategory initCategory initCategory NoRulesCompliance Dict.empty Dict.empty Dict.empty initUI initTable exportCsvOptions.csvExport
 
         listCRActions =
             if flags.canReadChanqeRequest then
@@ -122,11 +122,14 @@ initTable =
                   , renderHtml =
                         \rule ->
                             case rule.compliance of
-                                Just co ->
+                                RuleTableCompliance co ->
                                     buildComplianceBar defaultComplianceFilter co.complianceDetails
 
-                                Nothing ->
+                                NoRuleTableCompliance ->
                                     div [ class "skeleton-loading" ] [ span [] [] ]
+
+                                NoRuleTableComplianceRights ->
+                                    text "No rights"
                   , ordering = Ordering.byField (.compliance >> complianceToString >> String.toLower)
                   }
                 , { name = ColumnName "Changes"
@@ -141,14 +144,17 @@ initTable =
     Rudder.Table.init config []
 
 
-complianceToString : Maybe RuleComplianceGlobal -> String
+complianceToString : RuleTableCompliance -> String
 complianceToString compliance =
     case compliance of
-        Just co ->
+        RuleTableCompliance co ->
             Round.round 2 co.compliance ++ "%"
 
-        Nothing ->
+        NoRuleTableCompliance ->
             "No report"
+
+        NoRuleTableComplianceRights ->
+            "No rights"
 
 
 entryToStringList : RuleWithCompliance -> List String

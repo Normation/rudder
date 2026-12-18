@@ -315,7 +315,7 @@ update msg model =
                 Ok r ->
                     let
                         newModel =
-                            { model | mode = RuleForm (RuleDetails (Just r) r Information defaultRulesUI Nothing Nothing Nothing []) }
+                            { model | mode = RuleForm (RuleDetails (Just r) r Information defaultRulesUI Nothing Nothing NoRuleDetailsCompliance []) }
 
                         getPendingCR =
                             case model.ui.crSettings of
@@ -385,12 +385,16 @@ update msg model =
         GetRulesComplianceResult res ->
             case res of
                 Ok r ->
-                    ( { model | rulesCompliance = Dict.Extra.fromListBy (.id >> .value) r } |> updateRulesTableData
+                    ( { model | rulesCompliance = RulesCompliance (Dict.Extra.fromListBy (.id >> .value) r) } |> updateRulesTableData
                     , initTooltips ""
                     )
 
                 Err err ->
-                    processApiError "Getting compliance" err model
+                    let
+                        ( newModel, cmd ) =
+                            processComplianceApiError err model
+                    in
+                    ( newModel |> updateRulesTableData, cmd )
 
         GetRuleChanges res ->
             case res of
@@ -426,7 +430,7 @@ update msg model =
                         RuleForm details ->
                             let
                                 newDetails =
-                                    { details | compliance = Just r }
+                                    { details | compliance = RuleDetailsCompliance r }
                             in
                             ( { model | mode = RuleForm newDetails }, initTooltips "" )
 
@@ -434,7 +438,7 @@ update msg model =
                             ( model, Cmd.none )
 
                 Err err ->
-                    processApiError ("Getting compliance details of Rule " ++ id.value) err model
+                    processComplianceDetailApiError err id model
 
         GetRepairedReportsResult id start end res ->
             case res of
@@ -566,7 +570,7 @@ update msg model =
                     Rule id "" "rootRuleCategory" "" "" True False [] [] "" (RuleStatus "" Nothing) [] Nothing
 
                 ruleDetails =
-                    RuleDetails Nothing rule Information { defaultRulesUI | editGroups = True, editDirectives = True } Nothing Nothing Nothing []
+                    RuleDetails Nothing rule Information { defaultRulesUI | editGroups = True, editDirectives = True } Nothing Nothing NoRuleDetailsCompliance []
             in
             ( { model | mode = RuleForm ruleDetails }, initTooltips "" )
 
@@ -820,7 +824,7 @@ update msg model =
                                     { rule | name = "Clone of " ++ rule.name, id = ruleId }
 
                                 newRuleDetails =
-                                    RuleDetails Nothing newRule Information defaultRulesUI Nothing Nothing Nothing []
+                                    RuleDetails Nothing newRule Information defaultRulesUI Nothing Nothing NoRuleDetailsCompliance []
                             in
                             { model | mode = RuleForm newRuleDetails }
 
@@ -1178,6 +1182,41 @@ handleOutMsg model groupsTable tabMsg outMsgOpt =
 
         _ ->
             ( { model | rulesTable = groupsTable }, tabMsg )
+
+
+processComplianceApiError : Error -> Model -> ( Model, Cmd Msg )
+processComplianceApiError err ({ ui } as model) =
+    case err of
+        Http.BadStatus 401 ->
+            ( { model | rulesCompliance = NoRulesComplianceRights, ui = { ui | loadingRules = False } }, Cmd.none )
+
+        Http.BadStatus 403 ->
+            ( { model | rulesCompliance = NoRulesComplianceRights, ui = { ui | loadingRules = False } }, Cmd.none )
+
+        _ ->
+            processApiError "getting compliance" err model
+
+
+processComplianceDetailApiError : Error -> RuleId -> Model -> ( Model, Cmd Msg )
+processComplianceDetailApiError err id ({ ui } as model) =
+    let
+        noRights =
+            case model.mode of
+                RuleForm details ->
+                    ( { model | mode = RuleForm { details | compliance = NoRuleDetailsComplianceRights }, ui = { ui | loadingRules = False } }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+    in
+    case err of
+        Http.BadStatus 401 ->
+            noRights
+
+        Http.BadStatus 403 ->
+            noRights
+
+        _ ->
+            processApiError ("getting compliance details of rule " ++ id.value) err model
 
 
 processApiError : String -> Error -> Model -> ( Model, Cmd Msg )

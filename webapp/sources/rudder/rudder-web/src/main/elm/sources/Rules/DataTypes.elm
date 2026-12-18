@@ -230,7 +230,7 @@ type alias RuleDetailsUI =
 
 
 type alias RuleDetails =
-    { originRule : Maybe Rule, rule : Rule, tab : TabMenu, ui : RuleDetailsUI, numberOfNodes : Maybe Int, numberOfDirectives : Maybe Int, compliance : Maybe RuleCompliance, reports : List RepairedReport }
+    { originRule : Maybe Rule, rule : Rule, tab : TabMenu, ui : RuleDetailsUI, numberOfNodes : Maybe Int, numberOfDirectives : Maybe Int, compliance : RuleDetailsCompliance, reports : List RepairedReport }
 
 
 type alias RuleNodesDirectives =
@@ -241,6 +241,24 @@ type alias CategoryDetails =
     { originCategory : Maybe (Category Rule), category : Category Rule, parentId : String, tab : TabMenu }
 
 
+type RulesCompliance
+    = RulesCompliance (Dict String RuleComplianceGlobal)
+    | NoRulesComplianceRights
+    | NoRulesCompliance
+
+
+type RuleTableCompliance
+    = RuleTableCompliance RuleComplianceGlobal
+    | NoRuleTableComplianceRights
+    | NoRuleTableCompliance
+
+
+type RuleDetailsCompliance
+    = RuleDetailsCompliance RuleCompliance
+    | NoRuleDetailsComplianceRights
+    | NoRuleDetailsCompliance
+
+
 type alias RuleWithCompliance =
     { id : RuleId
     , name : String
@@ -248,7 +266,7 @@ type alias RuleWithCompliance =
     , categoryId : String
     , categoryName : String
     , status : RuleStatus
-    , compliance : Maybe RuleComplianceGlobal
+    , compliance : RuleTableCompliance
     , changes : Float
     , tags : List Tag
     }
@@ -320,7 +338,7 @@ type alias Model =
     , rulesTree : Category Rule
     , groupsTree : Category Group
     , techniquesTree : Category Technique
-    , rulesCompliance : Dict String RuleComplianceGlobal
+    , rulesCompliance : RulesCompliance
     , changes : Dict String (List Changes)
     , directives : Dict String Directive
     , nodes : Dict String NodeInfo

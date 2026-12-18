@@ -31,9 +31,26 @@ onCustomClick msg =
         )
 
 
-getRuleCompliance : Model -> RuleId -> Maybe RuleComplianceGlobal
+complianceNoRightsCallout : Html msg
+complianceNoRightsCallout =
+    div [ class "callout-fade callout-warning" ]
+        [ i [ class "fa fa-warning me-2" ] []
+        , text "You have no rights to see the compliance of this rule."
+        ]
+
+
+getRuleCompliance : Model -> RuleId -> RuleTableCompliance
 getRuleCompliance model rId =
-    Dict.get rId.value model.rulesCompliance
+    case model.rulesCompliance of
+        RulesCompliance co ->
+            Dict.get rId.value co
+                |> Maybe.Extra.unwrap NoRuleTableCompliance RuleTableCompliance
+
+        NoRulesCompliance ->
+            NoRuleTableCompliance
+
+        NoRulesComplianceRights ->
+            NoRuleTableComplianceRights
 
 
 getListRules : Category Rule -> List Rule
