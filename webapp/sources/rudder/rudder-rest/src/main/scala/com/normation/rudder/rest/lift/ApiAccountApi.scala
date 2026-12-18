@@ -236,6 +236,24 @@ class ApiAccountApiServiceV1(
     getOptPublicApiAccount(id).notOptional(s"API account with ID '${id.value}' was not found")
   }
 
+  private[lift] def getOptApiAccount(id: ApiAccountId): IOResult[Option[ApiAccountWithToken]] = {
+    readApi.getByIdWithToken(id).flatMap {
+      case None                                                             =>
+        None.succeed
+      case Some(account) if (account.kind.kind == ApiAccountType.PublicApi) =>
+        Some(account).succeed
+      case Some(_)                                                          =>
+        // we log to let ops know that perhaps someone is poking the API accounts, but
+        // we don't give more info.
+        ApiLoggerPure.warn(s"Access to API account with ID '${id.value}' is not authorized via API") *>
+        None.succeed
+    }
+  }
+
+  private[lift] def getApiAccount(id: ApiAccountId): IOResult[ApiAccountWithToken] = {
+    getOptApiAccount(id).notOptional(s"API account with ID '${id.value}' was not found")
+  }
+
   override def getAccounts(): IOResult[List[ApiAccountDetails.Public]] = {
     // ok, only standard API
     readApi.getAllStandardAccounts.map(_.toList.map(_.transformInto[ApiAccountDetails.Public]))
@@ -265,7 +283,7 @@ class ApiAccountApiServiceV1(
     } yield {
       pair._2 match {
         case Some(s) => mapper.toDetailsWithSecret(pair._1, s)
-        case None    => pair._1.transformInto[ApiAccountDetails.Public]
+        case None    => pair._1.transformInto[ApiAccount].transformInto[ApiAccountDetails.Public]
       }
     }
   }
@@ -274,7 +292,7 @@ class ApiAccountApiServiceV1(
       qc: QueryContext
   ): IOResult[ApiAccountDetails.Public] = {
     for {
-      a  <- getPublicApiAccount(id)
+      a  <- getApiAccount(id)
       // same delegation bound as create: an update can not widen the account's tenant grant beyond the
       // actor's writable tenants (only checked when the request actually changes `tenants`).
       _  <- data.tenants match {
@@ -283,12 +301,12 @@ class ApiAccountApiServiceV1(
             }
       up <- mapper.update(a, data).toIO
       _  <- writeApi.save(up, ModificationId(uuidGen.newUuid), qc.actor)
-    } yield up.transformInto[ApiAccountDetails.Public]
+    } yield up.transformInto[ApiAccount].transformInto[ApiAccountDetails.Public]
   }
 
   override def regenerateToken(id: ApiAccountId)(using qc: QueryContext): IOResult[ApiAccountDetails] = {
     for {
-      a                 <- getPublicApiAccount(id)
+      a                 <- getApiAccount(id)
       (account, secret) <- mapper.updateToken(a)
       _                 <- writeApi.save(account, ModificationId(uuidGen.newUuid), qc.actor)
     } yield mapper.toDetailsWithSecret(account, secret)
@@ -296,7 +314,7 @@ class ApiAccountApiServiceV1(
 
   override def deleteToken(id: ApiAccountId)(using qc: QueryContext): IOResult[ApiAccountDetails] = {
     for {
-      a            <- getPublicApiAccount(id)
+      a            <- getApiAccount(id)
       accountToken <- a.token match {
                         case t: AccountToken => ZIO.some(t)
                         case _: SystemToken  => ZIO.none
@@ -307,7 +325,7 @@ class ApiAccountApiServiceV1(
                           .save(u, ModificationId(uuidGen.newUuid), qc.actor)
                           .as(u)
                       }
-    } yield res.getOrElse(a).transformInto[ApiAccountDetails.Public]
+    } yield res.getOrElse(a).transformInto[ApiAccount].transformInto[ApiAccountDetails.Public]
   }
 
   override def deleteAccount(id: ApiAccountId)(using qc: QueryContext): IOResult[Option[ApiAccountDetails.Public]] = {

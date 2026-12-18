@@ -41,6 +41,7 @@ import com.normation.rudder.AuthorizationType
 import com.normation.rudder.Rights
 import com.normation.rudder.Role
 import com.normation.rudder.api.ApiAuthorization
+import com.normation.rudder.api.RedactedApiTokenHash
 import com.normation.rudder.rest.AuthzForApi
 import com.normation.rudder.rest.OtpApi
 import com.normation.rudder.tenants.QueryContext
@@ -158,7 +159,7 @@ case class RudderUserDetail(
     case RudderAccount.Api(api)                       =>
       (
         login,
-        api.token.authenticationHash.flatMap(_.exposeHash()).getOrElse(""),
+        api.tokenSchemaVersion.map(RedactedApiTokenHash.apply).map(_.toString).getOrElse(""),
         RudderAuthType.Api.grantedAuthorities
       )
   }

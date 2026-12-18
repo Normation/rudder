@@ -42,13 +42,16 @@ import com.normation.errors.IOResult
 import com.normation.rudder.api.AccountLastAuthentication
 import com.normation.rudder.api.AccountToken
 import com.normation.rudder.api.ApiAccount
+import com.normation.rudder.api.ApiAccountCommon
 import com.normation.rudder.api.ApiAccountExpirationPolicy
 import com.normation.rudder.api.ApiAccountExpirationPolicyKind
 import com.normation.rudder.api.ApiAccountId
 import com.normation.rudder.api.ApiAccountKind
 import com.normation.rudder.api.ApiAccountKind.PublicApi
 import com.normation.rudder.api.ApiAccountName
+import com.normation.rudder.api.ApiAccountSchemaVersion
 import com.normation.rudder.api.ApiAccountType
+import com.normation.rudder.api.ApiAccountWithToken
 import com.normation.rudder.api.ApiAclElement
 import com.normation.rudder.api.ApiAuthorization
 import com.normation.rudder.api.ApiAuthorizationKind
@@ -240,8 +243,8 @@ object ApiAccountDetails extends ApiAccountCodecs {
     case _                                        => None
   }
 
-  private def transformApiAccountDetails[A <: ApiAccountDetails] = Transformer
-    .define[ApiAccount, A]
+  private def transformApiAccountDetails[A <: ApiAccountCommon, B <: ApiAccountDetails] = Transformer
+    .define[A, B]
     .withFieldComputed(_.status, x => if (x.isEnabled) ApiAccountStatus.Enabled else ApiAccountStatus.Disabled)
     .withFieldRenamed(_.kind, _.expirationPolicy)
     .withFieldComputed(
@@ -254,41 +257,50 @@ object ApiAccountDetails extends ApiAccountCodecs {
     .withFieldComputed(
       _.tokenState,
       x => {
-        x.token match {
-          case AccountToken(Some(t), _) if t.version() < 2  => ApiTokenState.GeneratedV1
-          case AccountToken(Some(t), _) if t.version() == 2 => ApiTokenState.GeneratedV2
-          case _                                            => ApiTokenState.Undef
+        x.tokenSchemaVersion match {
+          case Some(ApiAccountSchemaVersion.V1) => ApiTokenState.GeneratedV1
+          case Some(ApiAccountSchemaVersion.V2) => ApiTokenState.GeneratedV2
+          case _                                => ApiTokenState.Undef
         }
       }
     )
     .withFieldComputed(_.authorizationType, _.kind.transformInto[Option[ApiAuthorizationKind]])
-    .withFieldComputed(
-      _.tokenGenerationDate,
-      x => {
-        // only when account token is there
-        x.token match {
-          case a: AccountToken if a.hash.isDefined => Some(a.generationDate)
-          case _ => None
-        }
-      }
-    )
     .withFieldComputed(_.lastAuthenticationDate, _.lastAuthentication.date)
     .withFieldComputed(
       _.hasNoUsage,
       x => if (x.lastAuthentication == AccountLastAuthentication.Never) Some[true](true) else Option.empty[true]
     )
     .withFieldComputed(_.acl, _.kind.transformInto[Option[JsonApiAcl]])
+    .withFieldComputed(_.expirationPolicy, _.kind.expirationPolicyKind)
 
-  implicit val transformPublicApi: Transformer[ApiAccount, ApiAccountDetails.Public] = {
-    transformApiAccountDetails[ApiAccountDetails.Public]
-      .withFieldComputed(_.expirationPolicy, _.kind.expirationPolicyKind)
+  implicit def transformPublicApi: Transformer[ApiAccount, ApiAccountDetails.Public] = {
+    transformApiAccountDetails[ApiAccount, ApiAccountDetails.Public]
+      .withFieldComputed(
+        _.tokenGenerationDate,
+        x => {
+          // only when account token is there
+          x.tokenSchemaVersion match {
+            case Some(_) => Some(x.tokenGenerationDate)
+            case _       => None
+          }
+        }
+      )
       .buildTransformer
   }
 
-  def transformWithTokenApi(secret: ClearTextSecret): Transformer[ApiAccount, ApiAccountDetails.WithToken] = {
-    transformApiAccountDetails[ApiAccountDetails.WithToken]
+  def transformWithTokenApi(secret: ClearTextSecret): Transformer[ApiAccountWithToken, ApiAccountDetails.WithToken] = {
+    transformApiAccountDetails[ApiAccountWithToken, ApiAccountDetails.WithToken]
       .withFieldConst(_.token, secret)
-      .withFieldComputed(_.expirationPolicy, _.kind.expirationPolicyKind)
+      .withFieldComputed(
+        _.tokenGenerationDate,
+        x => {
+          // only when account token is there
+          x.token match {
+            case a: AccountToken if a.hash.isDefined => Some(a.generationDate)
+            case _ => None
+          }
+        }
+      )
       .buildTransformer
   }
 }
@@ -326,9 +338,9 @@ object NewRestApiAccount extends ApiAccountCodecs {
       d:  Instant,
       id: ApiAccountId,
       t:  AccountToken
-  ): PartialTransformer[NewRestApiAccount, ApiAccount] = {
+  ): PartialTransformer[NewRestApiAccount, ApiAccountWithToken] = {
     PartialTransformer
-      .define[NewRestApiAccount, ApiAccount]
+      .define[NewRestApiAccount, ApiAccountWithToken]
       .withFieldConst(_.id, id)
       .withFieldComputedPartial(
         _.kind,
@@ -384,7 +396,7 @@ class ApiAccountMapping(
   /**
    * Create a new ApiAccount and optionally return the secret used for the token
    */
-  def fromNewApiAccount(newApiAccount: NewRestApiAccount): IOResult[(ApiAccount, Option[ClearTextSecret])] = {
+  def fromNewApiAccount(newApiAccount: NewRestApiAccount): IOResult[(ApiAccountWithToken, Option[ClearTextSecret])] = {
     for {
       id     <- newApiAccount.id match {
                   case Some(x) => x.succeed
@@ -403,7 +415,7 @@ class ApiAccountMapping(
   /**
    * Update an ApiAccount from Rest data
    */
-  def update(account: ApiAccount, up: UpdateApiAccount): PureResult[ApiAccount] = {
+  def update(account: ApiAccountWithToken, up: UpdateApiAccount): PureResult[ApiAccountWithToken] = {
     up.acl
       .transformIntoPartial[MaybeAcl.tpeTo]
       .map { acl =>
@@ -438,7 +450,7 @@ class ApiAccountMapping(
       .toPureResult
   }
 
-  def updateToken(account: ApiAccount): IOResult[(ApiAccount, ClearTextSecret)] = {
+  def updateToken(account: ApiAccountWithToken): IOResult[(ApiAccountWithToken, ClearTextSecret)] = {
     for {
       s <- generateSecret
       t <- createAccountToken(s)
@@ -448,7 +460,7 @@ class ApiAccountMapping(
     }
   }
 
-  def toDetailsWithSecret(account: ApiAccount, secret: ClearTextSecret): ApiAccountDetails.WithToken = {
+  def toDetailsWithSecret(account: ApiAccountWithToken, secret: ClearTextSecret): ApiAccountDetails.WithToken = {
     ApiAccountDetails.transformWithTokenApi(secret).transform(account)
   }
 
