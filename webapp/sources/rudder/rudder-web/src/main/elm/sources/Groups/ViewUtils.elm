@@ -1,7 +1,7 @@
 module Groups.ViewUtils exposing (..)
 
 import Compliance.Utils exposing (getAllComplianceValues)
-import Dict exposing (Dict)
+import Dict exposing (Dict, get)
 import GroupCompliance.DataTypes exposing (GroupId)
 import Groups.DataTypes exposing (..)
 import Html exposing (Attribute, Html, div, i, li, span, table, tbody, td, th, thead, tr, ul)
@@ -12,7 +12,7 @@ import Maybe.Extra
 import NaturalOrdering
 import Round
 import Rudder.Table exposing (buildOptions)
-import Ui.Datatable exposing (Category, SortOrder(..), SubCategories(..), getAllCats)
+import Ui.Datatable exposing (Category, SortOrder(..), SubCategories(..), getAllCats, getAllElems)
 
 
 getCategoryName : Category Group -> String -> String
@@ -93,34 +93,47 @@ getGroupLink contextPath id =
     contextPath ++ """/secure/nodeManager/groups#{\"""" ++ anchorKey ++ """":\"""" ++ id ++ """"}"""
 
 
-hasMoreGroups : Model -> Bool
-hasMoreGroups model =
-    let
-        countTreeElements : Category Group -> Int
-        countTreeElements category =
-            let
-                subElems =
-                    case category.subElems of
-                        SubCategories l ->
-                            l
-            in
-            List.length category.elems + List.sum (List.map countTreeElements subElems)
-    in
-    countTreeElements model.groupsTree > Dict.size model.groupsCompliance
-
-
-{-| Update both the groupsTable and csvExportOptions when the model's groupsCompliance is fetched and updated.
+{-| Recomputes the groups table when some data arrives every so often.
 -}
 updateGroupsTableData : Model -> Model
 updateGroupsTableData model =
     let
         groupsList =
-            getElemsWithCompliance model
+            model.groupsTree
+                |> getAllElems
+
+        toGroupWithCompliance : Group -> GroupWithCompliance
+        toGroupWithCompliance group =
+            let
+                toCompliance : (GroupComplianceSummary -> ComplianceSummaryValue) -> GroupTableCompliance
+                toCompliance field =
+                    case model.groupsCompliance of
+                        NoGroupsCompliance ->
+                            NoGroupTableCompliance
+
+                        NoGroupsComplianceRights ->
+                            NoGroupTableComplianceRights
+
+                        GroupsCompliance c ->
+                            case Dict.get group.id.value c of
+                                Just d ->
+                                    GroupTableCompliance (field d)
+
+                                _ ->
+                                    NoGroupTableCompliance
+            in
+            { id = group.id
+            , name = group.name
+            , category =
+                Maybe.map (getCategoryName model.groupsTree) group.category
+            , globalCompliance =
+                toCompliance .global
+            , targetedCompliance =
+                toCompliance .targeted
+            }
 
         data =
-            List.map
-                (toGroupWithCompliance model.groupsCompliance model.groupsTree)
-                groupsList
+            List.map toGroupWithCompliance groupsList
 
         size =
             model.groupsTable |> Rudder.Table.getRows |> List.length
@@ -149,12 +162,6 @@ updateGroupsTableData model =
     in
     { model
         | groupsTable = Rudder.Table.updateData data model.groupsTable
-        , mode =
-            if model.mode == LoadingTable then
-                GroupTable
-
-            else
-                model.mode
         , csvExportOptions = options.csvExport
     }
 
@@ -171,23 +178,6 @@ disabledCsvExportButtonAttributes =
     ]
 
 
-toGroupWithCompliance : Dict String GroupComplianceSummary -> Category Group -> Group -> GroupWithCompliance
-toGroupWithCompliance groupsCompliance groupTree group =
-    let
-        compliance =
-            Dict.get group.id.value groupsCompliance
-
-        category =
-            Maybe.map (getCategoryName groupTree) group.category
-    in
-    { id = group.id
-    , name = group.name
-    , category = category
-    , globalCompliance = Maybe.map .global compliance
-    , targetedCompliance = Maybe.map .targeted compliance
-    }
-
-
 entryToStringList : GroupWithCompliance -> List String
 entryToStringList group =
     [ group.name
@@ -197,17 +187,20 @@ entryToStringList group =
     ]
 
 
-complianceToString : Maybe ComplianceSummaryValue -> String
-complianceToString complianceOpt =
-    case complianceOpt of
-        Just compliance ->
-            if complianceDataAvailable compliance then
-                Round.round 2 compliance.compliance ++ "%"
+complianceToString : GroupTableCompliance -> String
+complianceToString compliance =
+    case compliance of
+        GroupTableCompliance c ->
+            if complianceDataAvailable c then
+                Round.round 2 c.compliance ++ "%"
 
             else
                 "No data available"
 
-        Nothing ->
+        NoGroupTableComplianceRights ->
+            "No rights"
+
+        NoGroupTableCompliance ->
             "Loading..."
 
 

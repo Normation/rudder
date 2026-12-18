@@ -6231,3 +6231,257 @@ response:
         ]
       }
     }
+---
+description: Get all groups compliance summary with some special targets
+method: GET
+url: /secure/api/compliance/summary/groups?groups=all,special:all_exceptPolicyServers,policyServer:root
+response:
+  code: 200
+  content: >-
+    {
+      "action" : "getNodeGroupComplianceSummary",
+      "result" : "success",
+      "data" : {
+        "nodeGroups" : [
+          {
+            "id" : "bg5",
+            "targeted" : {
+              "id" : "bg5",
+              "name" : "G5",
+              "compliance" : 100.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 100.0
+              }
+            },
+            "global" : {
+              "id" : "bg5",
+              "name" : "G5",
+              "compliance" : 75.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 75.0,
+                "error" : 25.0
+              }
+            }
+          },
+          {
+            "id" : "bg4",
+            "targeted" : {
+              "id" : "bg4",
+              "name" : "G4",
+              "compliance" : 100.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 100.0
+              }
+            },
+            "global" : {
+              "id" : "bg4",
+              "name" : "G4",
+              "compliance" : 100.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 100.0
+              }
+            }
+          },
+          {
+            "id" : "bg1",
+            "targeted" : {
+              "id" : "bg1",
+              "name" : "G1",
+              "compliance" : 100.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 66.67,
+                "successRepaired" : 33.33
+              }
+            },
+            "global" : {
+              "id" : "bg1",
+              "name" : "G1",
+              "compliance" : 66.67,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 50.01,
+                "error" : 33.33,
+                "successRepaired" : 16.66
+              }
+            }
+          },
+          {
+            "id" : "g1",
+            "targeted" : {
+              "id" : "g1",
+              "name" : "G1",
+              "compliance" : 60.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 40.0,
+                "error" : 40.0,
+                "successRepaired" : 20.0
+              }
+            },
+            "global" : {
+              "id" : "g1",
+              "name" : "G1",
+              "compliance" : 60.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 40.0,
+                "error" : 40.0,
+                "successRepaired" : 20.0
+              }
+            }
+          },
+          {
+            "id" : "policyServer:root",
+            "targeted" : {
+              "id" : "policyServer:root",
+              "name" : "special:policyServer_root",
+              "compliance" : 0.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {}
+            },
+            "global" : {
+              "id" : "policyServer:root",
+              "name" : "special:policyServer_root",
+              "compliance" : 0.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {}
+            }
+          },
+          {
+            "id" : "special:all_exceptPolicyServers",
+            "targeted" : {
+              "id" : "special:all_exceptPolicyServers",
+              "name" : "special:all_exceptPolicyServers",
+              "compliance" : 0.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {}
+            },
+            "global" : {
+              "id" : "special:all_exceptPolicyServers",
+              "name" : "special:all_exceptPolicyServers",
+              "compliance" : 75.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 62.5,
+                "error" : 25.0,
+                "successRepaired" : 12.5
+              }
+            }
+          },
+          {
+            "id" : "bg3",
+            "targeted" : {
+              "id" : "bg3",
+              "name" : "G3",
+              "compliance" : 0.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "error" : 100.0
+              }
+            },
+            "global" : {
+              "id" : "bg3",
+              "name" : "G3",
+              "compliance" : 66.66,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 33.33,
+                "error" : 33.34,
+                "successRepaired" : 33.33
+              }
+            }
+          },
+          {
+            "id" : "bg2",
+            "targeted" : {
+              "id" : "bg2",
+              "name" : "G2",
+              "compliance" : 0.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "error" : 100.0
+              }
+            },
+            "global" : {
+              "id" : "bg2",
+              "name" : "G2",
+              "compliance" : 66.67,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 66.67,
+                "error" : 33.33
+              }
+            }
+          },
+          {
+            "id" : "g3",
+            "targeted" : {
+              "id" : "g3",
+              "name" : "G3",
+              "compliance" : 0.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "error" : 100.0
+              }
+            },
+            "global" : {
+              "id" : "g3",
+              "name" : "G3",
+              "compliance" : 66.66,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 33.33,
+                "error" : 33.34,
+                "successRepaired" : 33.33
+              }
+            }
+          },
+          {
+            "id" : "bg6",
+            "targeted" : {
+              "id" : "bg6",
+              "name" : "G6",
+              "compliance" : 100.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 100.0
+              }
+            },
+            "global" : {
+              "id" : "bg6",
+              "name" : "G6",
+              "compliance" : 100.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 100.0
+              }
+            }
+          },
+          {
+            "id" : "g2",
+            "targeted" : {
+              "id" : "g2",
+              "name" : "G2",
+              "compliance" : 0.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {}
+            },
+            "global" : {
+              "id" : "g2",
+              "name" : "G2",
+              "compliance" : 50.0,
+              "mode" : "full-compliance",
+              "complianceDetails" : {
+                "successAlreadyOK" : 50.0,
+                "error" : 50.0
+              }
+            }
+          }
+        ]
+      }
+    }
