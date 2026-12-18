@@ -1,0 +1,1 @@
+curl --header "X-API-Token: yourToken" --request PUT --header "Content-Type: application/octet-stream" --data-binary @readme 'https://rudder.example.com/rudder/api/latest/techniques/userManagement/6.0/resources?resourceName=readme'

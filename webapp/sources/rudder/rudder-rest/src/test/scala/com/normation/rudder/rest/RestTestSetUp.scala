@@ -40,6 +40,7 @@ package com.normation.rudder.rest
 import better.files.File
 import com.normation.box.*
 import com.normation.cfclerk.domain.TechniqueName
+import com.normation.cfclerk.domain.TechniqueResourceIdByName
 import com.normation.cfclerk.domain.VariableSpec
 import com.normation.cfclerk.services.TechniquesLibraryUpdateNotification
 import com.normation.cfclerk.services.TechniquesLibraryUpdateType
@@ -107,6 +108,7 @@ import com.normation.rudder.ncf.ResourceFile
 import com.normation.rudder.ncf.ResourceFileService
 import com.normation.rudder.ncf.ResourceFileState
 import com.normation.rudder.ncf.TechniqueParameter
+import com.normation.rudder.ncf.TechniquePathSanitizerImpl
 import com.normation.rudder.ncf.TechniqueSerializer
 import com.normation.rudder.ncf.TechniqueWriter
 import com.normation.rudder.reports.execution.AgentRunWithNodeConfig
@@ -829,7 +831,26 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
       Some("internalId" + id)
     )
 
-    val techniques: List[EditorTechnique]          = List(tech(0), tech(2))
+    private val plip = EditorTechnique(
+      BundleName("plip"),
+      new com.normation.inventory.domain.Version("1.0"),
+      "plip",
+      "catPlip",
+      Seq.empty,
+      "plip description",
+      "plip documentation",
+      Seq.empty,
+      Seq(ResourceFile("a/b/c/plop.txt", ResourceFileState.Untouched)),
+      Map.empty,
+      Some("internalIdPlip")
+    )
+
+    // The resource of `plip` exists on the file system: the API checks that it is inside the technique `resources`
+    // directory, which must exist for that check (the deletion itself is mocked).
+    (mockGitRepo.configurationRepositoryRoot / plip.path.toString / "resources" / "a/b/c/plop.txt")
+      .createIfNotExists(createParents = true)
+
+    val techniques: List[EditorTechnique]          = List(tech(0), tech(2), plip)
     val methods:    Map[BundleName, GenericMethod] = List(gm(0), gm(1), gm(2)).map(gm => (gm.id, gm)).toMap
 
     override def readTechniquesMetadataFile: IOResult[ReadEditorTechnique]            =
@@ -865,9 +886,30 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
 
     override def writeTechniques(techniques: List[EditorTechnique])(implicit cc: ChangeContext): IOResult[List[EditorTechnique]] =
       techniques.succeed
+
+    override def deleteResource(resourceId: TechniqueResourceIdByName)(implicit
+        cc: ChangeContext
+    ): IOResult[Unit] = ZIO.succeed(())
   }
 
-  val resourceFileService: ResourceFileService = null
+  val resourceFileService: ResourceFileService = new ResourceFileService {
+    // the mock techniques already carry their resources (resource0, resource1...)
+    override def getResources(technique: EditorTechnique): IOResult[List[ResourceFile]] =
+      technique.resources.toList.succeed
+
+    override def getResourcesFromDir(
+        resourcesPath:    String,
+        techniqueName:    String,
+        techniqueVersion: String
+    ): IOResult[List[ResourceFile]] = Nil.succeed
+
+    override def cloneResourcesFromTechnique(
+        draftId:          String,
+        techniqueId:      String,
+        techniqueVersion: String,
+        category:         String
+    ): IOResult[Unit] = ZIO.unit
+  }
   val settingsService = new MockSettings(workflowLevelService, new AsyncWorkflowInfo())
 
   object archiveAPIModule {
@@ -999,6 +1041,7 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
       uuidGen,
       userPropertyService,
       resourceFileService,
+      new TechniquePathSanitizerImpl(ncfTechniqueReader, mockGitRepo.configurationRepositoryRoot.pathAsString),
       mockGitRepo.configurationRepositoryRoot.pathAsString
     ),
     new DirectiveApi(

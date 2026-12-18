@@ -854,4 +854,61 @@ response:
         "techniques":[ {"id":"test_delete","version":"1.0" } ]
       }
     }
- 
+---
+description: Delete a resource of a technique (api version from 23 - rudder 9.1)
+method: DELETE
+url: /api/latest/techniques/plip/1.0/resources?resourceName=a/b/c/plop.txt
+response:
+  code: 200
+  content: >-
+    {
+      "action":"deleteResource",
+      "id" : "plip/1.0/a/b/c/plop.txt",
+      "result":"success",
+      "data" : {
+        "resources" : [
+          {
+            "techniqueName" : "plip",
+            "techniqueVersion" : "1.0",
+            "resourceName" : "a/b/c/plop.txt"
+          }
+        ]
+      }
+    }
+---
+description: Create a resource of a technique (api version from 23 - rudder 9.1)
+method: PUT
+url: /api/latest/techniques/plip/1.0/resources?resourceName=a/b/c/plop.txt
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop
+response:
+  code: 200
+  content: >-
+    {
+      "action":"createResource",
+      "id" : "plip/1.0/a/b/c/plop.txt",
+      "result":"success",
+      "data" : {
+        "resources" : [
+          {
+            "techniqueName" : "plip",
+            "techniqueVersion" : "1.0",
+            "resourceName" : "a/b/c/plop.txt"
+          }
+        ]
+      }
+    }
+---
+description: Get resources of a technique (api version from 23 - rudder 9.1)
+method: GET
+url: /api/latest/techniques/not_a_technique/1.0/resources
+response:
+  code: 500
+  content: >-
+    {
+          "action" : "techniqueResources",
+          "result" : "error",
+          "errorDetails" : "No technique found when looking for technique 'not_a_technique' resources"
+        }
