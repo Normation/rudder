@@ -246,6 +246,10 @@ not ask for it unprompted anyway.
   the HTTP status and duration; refused tool calls are logged with their reason. At `debug`,
   each Rudder API call is in a `rudder_api` span (method, path) with its status and duration.
   rmcp is kept to warnings by default, its `info` logs bury the request log.
-- **systemd unit** ([`systemd/rudder-mcp.service`](systemd/rudder-mcp.service)): throwaway user
-  in a sandbox. Exit codes 2 (configuration) and 3 (other startup error) are not restarted, as a
+- **systemd unit** ([`systemd/rudder-mcp.service`](systemd/rudder-mcp.service)): the service
+  runs as a throwaway user with a native syscall allowlist. It cannot create namespaces or read
+  `/var/rudder`. The [loopback drop-in](systemd/10-rudder-mcp-loopback.conf) limits the default
+  deployment to local IP traffic. The [sandbox test](tests/systemd-sandbox.sh) checks the
+  installed filesystem and IP restrictions in a disposable VM.
+  Exit codes 2 (configuration) and 3 (other startup error) are not restarted, as a
   restart would not fix them; 1 is.
