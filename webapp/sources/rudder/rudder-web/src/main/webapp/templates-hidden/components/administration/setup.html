@@ -3,7 +3,7 @@
 
   <div id="onboarding-main">
         <head_merge>
-            <script data-lift="with-cached-resource" src="/javascript/rudder/elm/rudder-onboarding.js"></script>
+            <script data-lift="with-cached-resource" src="/javascript/rudder/elm/rudder-onboardingold.js"></script>
             <style>
                 .rudder-template > .one-col{
                   flex: 1;
@@ -24,7 +24,7 @@
           var initValues = {
             contextPath : contextPath
           };
-          var app  = Elm.Onboarding.init({node: main, flags: initValues});
+          var app  = Elm.OnboardingOld.init({node: main, flags: initValues});
 
           app.ports.errorNotification.subscribe(function(message) {
             createErrorNotification(message);

@@ -60,8 +60,8 @@ class SetupRedirect extends DispatchSnippet with Loggable {
   def display(): JsCmd = {
     // Variables that need to be outside of ZIO context
     val hasAdminRights     = CurrentUser.checkRights(Administration.Write)
-    val isSetupTab         = CurrentReq.value.request.url.contains("administration/settings#welcomeSetupTab")
-    val redirectToSetupTab = RedirectTo("/secure/administration/settings#welcomeSetupTab")
+    val isSetupTab         = CurrentReq.value.request.url.contains("welcome")
+    val redirectToSetupTab = RedirectTo("/secure/welcome")
 
     pluginSettingsService
       .checkIsSetup()
