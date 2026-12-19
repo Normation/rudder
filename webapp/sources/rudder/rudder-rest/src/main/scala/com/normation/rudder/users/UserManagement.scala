@@ -57,6 +57,10 @@ import scala.xml.Node
 import zio.json.*
 import zio.json.ast.Json
 
+/*
+ * `tenants` is the raw `tenants` attribute of the user file. An absent attribute grants all tenants, an empty
+ * one grants none (`TenantAccessGrant.parseList`): the two must survive a rewrite of the file.
+ */
 case class User(username: String, password: StorableUserPassword, permissions: UserPermissions, tenants: Option[String]) {
   def toNode: Node = <user name={username} password={password.exposeValue()} permissions={permissions.serialize} tenants={
     tenants.orNull
@@ -64,11 +68,8 @@ case class User(username: String, password: StorableUserPassword, permissions: U
 }
 
 object User {
-  def make(username: String, password: StorableUserPassword, permissions: Set[String], tenants: String):     User = {
-    make(username, password, UserPermissions.Unparsed(permissions), tenants)
-  }
-  def make(username: String, password: StorableUserPassword, permissions: UserPermissions, tenants: String): User = {
-    User(username, password, permissions, if (tenants.isEmpty) None else Some(tenants))
+  def make(username: String, password: StorableUserPassword, permissions: Set[String], tenants: Option[String]): User = {
+    User(username, password, UserPermissions.Unparsed(permissions), tenants)
   }
 }
 
