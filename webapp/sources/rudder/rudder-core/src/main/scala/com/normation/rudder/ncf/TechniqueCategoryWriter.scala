@@ -126,6 +126,12 @@ trait TechniqueCategoryWriter {
    * Delete a category and all the sub-categories it holds. It fails if a technique is defined anywhere below it.
    */
   def deleteCategory(id: TechniqueCategoryId)(implicit cc: ChangeContext): IOResult[Unit]
+
+  /*
+   * Create or update the category at `path` (from the root, the last element is its directory) with `metadata` as it
+   * is, from an archive import. Its parent must exist. The technique library is not reloaded.
+   */
+  def saveCategory(path: NonEmptyChunk[String], metadata: TechniqueCategoryMetadata)(implicit cc: ChangeContext): IOResult[Unit]
 }
 
 final case class TechniqueCategoryInfo(id: TechniqueCategoryId, name: String, description: String)
@@ -191,6 +197,20 @@ class TechniqueCategoryWriterImpl(
                  )
       _       <- reloadTechniqueLibrary
     } yield TechniqueCategoryInfo(id, newName, newDesc)
+  }
+
+  override def saveCategory(path: NonEmptyChunk[String], metadata: TechniqueCategoryMetadata)(implicit
+      cc: ChangeContext
+  ): IOResult[Unit] = {
+    FileUtils.sanitizePath(techniquesDir, path.toList) *>
+    archiver
+      .saveTechniqueCategory(
+        path,
+        metadata,
+        cc.modId,
+        cc.actor,
+        cc.message.getOrElse(s"Update technique category '${path.mkString("/")}' from archive import")
+      )
   }
 
   override def deleteCategory(id: TechniqueCategoryId)(implicit cc: ChangeContext): IOResult[Unit] = {

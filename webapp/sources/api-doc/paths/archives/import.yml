@@ -5,6 +5,7 @@ post:
   description: >-
     Import a ZIP archive of techniques, directives, groups and rules in a saved in a normalized format into Rudder.
     Requires the `archive_write` right, which only the administrator role has by default.
+    The archive is imported entirely or not at all: every object it changes must be writable by the account (see Multi-tenancy).
   operationId: import
   requestBody:
     content:

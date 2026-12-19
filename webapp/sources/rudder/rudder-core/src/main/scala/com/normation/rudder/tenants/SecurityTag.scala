@@ -103,6 +103,13 @@ object SecurityTag {
 
   def empty: SecurityTag = SecurityTag.ByTenants(Chunk.empty)
 
+  // a tag in messages: `*` for no tag (administrator only), the kind of an open tag, the tenant ids otherwise
+  def show(security: Option[SecurityTag]): String = security match {
+    case None                => "*"
+    case Some(o: Open)       => o.kind
+    case Some(ByTenants(ts)) => ts.map(_.value).mkString(",")
+  }
+
   given codecByTenants: JsonCodec[ByTenants] = DeriveJsonCodec.gen
 
   // the legacy open that was used during 9.2 beta can still exist a bit. It is read as "open-ro" because it was the intent

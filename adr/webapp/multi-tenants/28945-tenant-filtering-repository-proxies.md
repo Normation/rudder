@@ -20,11 +20,12 @@ persistence). Each is wrapped by a proxy (`RoTenant*` / `WoTenant*`) that:
 
 Only the proxies are wired into the application *for the business services*. Two caveats:
 
-* the raw repositories are used in archive import/export and are also injected into a handful of
+* the raw repositories are injected into a handful of
   system services that legitimately run with an all-tenants context (`RefuseGroups`,
   `DynGroupUpdaterServiceImpl`, `ItemRollbackServiceImpl`, `ItemArchiveManagerImpl`,
   `PolicyGenerationServiceImpl`, `DependencyAndDeletionServiceImpl`, bootstrap checks).  
-  Nothing forbids a new caller from taking a raw repository, so "a write can not bypass the check" is a review property;
+  Nothing forbids a new caller from taking a raw repository, so "a write can not bypass the check" is a review property.
+  The zip archive import and export go through the proxies since #30147 ([`30147-archive-import-decided-before-writing`](30147-archive-import-decided-before-writing.md));
 * the read repository a write proxy delegates to is the **raw** one, not the filtering one. This does not
   weaken anything because the write law is enforced by the service, and the object lookup is done by it.
 
