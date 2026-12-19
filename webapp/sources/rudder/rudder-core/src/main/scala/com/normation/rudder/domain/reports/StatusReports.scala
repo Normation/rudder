@@ -41,6 +41,9 @@ import com.normation.cfclerk.domain.ReportingLogic
 import com.normation.cfclerk.domain.ReportingLogic.*
 import com.normation.inventory.domain.NodeId
 import com.normation.rudder.domain.policies.*
+import com.normation.rudder.schedule.ScheduleOccurrence
+import com.normation.rudder.schedule.ScheduleOccurrenceKind
+import com.normation.rudder.schedule.ScheduleWindow
 import com.softwaremill.quicklens.*
 import enumeratum.Enum
 import enumeratum.EnumEntry
@@ -570,9 +573,11 @@ final case class DirectiveStatusReport(
     // a directive in rule with given ID.
     overridden:   Option[RuleId],
     components:   List[ComponentStatusReport],
-    // if different from parent rule in case of scheduled directives.
-    // Default value for compat
-    agentRunTime: Option[Instant] = None
+    // scheduled directives only (ADR 28181 compliance): when the data was collected, which may be
+    // older than the parent rule run since compliance is kept between occurrences
+    agentRunTime: Option[Instant],
+    // scheduled directives only (ADR 30420): the schedule occurrence the status refers to
+    occurrence:   Option[ScheduleOccurrence]
 ) extends StatusReport {
   override lazy val compliance: ComplianceLevel = ComplianceLevel.sum(components.map(_.compliance))
 
@@ -587,6 +592,19 @@ final case class DirectiveStatusReport(
   def getByReportId(reportId: String): List[ComponentValueStatusReport] = {
     components.collect { case c => c.componentValues.collect { case cv if (cv.reportId == reportId) => cv } }.flatten
   }
+
+  /*
+   * Return when the data of this status was collected, None when it holds no results (only pending,
+   * missing or no-answer values: it was not obtained from an execution of the directive, whatever
+   * run time it carries). With results: `agentRunTime` when set (scheduled directives, ADR 28181
+   * compliance), else `ruleRunTime`, the run of the parent rule, which covers directives without
+   * schedule and compliance stored before 9.2. Ignoring the run time of a status without results also
+   * drops the one 9.2 stored on kept 'missing' statuses (ADR 30420).
+   */
+  def lastUpdate(ruleRunTime: Option[Instant]): Option[Instant] = {
+    val c = compliance
+    if (c.total > c.pending + c.missing + c.noAnswer) agentRunTime.orElse(ruleRunTime) else None
+  }
 }
 
 object DirectiveStatusReport {
@@ -598,9 +616,10 @@ object DirectiveStatusReport {
         // in a merge, we keep the overridden only if all directive have an override
         val overridden    = if (reports.forall(_.overridden.isDefined)) reports.headOption.flatMap(_.overridden) else None
         val newComponents = ComponentStatusReport.merge(reports.flatMap(_.components))
-        // for scheduled directives, the meaningful run time is the most recent one
+        // for scheduled directives, the meaningful run time and occurrence are the most recent ones
         val runTime       = reports.flatMap(_.agentRunTime).maxOption
-        (directiveId, DirectiveStatusReport(directiveId, tags, overridden, newComponents, runTime))
+        val occurrence    = reports.flatMap(_.occurrence).maxByOption(_.window.start)
+        (directiveId, DirectiveStatusReport(directiveId, tags, overridden, newComponents, runTime, occurrence))
     }
   }
 }
@@ -998,12 +1017,41 @@ object JsonPostgresqlSerialization {
       components:   List[JComponentStatusReport],
       // agent run time for scheduled directives, absent for pre-9.2 serialized compliance
       @jsonField("art")
-      agentRunTime: Option[Instant] = None
+      agentRunTime: Option[Instant] = None,
+      // occurrence of scheduled directives, absent for compliance serialized before ADR 30420
+      @jsonField("occ")
+      occurrence:   Option[JScheduleOccurrence] = None
   ) {
     def to: DirectiveStatusReport = this.transformInto[DirectiveStatusReport]
   }
 
+  final case class JScheduleOccurrence(
+      id: String,
+      k:  ScheduleOccurrenceKind,
+      s:  Instant,
+      e:  Instant
+  ) derives JsonCodec
+
+  object JScheduleOccurrence {
+    /*
+     * A stored occurrence that can not be read (malformed, or a kind unknown to this version, e.g.
+     * after a downgrade) is read as absent, i.e. no schedule information (ADR 30420): failing would
+     * fail the load of the compliance of every node (see JsonRaw.parseAllPar).
+     */
+    given lenientOptionDecoder: JsonDecoder[Option[JScheduleOccurrence]] = {
+      JsonDecoder[Option[zio.json.ast.Json]].map(_.flatMap(_.as[JScheduleOccurrence].toOption))
+    }
+
+    given toOccurrence:   Transformer[JScheduleOccurrence, ScheduleOccurrence] = { o =>
+      ScheduleOccurrence(o.id, o.k, ScheduleWindow(o.s, o.e))
+    }
+    given fromOccurrence: Transformer[ScheduleOccurrence, JScheduleOccurrence] = { o =>
+      JScheduleOccurrence(o.eventId, o.kind, o.window.start, o.window.end)
+    }
+  }
+
   object JDirectiveStatusReport {
+    import JScheduleOccurrence.given
     implicit lazy val i: Iso[JDirectiveStatusReport, DirectiveStatusReport] = Iso.derive
 
     implicit val codecJDirectiveStatusReport: JsonCodec[JDirectiveStatusReport] = DeriveJsonCodec.gen

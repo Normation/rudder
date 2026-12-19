@@ -264,56 +264,45 @@ class ScheduleManagementImpl(campaignRepo: CampaignRepository, bounds: ScheduleE
    */
   override def addOneShotEvent(id: CampaignId, start: Instant, duration: Duration): IOResult[DirectiveScheduleOneShot] = {
     for {
-      campaign       <- campaignRepo
-                          .get(id)(using QueryContext.systemQC)
-                          .notOptional(s"Cannot add an on-demand run: directive schedule '${id.serialize}' was not found")
-      schedule       <- campaign match {
-                          case c: DirectiveSchedule => c.succeed
-                          case c =>
-                            Inconsistency(
-                              s"Cannot add an on-demand run: campaign '${id.serialize}' is not a directive schedule but a " +
-                              s"'${c.campaignType.value}'"
-                            ).fail
-                        }
+      campaign    <- campaignRepo
+                       .get(id)(using QueryContext.systemQC)
+                       .notOptional(s"Cannot add an on-demand run: directive schedule '${id.serialize}' was not found")
+      schedule    <- campaign match {
+                       case c: DirectiveSchedule => c.succeed
+                       case c =>
+                         Inconsistency(
+                           s"Cannot add an on-demand run: campaign '${id.serialize}' is not a directive schedule but a " +
+                           s"'${c.campaignType.value}'"
+                         ).fail
+                     }
       // an on-demand run is dropped when a window is already active at that time: the agent
       // will already execute the directives once in that window, a second event would either
       // be redundant or run them twice
-      activeOneShot   = schedule.details.oneShots.find(o => !start.isBefore(o.start) && start.isBefore(o.end))
-      activeRecurrent = {
-        if (schedule.info.status.value == CampaignStatusValue.Enabled) {
-          ScheduleWindows.findWindows(schedule.info.schedule, start).toOption.flatMap(_.current)
-        } else {
-          None
-        }
-      }
-      oneShot        <- (activeOneShot, activeRecurrent) match {
-                          case (Some(active), _) =>
-                            DirectiveScheduleLogger.info(
-                              s"On-demand run for directive schedule '${id.serialize}' ignored: the on-demand window " +
-                              s"'${active.eventId}' [${active.start} -> ${active.end}] is already active"
-                            ) *> active.succeed
-                          case (None, Some(w))   =>
-                            DirectiveScheduleLogger.info(
-                              s"On-demand run for directive schedule '${id.serialize}' ignored: a scheduled occurrence " +
-                              s"window [${w.start} -> ${w.end}] is already active"
-                            ) *> DirectiveScheduleOneShot(
-                              DirectiveScheduleEvents.eventId(id, w),
-                              w.start,
-                              w.end
-                            ).succeed
-                          case (None, None)      =>
-                            val o       = DirectiveScheduleOneShot(java.util.UUID.randomUUID().toString, start, start.plus(duration))
-                            // also prune expired one shots while we are saving
-                            val updated = schedule.modify(_.details.oneShots).using(os => o :: os.filter(_.end.isAfter(start)))
-                            DirectiveScheduleLogger.info(
-                              s"On-demand run for directive schedule '${id.serialize}': event '${o.eventId}' from " +
-                              s"${o.start} to ${o.end}"
-                            ) *>
-                            campaignRepo
-                              .save(updated)(using ChangeContext.newForRudder())
-                              .chainError(s"Error when saving on-demand run for directive schedule '${id.serialize}'")
-                              .as(o)
-                        }
+      // an error on the recurrence only drops the recurrent part: the request must still be deduped
+      // against the active on-demand windows
+      jsonSchedule = schedule.transformInto[JsonDirectiveSchedule]
+      active       = ScheduleOccurrences
+                       .at(id, jsonSchedule, ScheduleOccurrences.recurrentWindows(jsonSchedule, start).toOption.flatten, start)
+                       .current
+      oneShot     <- active match {
+                       case Some(o) =>
+                         DirectiveScheduleLogger.info(
+                           s"On-demand run for directive schedule '${id.serialize}' ignored: the ${o.kind.entryName} " +
+                           s"window '${o.eventId}' [${o.window.start} -> ${o.window.end}] is already active"
+                         ) *> DirectiveScheduleOneShot(o.eventId, o.window.start, o.window.end).succeed
+                       case None    =>
+                         val o       = DirectiveScheduleOneShot(java.util.UUID.randomUUID().toString, start, start.plus(duration))
+                         // also prune expired one shots while we are saving
+                         val updated = schedule.modify(_.details.oneShots).using(os => o :: os.filter(_.end.isAfter(start)))
+                         DirectiveScheduleLogger.info(
+                           s"On-demand run for directive schedule '${id.serialize}': event '${o.eventId}' from " +
+                           s"${o.start} to ${o.end}"
+                         ) *>
+                         campaignRepo
+                           .save(updated)(using ChangeContext.newForRudder())
+                           .chainError(s"Error when saving on-demand run for directive schedule '${id.serialize}'")
+                           .as(o)
+                     }
     } yield oneShot
   }
 

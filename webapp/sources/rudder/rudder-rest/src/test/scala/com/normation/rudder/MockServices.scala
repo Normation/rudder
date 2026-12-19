@@ -336,8 +336,12 @@ class MockCompliance(mockDirectives: MockDirectives) {
       Some((compliance, compliance.complianceWithoutPending().toLong)).succeed
     }
 
-    def findDirectiveRuleStatusReportsByRule(ruleId: RuleId)(implicit qc: QueryContext): IOResult[Map[NodeId, NodeStatusReport]] =
-      ???
+    // same logic as the real implementation, see `ReportingServiceImpl`
+    def findDirectiveRuleStatusReportsByRule(
+        ruleId: RuleId
+    )(implicit qc: QueryContext): IOResult[Map[NodeId, NodeStatusReport]] = {
+      ReportingService.filterReportsByRules(statusReports, Set(ruleId)).succeed
+    }
     def findNodeStatusReport(nodeId:            NodeId)(implicit qc: QueryContext): IOResult[NodeStatusReport] = ???
     def findUserNodeStatusReport(nodeId:        NodeId)(implicit qc: QueryContext): IOResult[NodeStatusReport] = ???
     def findSystemNodeStatusReport(nodeId:      NodeId)(implicit qc: QueryContext): IOResult[NodeStatusReport] = ???
@@ -754,7 +758,9 @@ class MockCompliance(mockDirectives: MockDirectives) {
                 )
               )
             )
-          )
+          ),
+          agentRunTime = None,
+          occurrence = None
         )
       ),
       DateTime.parse("2100-01-01T00:00:00.000Z")
@@ -806,6 +812,7 @@ class MockCompliance(mockDirectives: MockDirectives) {
               None
             ),
             Nil,
+            ScheduleSince.empty,
             List.empty,
             List.empty
           ),
