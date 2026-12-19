@@ -58,8 +58,8 @@ import zio.json.*
 import zio.json.ast.Json
 
 /*
- * `tenants` is the raw `tenants` attribute of the user file. An absent attribute grants all tenants, an empty
- * one grants none (`TenantAccessGrant.parseList`): the two must survive a rewrite of the file.
+ * `tenants` is the raw `tenants` attribute of the user file. Since an absent attribute grants all tenants, an empty
+ * one grants none (`TenantAccessGrant.parseList`), the two must survive a rewrite of the file.
  */
 case class User(username: String, password: StorableUserPassword, permissions: UserPermissions, tenants: Option[String]) {
   def toNode: Node = <user name={username} password={password.exposeValue()} permissions={permissions.serialize} tenants={
