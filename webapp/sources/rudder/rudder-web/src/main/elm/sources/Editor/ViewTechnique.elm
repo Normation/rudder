@@ -36,7 +36,10 @@ checkTechniqueId origin technique techniques =
             ValidState
 
         _ ->
-            if List.any (.id >> (==) technique.id) techniques then
+            if String.Extra.isBlank technique.id.value then
+                InvalidState [ EmptyId ]
+
+            else if List.any (.id >> (==) technique.id) techniques then
                 InvalidState [ AlreadyTakenId ]
 
             else if String.length technique.id.value > 255 then
@@ -78,6 +81,9 @@ invalidTechniqueIdState state =
 
                                     AlreadyTakenId ->
                                         "Technique ID is already taken"
+
+                                    EmptyId ->
+                                        "Technique must have an ID"
                             )
                         |> String.join ".\n"
             in

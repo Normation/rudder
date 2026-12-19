@@ -1636,7 +1636,7 @@ update msg model =
                         EditYaml _ ->
                             case model.mode of
                                 TechniqueDetails t o ui oldEdit ->
-                                    ( { model | mode = TechniqueDetails technique o ui oldEdit }, Cmd.none )
+                                    ( { model | mode = TechniqueDetails technique o (checkTechniqueUiState o (techniqueCheckState technique) (List.map techniqueCheckState model.techniques) ui) oldEdit }, Cmd.none )
 
                                 _ ->
                                     ( model, Cmd.none )
