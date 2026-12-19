@@ -1,0 +1,10 @@
+Copied from relayd's tests/files/smime and tests/files/keys.
+
+normal.signed (and normal-diff.signed, with a modified report), as agents sign today:
+openssl smime -sign -signer e745a140-40bc-4b86-b6dc-084488fc906b.cert -in normal.log -out normal.signed -inkey ../keys/e745a140-40bc-4b86-b6dc-084488fc906b.priv -passin "pass:Cfengine passphrase" -nocerts
+
+normal-keyid.signed, the signer identified by subjectKeyIdentifier:
+openssl cms -sign -text -nocerts -keyid -signer e745a140-40bc-4b86-b6dc-084488fc906b.cert -inkey ../keys/e745a140-40bc-4b86-b6dc-084488fc906b.nopass.priv -in normal.log -out normal-keyid.signed
+
+e745a140-40bc-4b86-b6dc-084488fc906b-other.cert is a certificate reissued for the same key:
+other serial, same subjectKeyIdentifier.
