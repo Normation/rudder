@@ -563,6 +563,7 @@ type BlockError
 type TechniqueIdError
     = TooLongId
     | AlreadyTakenId
+    | EmptyId
 
 
 type MethodCallParamError

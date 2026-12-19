@@ -639,6 +639,9 @@ techniqueTab model technique creation ui =
 
                                             AlreadyTakenId ->
                                                 li [ class "text-danger col-md-8" ] [ text "Technique ID must be unique." ]
+
+                                            EmptyId ->
+                                                li [ class "text-danger col-md-8" ] [ text "Technique must have an ID." ]
                                     )
                                     errors
                                 )
