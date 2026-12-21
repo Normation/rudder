@@ -78,7 +78,7 @@ class UserManagementServiceTest extends Specification with XmlSpecMatcher {
 
   "Adding an user" should {
     "add it in last position with the correct parameters when it does not exists yet" in {
-      val newUser = User.make("alice", UnknownPassword("secret"), Set("permA", "permB"), "tenantA")
+      val newUser = User.make("alice", UnknownPassword("secret"), Set("permA", "permB"), Some("tenantA"))
       val exec    = UserManagementIO.replaceXml(
         userXml,
         UserManagementService.addUserXmlRewriteRule(newUser),
@@ -97,7 +97,7 @@ class UserManagementServiceTest extends Specification with XmlSpecMatcher {
     }
 
     "lead to an error if user exists" in {
-      val newUser = User.make("user1", UnknownPassword("secret"), Set("permA", "permB"), "tenantA")
+      val newUser = User.make("user1", UnknownPassword("secret"), Set("permA", "permB"), Some("tenantA"))
       val exec    = UserManagementIO.replaceXml(
         userXml,
         UserManagementService.addUserXmlRewriteRule(newUser),
@@ -213,6 +213,46 @@ class UserManagementServiceTest extends Specification with XmlSpecMatcher {
             <authentication hash="sha-1" case-sensitivity="true">
               <user name="user1" password="sha-1terces" permissions="perm1" tenants="zoneA" />
               <user name="user2" password="a94a8fe5ccb19ba61c4c0873d391e987982fbbd3" permissions="read_only" />
+            </authentication>
+          )
+        )
+      }
+    }
+
+    // an empty `tenants` grants no tenant, an absent one grants all of them
+    "keep the tenants attribute as it is in the file" >> {
+      val xml = <authentication hash="sha-1" case-sensitivity="true">
+        <user name="none" password="1234" permissions="user" tenants="" />
+        <user name="all" password="1234" permissions="user" />
+      </authentication>
+
+      def update(id: String) = UserManagementIO.replaceXml(
+        xml,
+        UserManagementService.updateUserXmlRewriteRule(
+          id,
+          UpdateUserFile(id, UserPassword.fromSecret("secret"), Some(perms("perm1"))),
+          passwordEncoder
+        ),
+        "test"
+      )
+
+      "empty" in {
+        update("none") must beRight(
+          equalsIgnoringSpace(
+            <authentication hash="sha-1" case-sensitivity="true">
+              <user name="none" password="sha-1terces" permissions="perm1" tenants="" />
+              <user name="all" password="1234" permissions="user" />
+            </authentication>
+          )
+        )
+      }
+
+      "absent" in {
+        update("all") must beRight(
+          equalsIgnoringSpace(
+            <authentication hash="sha-1" case-sensitivity="true">
+              <user name="none" password="1234" permissions="user" tenants="" />
+              <user name="all" password="sha-1terces" permissions="perm1" />
             </authentication>
           )
         )
