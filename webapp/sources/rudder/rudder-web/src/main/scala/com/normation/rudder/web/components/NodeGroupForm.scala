@@ -322,18 +322,20 @@ class NodeGroupForm(
         </li>
       } else NodeSeq.Empty
     }
-    val groupDelete  = <li>
-      {
-      SHtml.ajaxButton(
-        <span>
-          <i class="fa fa-times-circle"></i>
-          Delete
-        </span>,
-        () => onSubmitDelete(),
-        ("class" -> "dropdown-item action-danger")
-      )
-    }
-    </li>
+    val groupDelete  = if (checkRights(AuthorizationType.Group.Write)) {
+      <li>
+        {
+        SHtml.ajaxButton(
+          <span>
+            <i class="fa fa-times-circle"></i>
+            Delete
+          </span>,
+          () => onSubmitDelete(),
+          ("class" -> "dropdown-item action-danger")
+        )
+      }
+      </li>
+    } else NodeSeq.Empty
     (
       "#group-title [class]" #> (if (nodeGroup.isEnabled) "" else "item-disabled")
       & "#group-description" #> <p>{nodeGroup.description}</p>
@@ -383,7 +385,7 @@ class NodeGroupForm(
           </ul>
         </div>)
       & "group-save" #> {
-        if (checkRights(AuthorizationType.Group.Edit)) {
+        if (checkRights(AuthorizationType.Group.Write)) {
           <span class="save-tooltip-container">
                       {
             SHtml.ajaxOnSubmit(onSubmit)(

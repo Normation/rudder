@@ -41,6 +41,7 @@ import com.normation.GitVersion
 import com.normation.errors.IOResult
 import com.normation.errors.PureResult
 import com.normation.inventory.domain.InventoryError.Inconsistency
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.properties.AddGlobalParameterDiff
 import com.normation.rudder.domain.properties.ChangeRequestGlobalParameterDiff
 import com.normation.rudder.domain.properties.DeleteGlobalParameterDiff
@@ -55,6 +56,7 @@ import com.normation.rudder.services.workflows.GlobalParamChangeRequest
 import com.normation.rudder.services.workflows.GlobalParamModAction
 import com.normation.rudder.services.workflows.WorkflowService
 import com.normation.rudder.tenants.*
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.*
 import com.normation.zio.UnsafeRun
 import com.typesafe.config.ConfigValue
@@ -409,7 +411,7 @@ class CreateOrUpdateGlobalParameterPopup(
       "#cancel" #> (SHtml.ajaxButton("Cancel", () => closePopup()) % ("tabindex" -> "7")                         % ("class"    -> "btn btn-default")) &
       "#save" #> (SHtml.ajaxSubmit(
         buttonName,
-        onSubmit
+        () => AuthorizedAjax.guard(AuthorizationType.Parameter.Write)(onSubmit())
       )                                                            % ("id"       -> "createParameterSaveButton") % ("tabindex" -> "8") % ("class" -> s"btn ${classForButton}")) andThen
       ".notifications *" #> { updateAndDisplayNotifications(formTracker) }
     ).apply(formXml())

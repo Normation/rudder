@@ -47,6 +47,7 @@ import com.normation.cfclerk.domain.TechniqueId
 import com.normation.cfclerk.domain.TechniqueVersion
 import com.normation.errors
 import com.normation.eventlog.ModificationId
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.logger.ApplicationLogger
 import com.normation.rudder.domain.policies.ActiveTechnique
 import com.normation.rudder.domain.policies.ActiveTechniqueId
@@ -63,6 +64,7 @@ import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.components.DirectiveEditForm
 import com.normation.rudder.web.components.DisplayColumn
 import com.normation.rudder.web.components.RuleGrid
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.services.AgentCompat
 import com.normation.rudder.web.services.DisplayDirectiveTree
 import com.normation.rudder.web.snippet.WithNonce
@@ -366,7 +368,7 @@ class DirectiveManagement extends SecureDispatchSnippet with Loggable {
                 "#techniqueName" #> <span>
                     {technique.name}
                   </span> &
-                ".header-buttons *" #> {
+                ".header-buttons *" #> AuthorizedAjax.ifAllowed(AuthorizationType.Technique.Write) {
                   if (!fullActiveTechnique.isEnabled) {
                     SHtml.ajaxButton(
                       <span>
@@ -402,14 +404,16 @@ class DirectiveManagement extends SecureDispatchSnippet with Loggable {
                         <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
                         This Technique is disabled.
                         {
-                      SHtml.ajaxButton(
-                        <span>
-                        Enable
-                        <i class="fa fa-check-circle ms-2"></i>
-                      </span>,
-                        () => showPopup(NextStatus.Enabled),
-                        ("class", "btn btn-sm btn-default ms-2")
-                      )
+                      AuthorizedAjax.ifAllowed(AuthorizationType.Technique.Write) {
+                        SHtml.ajaxButton(
+                          <span>
+                          Enable
+                          <i class="fa fa-check-circle ms-2"></i>
+                        </span>,
+                          () => showPopup(NextStatus.Enabled),
+                          ("class", "btn btn-sm btn-default ms-2")
+                        )
+                      }
                     }
                     </div>
                   } else {
@@ -496,7 +500,12 @@ class DirectiveManagement extends SecureDispatchSnippet with Loggable {
     val techniqueVersionActions = validTechniques.map {
       case (v, t, timeStamp) =>
         val action = {
-          val ajax = SHtml.ajaxCall(JsNull, (_) => newDirective(t, activeTechnique))
+          val ajax = {
+            SHtml.ajaxCall(
+              JsNull,
+              (_) => AuthorizedAjax.guard(AuthorizationType.Directive.Write)(newDirective(t, activeTechnique))
+            )
+          }
           AnonFunc("", ajax)
         }
         JsObj(
@@ -585,15 +594,17 @@ class DirectiveManagement extends SecureDispatchSnippet with Loggable {
           "#changeStatus" #> (SHtml.ajaxSubmit(
             nextStatus.action,
             () =>
-              DirectiveManagement.setEnabled(
-                technique.id,
-                technique.techniqueName.value,
-                nextStatus.booleanValue,
-                () => {
-                  (closePopup() & updateDirectiveLibrary() & onClickActiveTechnique(
-                    technique.copy(isEnabled = nextStatus.booleanValue)
-                  ))
-                }
+              AuthorizedAjax.guard(AuthorizationType.Technique.Write)(
+                DirectiveManagement.setEnabled(
+                  technique.id,
+                  technique.techniqueName.value,
+                  nextStatus.booleanValue,
+                  () => {
+                    (closePopup() & updateDirectiveLibrary() & onClickActiveTechnique(
+                      technique.copy(isEnabled = nextStatus.booleanValue)
+                    ))
+                  }
+                )
               ),
             ("class" -> "btn-danger")
           ) % ("id" -> "createDirectiveSaveButton") % ("tabindex" -> "3"))
@@ -657,30 +668,31 @@ class DirectiveManagement extends SecureDispatchSnippet with Loggable {
               // in that case, we bypass workflow because we don't have the information to create a valid one (technique is missing)
               val deleteButton = SHtml.ajaxButton(
                 "Delete",
-                () => {
-                  RudderConfig.woDirectiveRepository
-                    .delete(
-                      directive.id.uid,
-                      ModificationId(RudderConfig.stringUuidGenerator.newUuid),
-                      qc.actor,
-                      Some(
-                        s"Deleting directive '${directive.name}' (${directive.id.debugString}) because its technique isn't available anymore"
-                      ).toBox
-                    )
-                    .toBox match {
-                    case Full(diff) =>
-                      currentDirectiveSettingForm.set(Empty)
-                      Replace(htmlId_policyConf, showDirectiveDetails()) & JsRaw(
-                        """initBsTooltips();"""
-                      ) & onRemoveSuccessCallBack() // JsRaw ok, const
-                    case eb: EmptyBox =>
-                      val msg =
-                        (eb ?~! s"Error when trying to delete directive '${directive.name}' (${directive.id.debugString})").messageChain
-                      // redisplay this form with the new error
-                      currentDirectiveSettingForm.set(Failure(msg))
-                      Replace(htmlId_policyConf, showDirectiveDetails()) & JsRaw("""initBsTooltips();""") // JsRaw ok, const
-                  }
-                },
+                () =>
+                  AuthorizedAjax.guard(AuthorizationType.Directive.Write) {
+                    RudderConfig.woDirectiveRepository
+                      .delete(
+                        directive.id.uid,
+                        ModificationId(RudderConfig.stringUuidGenerator.newUuid),
+                        qc.actor,
+                        Some(
+                          s"Deleting directive '${directive.name}' (${directive.id.debugString}) because its technique isn't available anymore"
+                        ).toBox
+                      )
+                      .toBox match {
+                      case Full(diff) =>
+                        currentDirectiveSettingForm.set(Empty)
+                        Replace(htmlId_policyConf, showDirectiveDetails()) & JsRaw(
+                          """initBsTooltips();"""
+                        ) & onRemoveSuccessCallBack() // JsRaw ok, const
+                      case eb: EmptyBox =>
+                        val msg =
+                          (eb ?~! s"Error when trying to delete directive '${directive.name}' (${directive.id.debugString})").messageChain
+                        // redisplay this form with the new error
+                        currentDirectiveSettingForm.set(Failure(msg))
+                        Replace(htmlId_policyConf, showDirectiveDetails()) & JsRaw("""initBsTooltips();""") // JsRaw ok, const
+                    }
+                  },
                 ("class", "dangerButton")
               )
 

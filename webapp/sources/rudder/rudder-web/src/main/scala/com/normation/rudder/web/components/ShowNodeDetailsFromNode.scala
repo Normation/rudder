@@ -42,6 +42,7 @@ import com.normation.box.*
 import com.normation.eventlog.ModificationId
 import com.normation.inventory.domain.NodeId
 import com.normation.plugins.SecureExtendableSnippet
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.batch.AutomaticStartDeployment
 import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.nodes.NodeState
@@ -109,7 +110,8 @@ class ShowNodeDetailsFromNode(
     () => getSchedule(nodeFact),
     saveSchedule(nodeFact),
     () => (),
-    () => Some(getGlobalSchedule())
+    () => Some(getGlobalSchedule()),
+    AuthorizationType.Node.Write
   )
 
   private def nodeStateEditForm(nodeFact: CoreNodeFact)(implicit qc: QueryContext) = new NodeStateForm(

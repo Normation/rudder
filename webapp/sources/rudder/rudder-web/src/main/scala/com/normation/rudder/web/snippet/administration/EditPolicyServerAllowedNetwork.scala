@@ -43,12 +43,14 @@ import com.normation.box.*
 import com.normation.eventlog.EventLogDetails
 import com.normation.eventlog.ModificationId
 import com.normation.inventory.domain.NodeId
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.batch.AutomaticStartDeployment
 import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.eventlog.AuthorizedNetworkModification
 import com.normation.rudder.domain.eventlog.UpdatePolicyServer
 import com.normation.rudder.services.servers.AllowedNetwork
 import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.snippet.WithNonce
 import com.normation.zio.*
 import net.liftweb.*
@@ -254,7 +256,7 @@ class EditPolicyServerAllowedNetwork extends SecureDispatchSnippet with Loggable
         "#submitAllowedNetwork" #> {
           (SHtml.ajaxSubmit(
             "Save changes",
-            process,
+            () => AuthorizedAjax.guard(AuthorizationType.Administration.Write)(process()),
             ("id", s"submitAllowedNetwork${policyServerId.value}"),
             ("class", "btn btn-success")
           ): NodeSeq) ++ WithNonce.scriptWithNonce(

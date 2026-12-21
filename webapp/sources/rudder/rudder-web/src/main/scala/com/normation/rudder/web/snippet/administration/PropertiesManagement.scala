@@ -55,6 +55,7 @@ import com.normation.rudder.users.CurrentUser
 import com.normation.rudder.web.components.AgentPolicyModeEditForm
 import com.normation.rudder.web.components.AgentScheduleEditForm
 import com.normation.rudder.web.components.ReportingModeEditForm
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.snippet.WithNonce
 import java.nio.charset.StandardCharsets
 import java.nio.file.attribute.PosixFilePermission
@@ -88,10 +89,14 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
     asyncDeploymentAgent ! AutomaticStartDeployment(modId, qc.actor)
   }
 
+  // Every form of the page saves a global setting: Administration.Write, as for the settings API.
+  private def adminWrite(action: => JsCmd)(using QueryContext): JsCmd =
+    AuthorizedAjax.guard(AuthorizationType.Administration.Write)(action)
+
   def disableInputs: NodeSeq = {
-    // If user does not have the Edit("administration") right, all inputs are disabled
+    // If user does not have the Write("administration") right, all inputs are disabled
     // else nothing is done because it enables what should not be.
-    if (!checkRights(AuthorizationType.Administration.Edit)) {
+    if (!checkRights(AuthorizationType.Administration.Write)) {
 
       S.appendJs(JsRaw(s"""$$("input, select").attr("disabled", "true")""")) // JsRaw ok, const
     }
@@ -116,7 +121,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
     case "generationHookTriggerNodeUpdate"    => generationHookTriggerNodeUpdate
   }
 
-  def changeMessageConfiguration: NodeSeq => NodeSeq = { (xml: NodeSeq) =>
+  def changeMessageConfiguration(using QueryContext): NodeSeq => NodeSeq = { (xml: NodeSeq) =>
     // initial values
     var initEnabled     = configService.rudder_ui_changeMessage_enabled().toBox
     var initMandatory   = configService.rudder_ui_changeMessage_mandatory().toBox
@@ -269,7 +274,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
     } &
 
     "#changeMessageSubmit " #> {
-      SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+      SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
     }) apply (xml ++ WithNonce.scriptWithNonce(Script(initJs(enabled))))
   }
 
@@ -326,7 +331,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
     } &
 
     "#cfserverNetworkSubmit " #> {
-      SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success space-top"))
+      SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success space-top"))
     }) apply (xml ++ WithNonce.scriptWithNonce(Script(check())))
   }
 
@@ -473,7 +478,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
         }
       } &
       "#relaySynchronizationSubmit " #> {
-        SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+        SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
       }
     ) apply (xml ++ WithNonce.scriptWithNonce(Script(check())))
   }
@@ -482,7 +487,8 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
   def agentScheduleEditForm(using qc: QueryContext) = new AgentScheduleEditForm(
     () => getSchedule(),
     saveSchedule,
-    () => startNewPolicyGeneration()
+    () => startNewPolicyGeneration(),
+    writeRight = AuthorizationType.Administration.Write
   )
 
   // can be a def : state is all passed in snippet constructor
@@ -494,7 +500,8 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
         configService.set_rudder_compliance_mode(complianceMode, qc.actor, genericReasonMessage).toBox
       },
       () => startNewPolicyGeneration(),
-      globalMode
+      globalMode,
+      AuthorizationType.Administration.Write
     )
   }
   val agentPolicyModeEditForm:                        AgentPolicyModeEditForm                     = {
@@ -584,7 +591,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
       }
     } &
     "#cfengineGlobalPropsSubmit " #> {
-      SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+      SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
     }) apply (xml ++ WithNonce.scriptWithNonce(Script(check())))
   }
 
@@ -638,7 +645,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
       }
     } &
     "#loggingConfigurationSubmit " #> {
-      SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+      SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
     }) apply (xml ++ WithNonce.scriptWithNonce(Script(check())))
   }
 
@@ -660,7 +667,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
     else perms
   }
 
-  def generationHookCfpromise: NodeSeq => NodeSeq = { (xml: NodeSeq) =>
+  def generationHookCfpromise(using QueryContext): NodeSeq => NodeSeq = { (xml: NodeSeq) =>
     {
       import better.files.*
       val hook = File("/opt/rudder/etc/hooks.d/policy-generation-node-ready/10-cf-promise-check")
@@ -710,7 +717,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
         )
       } &
       "#generationHookCfpromiseSubmit " #> {
-        SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+        SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
       } &
       "#generationHookCfpromiseSubmit *+" #> {
         WithNonce.scriptWithNonce(Script(check()))
@@ -718,7 +725,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
     }
   }
 
-  def generationHookTriggerNodeUpdate: NodeSeq => NodeSeq = {
+  def generationHookTriggerNodeUpdate(using QueryContext): NodeSeq => NodeSeq = {
     import better.files.*
     type Result[T] = Either[String, T]
     val hookPath = "/opt/rudder/etc/hooks.d/policy-generation-finished/60-trigger-node-update"
@@ -894,7 +901,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
             )
           } &
           "#generationHookTriggerNodeUpdateSubmit " #> {
-            SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+            SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
           } &
           "#generationHookTriggerNodeUpdateSubmit *+" #> {
             WithNonce.scriptWithNonce(Script(check()))
@@ -937,7 +944,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
 
         } &
         "#sendMetricsSubmit " #> {
-          SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+          SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
         } &
         "#sendMetricsSubmit *+" #> {
           WithNonce.scriptWithNonce(Script(check()))
@@ -951,7 +958,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
     }) apply (xml)
   }
 
-  def displayGraphsConfiguration: NodeSeq => NodeSeq = { (xml: NodeSeq) =>
+  def displayGraphsConfiguration(using QueryContext): NodeSeq => NodeSeq = { (xml: NodeSeq) =>
     ((configService.display_changes_graph().toBox, configService.rudder_ui_display_ruleComplianceColumns().toBox) match {
       case (Full(valueGraphs), Full(valueColumns)) =>
         var initDisplayGraphs     = valueGraphs
@@ -989,7 +996,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
           )
         } &
         "#displayGraphsSubmit " #> {
-          SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+          SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
         } &
         "#displayColumnsCheckbox" #> {
           SHtml.ajaxCheckbox(
@@ -1063,7 +1070,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
           )
         } &
         "#directiveScriptEngineSubmit " #> {
-          SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+          SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
         } &
         "#directiveScriptEngineSubmit *+" #> {
           WithNonce.scriptWithNonce(Script(check()))
@@ -1078,7 +1085,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
     }) apply xml
   }
 
-  def nodeOnAcceptDefaultsConfiguration: NodeSeq => NodeSeq = { (xml: NodeSeq) =>
+  def nodeOnAcceptDefaultsConfiguration(using QueryContext): NodeSeq => NodeSeq = { (xml: NodeSeq) =>
     val modes  = SelectableOption[Option[PolicyMode]](None, "Use global value") :: PolicyMode.values.map { x =>
       SelectableOption[Option[PolicyMode]](Some(x), x.name.capitalize)
     }.toList
@@ -1143,7 +1150,7 @@ class PropertiesManagement extends SecureDispatchSnippet with Loggable {
         ("id", "nodeOnAcceptPolicyMode")
       ) &
       "#nodeOnAcceptDefaultsSubmit" #> {
-        SHtml.ajaxSubmit("Save changes", submit, ("class", "btn btn-success"))
+        SHtml.ajaxSubmit("Save changes", () => adminWrite(submit()), ("class", "btn btn-success"))
       } &
       "#nodeOnAcceptDefaultsSubmit *+" #> {
         WithNonce.scriptWithNonce(Script(check()))

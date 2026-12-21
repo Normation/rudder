@@ -41,6 +41,7 @@ import CreateOrCloneRulePopup.*
 import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
 import com.normation.eventlog.ModificationId
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.policies.Rule
 import com.normation.rudder.domain.policies.RuleId
 import com.normation.rudder.domain.policies.RuleUid
@@ -48,6 +49,7 @@ import com.normation.rudder.rule.category.RuleCategory
 import com.normation.rudder.rule.category.RuleCategoryId
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.FormTracker
 import com.normation.rudder.web.model.WBSelectField
 import com.normation.rudder.web.model.WBTextAreaField
@@ -124,7 +126,7 @@ class CreateOrCloneRulePopup(
         & "item-cancel" #> (SHtml.ajaxButton("Cancel", () => closePopup()) % ("tabindex" -> "5")                  % ("class"    -> "btn btn-default"))
         & "item-save" #> (SHtml.ajaxSubmit(
           if (clonedRule.isDefined) "Clone" else "Create",
-          onSubmit
+          () => AuthorizedAjax.guard(AuthorizationType.Rule.Write)(onSubmit())
         )                                                                  % ("id"       -> "createCRSaveButton") % ("tabindex" -> "4") % ("class" -> "btn btn-success"))
         andThen
         "item-notifications" #> updateAndDisplayNotifications()

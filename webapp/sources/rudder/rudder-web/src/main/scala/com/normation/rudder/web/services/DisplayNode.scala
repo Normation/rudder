@@ -58,6 +58,7 @@ import com.normation.rudder.tenants.ChangeContext
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.tenants.SecurityTag
 import com.normation.rudder.users.CurrentUser
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.JsNodeId
 import com.normation.rudder.web.snippet.RegisterToasts
 import com.normation.rudder.web.snippet.ToastNotification
@@ -1357,7 +1358,7 @@ object DisplayNode extends Loggable {
   def showDeleteButton(node: MinimalNodeFactInterface)(using qc: QueryContext): NodeSeq = {
     SHtml.ajaxButton(
       "Confirm",
-      () => { removeNode(node) },
+      () => AuthorizedAjax.guard(AuthorizationType.Node.Write)(removeNode(node)),
       ("class", "btn btn-danger")
     )
   }

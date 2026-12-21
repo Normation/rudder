@@ -51,6 +51,7 @@ import com.normation.rudder.users.CurrentUser
 import com.normation.rudder.web.components.NodeGroupCategoryForm
 import com.normation.rudder.web.components.NodeGroupForm
 import com.normation.rudder.web.components.popup.CreateCategoryOrGroupPopup
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.services.DisplayNodeGroupTree
 import com.normation.rudder.web.snippet.WithNonce
 import net.liftweb.common.*
@@ -123,7 +124,7 @@ class Groups extends StatefulSnippet with SecureExtendableSnippet[Groups] {
    */
   def groupHierarchy(rootCategory: Box[FullNodeGroupCategory])(implicit qc: QueryContext): CssSel = {
     val newItemCallback        = AnonFunc(
-      SHtml.ajaxCall(JsVar("hasWriteRights"), (hasWriteRights) => if (hasWriteRights.toBoolean) showPopup() else Noop)
+      SHtml.ajaxInvoke(() => AuthorizedAjax.guard(AuthorizationType.Group.Write)(showPopup()))
     )
     val displayGroupDetails    = AnonFunc( // closure with "groupIdOrTarget"
       SHtml.ajaxCall(JsVar("groupIdOrTarget"), _ => parseJsArg(boxGroupLib))
@@ -144,7 +145,7 @@ class Groups extends StatefulSnippet with SecureExtendableSnippet[Groups] {
                  |var initValues = {
                  |  contextPath    : contextPath
                  |, hasGroupToDisplay : hasGroupToDisplay
-                 |, hasWriteRights : hasWriteRights
+                 |, hasWriteRights : ${checkRights(AuthorizationType.Group.Write)}
                  |};
                  |var app = Elm.Groups.init({node: main, flags: initValues});
                  |app.ports.errorNotification.subscribe(function(str) {
@@ -424,7 +425,7 @@ class Groups extends StatefulSnippet with SecureExtendableSnippet[Groups] {
         buildGroupTree('#${htmlId_groupTree}','${S.contextPath}', '${StringEscapeUtils.escapeEcmaScript(
                 selectedNode
               )}', 'off', true, ${checkRights(
-                AuthorizationType.Group.Edit
+                AuthorizationType.Group.Write
               )});
         if(${foldCategories}){
           $$('#${htmlId_groupTree}').jstree().close_all();
@@ -436,10 +437,19 @@ class Groups extends StatefulSnippet with SecureExtendableSnippet[Groups] {
           if( destCatId ) {
             if(sourceGroupId) {
               var arg = JSON.stringify({ 'sourceGroupId' : sourceGroupId, 'destCatId' : destCatId });
-              ${SHtml.ajaxCall(JsVar("arg"), moveGroup(lib))._2.toJsCmd};
+              ${SHtml
+                .ajaxCall(JsVar("arg"), arg => AuthorizedAjax.guard(AuthorizationType.Group.Write)(moveGroup(lib)(arg)))
+                ._2
+                .toJsCmd};
             } else if(  sourceCatId ) {
               var arg = JSON.stringify({ 'sourceCatId' : sourceCatId, 'destCatId' : destCatId });
-              ${SHtml.ajaxCall(JsVar("arg"), moveCategory(lib)(_)(using qc.newCC()))._2.toJsCmd};
+              ${SHtml
+                .ajaxCall(
+                  JsVar("arg"),
+                  arg => AuthorizedAjax.guard(AuthorizationType.Group.Write)(moveCategory(lib)(arg)(using qc.newCC()))
+                )
+                ._2
+                .toJsCmd};
             } else {
               alert("Can not move that kind of object");
               $$.jstree.rollback(data.rlbk);

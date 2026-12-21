@@ -41,6 +41,7 @@ import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
 import com.normation.eventlog.ModificationId
 import com.normation.inventory.domain.NodeId
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.logger.TimingDebugLogger
 import com.normation.rudder.domain.servers.Srv
 import com.normation.rudder.facts.nodes.CoreNodeFact
@@ -49,6 +50,7 @@ import com.normation.rudder.tenants.ChangeContext
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.ChooseTemplate
 import com.normation.rudder.web.components.popup.ExpectedPolicyPopup
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.utils.DateFormaterService
 import net.liftweb.common.*
 import net.liftweb.http.*
@@ -232,7 +234,7 @@ class AcceptNode extends SecureDispatchSnippet with Loggable {
             SHtml.submit(
               "Accept",
               { () =>
-                {
+                AuthorizedAjax.guard(AuthorizationType.Node.Write) {
                   addNodes(listNode)
                   S.redirectTo(S.uri)
                 }
@@ -243,7 +245,7 @@ class AcceptNode extends SecureDispatchSnippet with Loggable {
             SHtml.submit(
               "Refuse",
               { () =>
-                {
+                AuthorizedAjax.guard(AuthorizationType.Node.Write) {
                   refuseNodes(listNode)
                   S.redirectTo(S.uri)
                 }
@@ -306,10 +308,12 @@ class AcceptNode extends SecureDispatchSnippet with Loggable {
 
     (
       "pending-servers" #> servers
-      & "pending-accept" #>
-      SHtml.ajaxButton("Accept", () => showConfirmPopup(acceptTemplate, "confirmPopup"), ("class", "btn btn-success"))
-      & "pending-refuse" #>
-      SHtml.ajaxButton("Refuse", () => showConfirmPopup(refuseTemplate, "refusePopup"), ("class", "btn btn-danger"))
+      & "pending-accept" #> AuthorizedAjax.ifAllowed(AuthorizationType.Node.Write) {
+        SHtml.ajaxButton("Accept", () => showConfirmPopup(acceptTemplate, "confirmPopup"), ("class", "btn btn-success"))
+      }
+      & "pending-refuse" #> AuthorizedAjax.ifAllowed(AuthorizationType.Node.Write) {
+        SHtml.ajaxButton("Refuse", () => showConfirmPopup(refuseTemplate, "refusePopup"), ("class", "btn btn-danger"))
+      }
       & "pending-errors" #> (errors match {
         case None    => NodeSeq.Empty
         case Some(x) =>

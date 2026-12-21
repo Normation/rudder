@@ -42,9 +42,11 @@ import com.normation.GitVersion
 import com.normation.box.*
 import com.normation.cfclerk.domain.TechniqueVersion
 import com.normation.eventlog.ModificationId
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.policies.*
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.components.popup.CreateCloneDirectivePopup.*
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.FormTracker
 import com.normation.rudder.web.model.WBTextAreaField
 import com.normation.rudder.web.model.WBTextField
@@ -117,7 +119,7 @@ class CreateCloneDirectivePopup(
     & "#cancel" #> (SHtml.ajaxButton("Cancel", () => closePopup()) % ("tabindex" -> "4")                         % ("class"    -> "btn btn-default"))
     & "#save" #> (SHtml.ajaxSubmit(
       "Clone",
-      onSubmit
+      () => AuthorizedAjax.guard(AuthorizationType.Directive.Write)(onSubmit())
     )                                                              % ("id"       -> "createDirectiveSaveButton") % ("tabindex" -> "3") % ("class" -> "btn"))
     andThen
     "#notifications" #> updateAndDisplayNotifications())(html)

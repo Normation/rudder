@@ -48,6 +48,7 @@ import com.normation.rudder.users.CurrentUser
 import com.normation.rudder.web.components.*
 import com.normation.rudder.web.components.popup.CreateActiveTechniqueCategoryPopup
 import com.normation.rudder.web.components.popup.GiveReasonPopup
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.JsTreeNode
 import com.normation.rudder.web.services.AgentCompat
 import com.normation.rudder.web.snippet.WithNonce
@@ -98,6 +99,9 @@ class TechniqueLibraryManagement extends SecureDispatchSnippet with Loggable {
   private val giveReasonPopup = new LocalSnippet[GiveReasonPopup]
 
   private val checkRights = CurrentUser.checkRights
+
+  private def techniqueWrite(action: => JsCmd)(using QueryContext): JsCmd =
+    AuthorizedAjax.guard(AuthorizationType.Technique.Write)(action)
 
   def secureDispatch: QueryContext ?=> PartialFunction[String, NodeSeq => NodeSeq] = {
     case "head"                   => { _ => head() }
@@ -217,7 +221,11 @@ class TechniqueLibraryManagement extends SecureDispatchSnippet with Loggable {
    * Display the actions bar of the user library
    */
   def userLibraryAction()(using qc: QueryContext): NodeSeq = {
-    SHtml.ajaxButton("Add category", () => showCreateActiveTechniqueCategoryPopup(), ("class", "btn btn-default pull-right"))
+    SHtml.ajaxButton(
+      "Add category",
+      () => techniqueWrite(showCreateActiveTechniqueCategoryPopup()),
+      ("class", "btn btn-default pull-right")
+    )
   }
 
   /**
@@ -335,11 +343,11 @@ class TechniqueLibraryManagement extends SecureDispatchSnippet with Loggable {
                   // %1$s
                   htmlId_activeTechniquesTree,
                   // %2$s
-                  SHtml.ajaxCall(JsVar("arg"), bindTechnique)._2.toJsCmd,
+                  SHtml.ajaxCall(JsVar("arg"), arg => techniqueWrite(bindTechnique(arg)))._2.toJsCmd,
                   // %3$s
-                  SHtml.ajaxCall(JsVar("arg"), moveTechnique)._2.toJsCmd,
+                  SHtml.ajaxCall(JsVar("arg"), arg => techniqueWrite(moveTechnique(arg)))._2.toJsCmd,
                   // %4$s
-                  SHtml.ajaxCall(JsVar("arg"), moveCategory)._2.toJsCmd,
+                  SHtml.ajaxCall(JsVar("arg"), arg => techniqueWrite(moveCategory(arg)))._2.toJsCmd,
                   htmlId_techniqueLibraryTree
                 )
               ) // JsRaw ok, escaped
@@ -874,8 +882,10 @@ class TechniqueLibraryManagement extends SecureDispatchSnippet with Loggable {
       processAction & createNotification
     }
 
+    // same rights as the two reload endpoints: /techniques/reload and /system/reload/techniques
+    val reloadRight = if (isTechniqueLibraryPage) AuthorizationType.Technique.Write else AuthorizationType.Administration.Write
     (WithNonce.scriptWithNonce(Script(OnLoad(initJs))): NodeSeq) ++
-    SHtml.ajaxButton("Reload techniques", () => process(), ("class", "btn btn-primary"))
+    SHtml.ajaxButton("Reload techniques", () => AuthorizedAjax.guard(reloadRight)(process()), ("class", "btn btn-primary"))
   }
 
 }

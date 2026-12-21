@@ -39,10 +39,12 @@ package com.normation.rudder.web.components.popup
 
 import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.policies.ActiveTechniqueCategory
 import com.normation.rudder.domain.policies.ActiveTechniqueCategoryId
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.FormTracker
 import com.normation.rudder.web.model.WBSelectField
 import com.normation.rudder.web.model.WBTextAreaField
@@ -85,7 +87,7 @@ class CreateActiveTechniqueCategoryPopup(
         & "item-cancel" #> (SHtml.ajaxButton("Cancel", () => closePopup()) % ("tabindex" -> "4")                   % ("class"    -> "btn btn-default"))
         & "item-save" #> (SHtml.ajaxSubmit(
           "Save",
-          onSubmit
+          () => AuthorizedAjax.guard(AuthorizationType.Technique.Write)(onSubmit())
         )                                                                  % ("id"       -> "createATCSaveButton") % ("tabindex" -> "3") % ("class" -> "btn btn-success"))
         andThen
         "item-notifications" #> updateAndDisplayNotifications()
