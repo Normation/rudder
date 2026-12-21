@@ -55,6 +55,24 @@ object TechniqueGenerationModeTest extends ZIOSpecDefault {
 Guideline: new pure/effectful logic → zio-test; extending an existing specs2 suite
 → stay in specs2 to match the file.
 
+State shared by the tests of a suite (seeded repositories, an enabled feature) is seeded
+once in the class body with `.runNow`, not by a suite-level effect
+(`TestAspect.beforeAll`, `provideShared`, a scoped suite). `ZTestJUnitRunner`, the
+runner Maven uses, runs suite-level effects twice, once in `getDescription` and once in
+`run` (see its Scaladoc), and a failure in the second run fires no JUnit failure:
+surefire reports 0 tests and the build stays green. A `.runNow` in the constructor runs
+once and a failure fails the class. `TestAspect.before` (per test) is not affected.
+
+```scala
+// seeded in the class body, not by a TestAspect.beforeAll: ZTestJUnitRunner runs
+// suite-level effects twice (getDescription, then run), and a failure of the second
+// run is reported as 0 tests, not as a failure
+(for {
+  _ <- tenantRepo.setTenantEnabled(true)
+  _ <- ruleRepo.rulesMap.update(_ ++ rules.map(r => (r.id, r)))
+} yield ()).runNow
+```
+
 ## Test doubles
 
 There is no mocking library (no mockito/scalamock). A test double is just another
