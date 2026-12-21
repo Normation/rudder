@@ -226,6 +226,21 @@ swap) or implicit conversions, where semantics or resolution could shift. Keep s
 rewrites within the [up-merge](../rudder-principles/SKILL.md#working-in-a-long-lived-codebase)
 budget: don't churn an entire legacy file just to convert implicits.
 
+### Passing one `using` argument explicitly
+
+To pass one argument of a `using` clause and let the compiler resolve the others, name
+it. A context bound joins the same clause, so a positional call has to spell out the
+evidence too:
+
+```scala
+def check[A: HasSecurityTag](a: A)(using qc: QueryContext): Option[A]
+
+// yes
+checkTenant.check(a)(using qc = cc.toQC)
+// no: the evidence is noise
+checkTenant.check(a)(using summon[HasSecurityTag[A]], cc.toQC)
+```
+
 ## Style reminders
 
 - Don't add `copy` helpers; use [quicklens](403-quicklens-updates.md) for updates.

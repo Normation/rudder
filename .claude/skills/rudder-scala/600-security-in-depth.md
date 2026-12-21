@@ -65,6 +65,38 @@ caller's `QueryContext`:
   a policy applies to) must use `QueryContext.systemQC`, not the actor's qc — or a
   tenant-limited actor would silently drop data of nodes they can't see.
 
+### Read context and write context
+
+- A function that only reads takes `(using qc: QueryContext)`, even when its callers
+  hold a `ChangeContext`: the caller derives it once with `cc.toQC`, and a
+  `ChangeContext` parameter keeps meaning "this function writes". Exception: a predicate
+  called only from write paths, many times (e.g. `readable` in `ArchiveApi`), may take
+  the caller's `ChangeContext` rather than push a conversion to each call site.
+- No implicit conversion from `ChangeContext` to `QueryContext`: every `using
+  QueryContext` in a scope holding a `cc` would resolve to the actor's context without a
+  word, including the maintenance paths that need `systemQC` (above). The choice of the
+  read context stays written in the code.
+
+```scala
+// yes: reads only, one conversion at the call site
+private def storedGroupCategory(id: NodeGroupCategoryId)(using
+    QueryContext
+): IOResult[Option[NodeGroupCategory]] = {
+  ZIO.whenZIO(roGroupRepos.categoryExists(id))(roGroupRepos.getGroupCategory(id))
+}
+
+storedGroupCategory(category.id)(using cc.toQC)
+
+// no: a ChangeContext to read, converted at each call
+private def storedGroupCategory(id: NodeGroupCategoryId)(using
+    cc: ChangeContext
+): IOResult[Option[NodeGroupCategory]] = {
+  ZIO.whenZIO(roGroupRepos.categoryExists(id)(using cc.toQC)) {
+    roGroupRepos.getGroupCategory(id)(using cc.toQC)
+  }
+}
+```
+
 ### Close the sibling paths
 
 The most common tenant/authz defect has one shape: the control is applied on the main
