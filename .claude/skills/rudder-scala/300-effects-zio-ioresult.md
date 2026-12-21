@@ -137,6 +137,7 @@ terms. For each need, the construct to use:
 | background work | `fork`/`forkDaemon` + `Fiber` (`join`, `interrupt`) |
 | bounded parallelism | `ZIO.foreachPar` + `withParallelism` |
 | accumulate errors | `accumulate*` (`ZioCommons.scala`), `ZIO.validate` |
+| run an effect only if a condition holds, result in `Option` | `ZIO.whenZIO`/`ZIO.unlessZIO` (effectful condition), `ZIO.when`/`ZIO.unless` (pure condition) |
 
 Red flags in a diff, each needing one of the three accepted reasons in a comment:
 
@@ -145,7 +146,9 @@ Red flags in a diff, each needing one of the three accepted reasons in a comment
 - a recursive effect with `.delay`, or a loop re-running an effect until a condition
   holds: a `Schedule`;
 - a `Ref[Boolean]` or `Ref[Option[_]]` used as a lock without `Ref.modify`: a race;
-- a `foldLeft` threading `Either`/`List[RudderError]`: an `accumulate`.
+- a `foldLeft` threading `Either`/`List[RudderError]`: an `accumulate`;
+- a `flatMap` on an effectful `Boolean` with a `None.succeed` branch and a
+  `.map(Some(_))` one: a `ZIO.whenZIO`.
 
 ```scala
 // no: the body of acquireReleaseExitWith, inlined
@@ -155,6 +158,15 @@ ZIO.uninterruptibleMask { restore =>
 
 // yes
 ZIO.acquireReleaseExitWith(acquire)(release)(_ => work)
+
+// no
+repo.categoryExists(id).flatMap {
+  case false => None.succeed
+  case true  => repo.getGroupCategory(id).map(Some(_))
+}
+
+// yes
+ZIO.whenZIO(repo.categoryExists(id))(repo.getGroupCategory(id))
 ```
 
 ## Don't
