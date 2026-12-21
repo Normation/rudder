@@ -3,6 +3,7 @@
 * Status: proposed (written for implementation review)
 * Deciders: FAR
 * Date: 2026-07-10
+* Extended by: [30420](30420-scheduled-directive-compliance-records-its-occurrence.md) (compliance records the occurrence it refers to; rule 9 uses the date since when the node carries the directive)
 
 ## Context
 
@@ -56,7 +57,7 @@ introduced; pending already means "expected, not received yet, not an error").
 | 6 | no window ever closed before t | keep/pending |
 | 7 | last closed window starts after `maxDate` (event was never generated) | warn log ("regeneration needed"), keep/pending |
 | 8 | last update >= last closed window start | keep (the window was honored) |
-| 9 | last closed window starts before the node config `beginDate` | keep/pending (grace: the agent may not have had the directive during that window) |
+| 9 | the node could not run the directive in the last closed window (see below) | keep/pending (grace) |
 | 10 | otherwise | **missing** (a whole window went by without execution) |
 
 "last update" is the previous directive `agentRunTime`; for compliance saved before this feature it
@@ -69,7 +70,18 @@ On-demand one-shot windows (`JsonDirectiveSchedule.os`, see ADR
 table: an open one-shot behaves like an open recurrent window (rule 5), a closed one like a closed
 recurrent window (rules 8/10, using the most recent closed window of either kind) - including when
 the schedule is disabled or the recurrent window is past `maxDate`, since a one-shot always had an
-event. An overridden scheduled directive is reported as overridden like any other directive; the
+event.
+
+Rule 9 (amended by [30420](30420-scheduled-directive-compliance-records-its-occurrence.md)) uses the
+dates since when the node configurations carry the directive and the on-demand event
+(`NodeExpectedReports.scheduleSince`), not the begin date of the current configuration, which any
+later change of the node configuration moves:
+
+* recurrent window: grace when the directive is carried, with that schedule and that enabled flag,
+  since after the window start;
+* on-demand window: grace when the directive or the event is carried since the window end or
+  later. A "run now" window starts at the request, before the configuration carrying its event, so
+  a node that got that configuration before the window end and did not run is missing. An overridden scheduled directive is reported as overridden like any other directive; the
 schedule logic does not apply to it.
 
 Two known, accepted limits:
@@ -105,7 +117,8 @@ Logs explaining each keep/pending/missing decision go to the sysops-facing
 
 * Compliance of a scheduled directive is stable between executions and updated at each execution;
   `agentRunTime` gives the "as of" date (not yet displayed in UI - future work).
-* A new configuration gets one window of grace before "missing" (consistent with Rudder's
-  pending-after-change behavior); this also avoids flapping to missing right after each generation.
+* A directive newly carried by a node, or whose schedule is enabled again, gets one window of
+  grace before "missing" (consistent with Rudder's pending-after-change behavior). Other changes of
+  the node configuration give no grace.
 * The intended invariant, checked by tests (`ScheduledDirectiveComplianceTest`): a full run without
   schedule guards is equivalent to the sum of partial per-window updates.

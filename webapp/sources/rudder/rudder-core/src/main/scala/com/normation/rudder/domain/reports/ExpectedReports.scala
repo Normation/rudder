@@ -57,6 +57,8 @@ import com.normation.rudder.reports.GlobalComplianceMode
 import com.normation.rudder.reports.ResolvedAgentRunInterval
 import com.normation.rudder.schedule.JsonDirectiveSchedule
 import com.normation.rudder.services.policies.PolicyId
+import com.normation.utils.DateFormaterService.toJavaInstant
+import java.time.Instant
 import net.liftweb.common.Box
 import net.liftweb.common.Failure
 import net.liftweb.common.Full
@@ -90,11 +92,14 @@ final case class NodeExpectedReports(
     endDate:             Option[DateTime],
     modes:               NodeModeConfig,
     schedules:           List[JsonDirectiveSchedule],
+    scheduleSince:       ScheduleSince,
     ruleExpectedReports: List[RuleExpectedReports],
     overrides:           List[OverriddenPolicy]
 ) {
 
   def configInfo: NodeConfigIdInfo = NodeConfigIdInfo(nodeConfigId, beginDate, endDate)
+
+  def scheduleSinceOf: ConfigScheduleSince = ConfigScheduleSince(scheduleSince, beginDate.toJavaInstant)
 
   // for now, nodes don't override compliance mode
   def complianceMode = modes.globalComplianceMode
@@ -119,6 +124,80 @@ final case class RuleExpectedReports(
     ruleId:     RuleId,
     directives: List[DirectiveExpectedReports]
 )
+
+/*
+ * Since when the node configurations of a node carry what the agent needs to run a scheduled
+ * directive in an occurrence window (ADR 28181 compliance, rule 9). Each date is the begin date
+ * of the first configuration of the uninterrupted chain of configurations carrying:
+ * - directives: the directive in the rule, with the same schedule id and the same schedule
+ *   enabled flag;
+ * - onDemand: the on-demand event, by event id.
+ * Configurations written before 9.2.x have no date: see ConfigScheduleSince.
+ */
+final case class ScheduleSince(
+    directives: Map[(RuleId, DirectiveId), Instant],
+    onDemand:   Map[String, Instant]
+)
+
+object ScheduleSince {
+  val empty: ScheduleSince = ScheduleSince(Map.empty, Map.empty)
+
+  /*
+   * The dates of a new node configuration beginning at `begin`, carried over from the current
+   * configuration of the node when it carries the same thing.
+   */
+  def next(
+      current:   Option[NodeExpectedReports],
+      schedules: List[JsonDirectiveSchedule],
+      rules:     List[RuleExpectedReports],
+      begin:     Instant
+  ): ScheduleSince = {
+    def scheduled(ss: List[JsonDirectiveSchedule], rs: List[RuleExpectedReports]) = {
+      val enabled = ss.map(s => (s.id, s.e)).toMap
+      (for {
+        r   <- rs
+        d   <- r.directives
+        sid <- d.scheduleId
+      } yield ((r.ruleId, d.directiveId), (sid, enabled.get(sid)))).toMap
+    }
+
+    val currentScheduled = current.map(c => scheduled(c.schedules, c.ruleExpectedReports)).getOrElse(Map.empty)
+    val currentEvents    = current.toList.flatMap(_.schedules.flatMap(_.os.map(_.eventId))).toSet
+
+    val directives = scheduled(schedules, rules).map {
+      case (key, s) =>
+        val since = current match {
+          case Some(c) if currentScheduled.get(key).contains(s) => c.scheduleSinceOf.directive(key._1, key._2)
+          case _                                                => begin
+        }
+        (key, since)
+    }
+    val onDemand   = schedules
+      .flatMap(_.os)
+      .map { o =>
+        val since = current match {
+          case Some(c) if currentEvents.contains(o.eventId) => c.scheduleSinceOf.onDemand(o.eventId)
+          case _                                            => begin
+        }
+        (o.eventId, since)
+      }
+      .toMap
+
+    ScheduleSince(directives, onDemand)
+  }
+}
+
+/*
+ * The ScheduleSince dates of one node configuration. A configuration written before 9.2.x has no
+ * date: it carries everything at least since its own begin date, which was the only date known then.
+ */
+final case class ConfigScheduleSince(dates: ScheduleSince, configBegin: Instant) {
+  def directive(ruleId: RuleId, directiveId: DirectiveId): Instant = {
+    dates.directives.getOrElse((ruleId, directiveId), configBegin)
+  }
+
+  def onDemand(eventId: String): Instant = dates.onDemand.getOrElse(eventId, configBegin)
+}
 
 /**
  * A Directive may have several components
@@ -209,9 +288,29 @@ object ExpectedReportsSerialisation {
   final case class JsonNodeExpectedReports private[reports] (
       modes:               NodeModeConfig,
       schedules:           List[JsonDirectiveSchedule],
+      scheduleSince:       ScheduleSince,
       ruleExpectedReports: List[RuleExpectedReports],
       overrides:           List[OverriddenPolicy]
-  )
+  ) {
+    def toNodeExpectedReports(
+        nodeId:       NodeId,
+        nodeConfigId: NodeConfigId,
+        beginDate:    DateTime,
+        endDate:      Option[DateTime]
+    ): NodeExpectedReports = {
+      NodeExpectedReports(
+        nodeId,
+        nodeConfigId,
+        beginDate,
+        endDate,
+        modes,
+        schedules,
+        scheduleSince,
+        ruleExpectedReports,
+        overrides
+      )
+    }
+  }
 
   val v00: TechniqueVersion = TechniqueVersion
     .parse("0.0")
@@ -273,6 +372,10 @@ object ExpectedReportsSerialisation {
      *    },
      *  },
      *  "ss": [{"id":"0f6e33e5-b678-490c-b8aa-9520d59f381b", "e":true, "s": { schedule definition },...]
+     *  "sd": [                       // since when scheduled directives are carried (ScheduleSince), opt
+     *    {"rid": "4bb75daa-...", "did": "73e069ea-...", "s": "2026-06-10T04:00:00Z"}
+     *  ],
+     *  "so": {"event-id": "2026-06-10T06:50:00Z"} // since when on-demand events are carried, opt
      *  "rs": [                       // rules
      *    {
      *      "rid": "4bb75daa-a82f-445a-8e8e-af3e99608ffe",      // rule id
@@ -488,20 +591,34 @@ object ExpectedReportsSerialisation {
       def transform = JsonRuleExpectedReports7_1(x.ruleId, x.directives.map(_.transform))
     }
 
-    @jsonExplicitEmptyCollections(encoding = false, decoding = false) // needed for compat for ss
+    final case class JsonDirectiveSince7_1(rid: RuleId, did: DirectiveId, s: Instant) derives JsonDecoder, JsonEncoder
+
+    @jsonExplicitEmptyCollections(encoding = false, decoding = false) // needed for compat for ss, sd, so
     final case class JsonNodeExpectedReports7_1(
         ms: JsonModes7_1,
         ss: List[JsonDirectiveSchedule],
+        sd: List[JsonDirectiveSince7_1],
+        so: Map[String, Instant],
         rs: List[JsonRuleExpectedReports7_1],
         os: List[JsonOverrides7_1]
     ) extends JsonNodeExpectedReportV {
-      def transform: JsonNodeExpectedReports = JsonNodeExpectedReports(ms.transform, ss, rs.map(_.transform), os.map(_.transform))
+      def transform: JsonNodeExpectedReports = JsonNodeExpectedReports(
+        ms.transform,
+        ss,
+        ScheduleSince(sd.map(d => ((d.rid, d.did), d.s)).toMap, so),
+        rs.map(_.transform),
+        os.map(_.transform)
+      )
     }
-    implicit class _JsonNodeExpecteReports7_1(x: JsonNodeExpectedReports)        {
+    implicit class _JsonNodeExpecteReports7_1(x: JsonNodeExpectedReports) {
       def transform = {
         JsonNodeExpectedReports7_1(
           x.modes.transform,
           x.schedules,
+          x.scheduleSince.directives.toList.sortBy { case ((r, d), _) => (r.serialize, d.serialize) }.map {
+            case ((r, d), since) => JsonDirectiveSince7_1(r, d, since)
+          },
+          x.scheduleSince.onDemand,
           x.ruleExpectedReports.map(_.transform),
           x.overrides.map(_.transform)
         )
@@ -609,7 +726,7 @@ object ExpectedReportsSerialisation {
   implicit class NodeToJson(val n: NodeExpectedReports) extends AnyVal {
     import Version7_1.*
     private def toJson7_1 = {
-      JsonNodeExpectedReports(n.modes, n.schedules, n.ruleExpectedReports, n.overrides).transform
+      JsonNodeExpectedReports(n.modes, n.schedules, n.scheduleSince, n.ruleExpectedReports, n.overrides).transform
     }
     def toJson            = toJson7_1.toJsonPretty
     def toCompactJson     = toJson7_1.toJson
