@@ -46,6 +46,7 @@ import com.normation.rudder.domain.reports.NodeExpectedReports
 import com.normation.rudder.domain.reports.NodeStatusReport
 import com.normation.rudder.domain.reports.RunAnalysisKind
 import com.normation.rudder.domain.reports.RunComplianceInfo
+import com.normation.rudder.domain.reports.ScheduleSince
 import com.normation.rudder.facts.nodes.CoreNodeFact
 import com.normation.rudder.facts.nodes.CoreNodeFactRepository
 import com.normation.rudder.facts.nodes.NodeFact
@@ -87,10 +88,11 @@ class CachedFindRuleNodeStatusReportsTest extends Specification {
   // a list of node, one node by type of reports, in a triplet:
   // (node, expired report, still ok report)
   def expected(id: String): NodeExpectedReports =
-    NodeExpectedReports(NodeId(id), NodeConfigId(id), null, null, null, Nil, Nil, Nil)
+    NodeExpectedReports(NodeId(id), NodeConfigId(id), null, null, null, Nil, ScheduleSince.empty, Nil, Nil)
 
   val date0         = new DateTime(0, DateTimeZone.UTC)
-  val dummyExpected = NodeExpectedReports(NodeId("dummy"), NodeConfigId("dummy"), date0, null, null, Nil, Nil, Nil)
+  val dummyExpected =
+    NodeExpectedReports(NodeId("dummy"), NodeConfigId("dummy"), date0, null, null, Nil, ScheduleSince.empty, Nil, Nil)
 
   val nodes: List[((NodeId, CoreNodeFact), NodeStatusReport, NodeStatusReport)] = List(
     (

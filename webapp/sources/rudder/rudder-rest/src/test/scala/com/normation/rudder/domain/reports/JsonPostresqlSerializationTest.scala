@@ -126,7 +126,18 @@ class JsonPostresqlSerializationTest extends Specification {
                 art,
                 cid,
                 ds.map {
-                  case (id, (ov, x)) => (id.did, DirectiveStatusReport(id.did, PolicyTypes.fromTypes(pt.pt), ov.map(_.rid), x))
+                  case (id, (ov, x)) =>
+                    (
+                      id.did,
+                      DirectiveStatusReport(
+                        id.did,
+                        PolicyTypes.fromTypes(pt.pt),
+                        ov.map(_.rid),
+                        x,
+                        agentRunTime = None,
+                        occurrence = None
+                      )
+                    )
                 },
                 exp
               )

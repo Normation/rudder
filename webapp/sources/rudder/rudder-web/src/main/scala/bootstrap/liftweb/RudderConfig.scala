@@ -3973,7 +3973,13 @@ object RudderConfigInit {
         root / "var" / "rudder" / "run",
         RestAuthenticationFilter.API_TOKEN_HEADER
       ),
-      new LoadNodeComplianceCache(nodeStatusReportRepository, nodeFactRepository, computeNodeStatusReportService, doobie),
+      new LoadNodeComplianceCache(
+        nodeStatusReportRepository,
+        nodeFactRepository,
+        computeNodeStatusReportService,
+        cachedNodeConfigurationService,
+        doobie
+      ),
       new CloseOpenUserSessions(userRepository)
     )
 

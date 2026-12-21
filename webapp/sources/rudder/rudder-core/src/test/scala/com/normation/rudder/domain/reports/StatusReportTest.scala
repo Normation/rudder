@@ -228,6 +228,7 @@ class StatusReportTest extends Specification {
             None,
             modesConfig,
             Nil,
+            ScheduleSince.empty,
             Nil,
             List()
           ), // TODO : correct that test
@@ -394,7 +395,9 @@ class StatusReportTest extends Specification {
                             )
                           )
                         )
-                      )
+                      ),
+                      agentRunTime = None,
+                      occurrence = None
                     )
                   ),
                   DateTime.now.plusMinutes(5)
