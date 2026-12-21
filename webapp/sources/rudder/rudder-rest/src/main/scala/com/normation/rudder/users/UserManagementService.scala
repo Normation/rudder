@@ -326,15 +326,13 @@ object UserManagementService {
               case s: StorableUserPassword => s
             }
             // return the user to update in the file with the resolved permissions
-            User
-              .make(
-                newUsername,
-                newPassword,
-                updateUser.permissions
-                  .getOrElse(UserPermissions.Unparsed(((user \ "@role") ++ (user \ "@permissions")).text.split(",").toSet)),
-                (user \ "@tenants").text
-              )
-              .toNode
+            User(
+              newUsername,
+              newPassword,
+              updateUser.permissions
+                .getOrElse(UserPermissions.Unparsed(((user \ "@role") ++ (user \ "@permissions")).text.split(",").toSet)),
+              user.attribute("tenants").map(_.text)
+            ).toNode
           case other => other
         }
       })
@@ -402,7 +400,7 @@ class UserManagementService(
                  // Apparently we need to do the whole thing to get the file and add it, before doing it again to update
                  UserManagementIO.transformUserFile(
                    file,
-                   addUserXmlRewriteRule(User.make(id, UserPassword.unknown, Set.empty, ""))
+                   addUserXmlRewriteRule(User.make(id, UserPassword.unknown, Set.empty, None))
                  )
                }
       _     <- UserManagementIO.transformUserFile(
