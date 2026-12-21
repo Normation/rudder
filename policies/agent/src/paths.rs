@@ -19,6 +19,7 @@ pub struct Paths {
     pub http_key: PathBuf,
     pub agent_cert: PathBuf,
     pub agent_key: PathBuf,
+    pub legacy_cli: PathBuf,
     // Only used in testing
     pub root: PathBuf,
 }
@@ -42,6 +43,7 @@ impl Paths {
             http_key: opt.join("etc/ssl/agent-http.key"),
             agent_cert: opt.join("etc/ssl/agent.cert"),
             agent_key: var.join("cfengine-community/ppkeys/localhost.priv"),
+            legacy_cli: opt.join("bin/rudder"),
             root: var,
         }
     }
@@ -63,6 +65,7 @@ impl Paths {
             http_key: root.join("etc/ssl/agent-http.key"),
             agent_cert: root.join("etc/ssl/localhost.cert"),
             agent_key: root.join("etc/ssl/localhost.priv"),
+            legacy_cli: root.join("bin/rudder.ps1"),
             root,
         }
     }
