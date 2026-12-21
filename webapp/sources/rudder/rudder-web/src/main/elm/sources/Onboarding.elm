@@ -2,7 +2,7 @@ port module Onboarding exposing (..)
 
 import Browser
 import Http exposing (Error(..))
-import Onboarding.ApiCalls exposing (getPluginInfos, postAccountSettings, setupDone)
+import Onboarding.ApiCalls exposing (getPluginInfos, getSetupDone, postAccountSettings, postSetupDone)
 import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..), Tab(..))
 import Onboarding.PluginData exposing (LicenseGlobal)
 import Onboarding.View exposing (view)
@@ -45,8 +45,31 @@ update msg model =
         ApiCall cmd ->
             ( model, cmd )
 
+        GetSetupDone res ->
+            case res of
+                Ok True ->
+                    ( model, getPluginInfos model GetPluginsInit )
+
+                _ ->
+                    ( { model | currentTab = Welcome }, Cmd.none )
+
+        GetPluginsInit (Ok pluginMetadata) ->
+            case pluginMetadata.license of
+                Nothing ->
+                    ( { model | currentTab = NoLicense }, Cmd.none )
+
+                Just license ->
+                    if license == noGlobalLicense then
+                        ( { model | currentTab = NoLicense }, Cmd.none )
+
+                    else
+                        ( { model | currentTab = Success license pluginMetadata.plugins }, Cmd.none )
+
+        GetPluginsInit (Err _) ->
+            ( { model | currentTab = Welcome }, Cmd.none )
+
         SkipLicenseConfiguration ->
-            ( model, setupDone model SetupDoneNoLicense )
+            ( model, postSetupDone model SetupDoneNoLicense )
 
         SetupDoneNoLicense (Ok _) ->
             ( { model | currentTab = NoLicense }, Cmd.none )
@@ -97,12 +120,12 @@ update msg model =
                     ( model, Cmd.none )
 
         PostAccountSettings (Ok _) ->
-            ( model, getPluginInfos model )
+            ( model, getPluginInfos model GetPlugins )
 
         PostAccountSettings (Err err) ->
             processApiError "posting account settings" err model
 
-        ApiGetPlugins (Ok pluginMetadata) ->
+        GetPlugins (Ok pluginMetadata) ->
             case pluginMetadata.license of
                 Nothing ->
                     --todo add more details in the error?
@@ -116,7 +139,7 @@ update msg model =
                     else
                         ( { model | currentTab = Success license pluginMetadata.plugins }, Cmd.none )
 
-        ApiGetPlugins (Err err) ->
+        GetPlugins (Err err) ->
             processApiError "fetching license and plugin settings" err model
 
 
@@ -151,4 +174,8 @@ processApiError apiName err model =
 
 init : { contextPath : String } -> ( Model, Cmd Msg )
 init flags =
-    ( Model flags.contextPath Welcome, Cmd.none )
+    let
+        model =
+            Model flags.contextPath Loading
+    in
+    ( model, getSetupDone model )

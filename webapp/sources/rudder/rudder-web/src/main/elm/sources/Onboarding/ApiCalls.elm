@@ -5,6 +5,7 @@ import Json.Encode
 import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..))
 import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginMetadata, decodeSetupDone)
 import Onboarding.JsonEncoder exposing (encodeAccountSettings)
+import Onboarding.PluginData exposing (PluginMetadata)
 
 
 getUrl : Model -> String -> String
@@ -17,6 +18,19 @@ getRepository model =
     Http.get
         { url = "repository.rudder.io"
         , expect = expectString CheckAccessToRepository
+        }
+
+
+getSetupDone : Model -> Cmd Msg
+getSetupDone model =
+    request
+        { method = "GET"
+        , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
+        , url = getUrl model "/settings/rudder_setup_done"
+        , body = emptyBody
+        , expect = expectJson GetSetupDone decodeSetupDone
+        , timeout = Nothing
+        , tracker = Nothing
         }
 
 
@@ -33,21 +47,21 @@ postAccountSettings model accountSettings =
         }
 
 
-getPluginInfos : Model -> Cmd Msg
-getPluginInfos model =
+getPluginInfos : Model -> (Result Http.Error PluginMetadata -> Msg) -> Cmd Msg
+getPluginInfos model getPluginsMsg =
     request
         { method = "GET"
         , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
         , url = getUrl model "/pluginsinternal"
         , body = emptyBody
-        , expect = expectJson ApiGetPlugins decodeGetPluginMetadata
+        , expect = expectJson getPluginsMsg decodeGetPluginMetadata
         , timeout = Nothing
         , tracker = Nothing
         }
 
 
-setupDone : Model -> (Result Http.Error Bool -> Msg) -> Cmd Msg
-setupDone model setupDoneMsg =
+postSetupDone : Model -> (Result Http.Error Bool -> Msg) -> Cmd Msg
+postSetupDone model setupDoneMsg =
     request
         { method = "POST"
         , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
