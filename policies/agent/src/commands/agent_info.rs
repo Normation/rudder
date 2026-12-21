@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
-use crate::{AgentState, Output, OutputArgs};
+use crate::{AgentState, CFExecdData, NextRun, Output, OutputArgs};
 use anyhow::{Result, anyhow};
+use chrono::{DateTime, Local, SecondsFormat};
 use clap::Args;
 use std::fmt;
 use std::process::ExitCode;
+use std::str::FromStr;
 use tracing::warn;
 
 #[derive(Args, Debug)]
@@ -17,6 +19,24 @@ fn show<T: fmt::Display>(v: Option<T>) -> String {
     match v {
         None => "".to_string(),
         Some(x) => format!("{x}"),
+    }
+}
+
+fn format_date(dt: Option<DateTime<Local>>) -> String {
+    match dt {
+        None => "".to_string(),
+        Some(x) => {
+            let secs = (x - Local::now()).num_seconds();
+            let abs = secs.abs();
+            let (h, m, s) = (abs / 3600, abs % 3600 / 60, abs % 60);
+            let date = x.to_rfc3339_opts(SecondsFormat::Secs, false);
+
+            if secs >= 0 {
+                format!("{date} (in {h}h {m}m {s}s)")
+            } else {
+                format!("{date} ({h}h {m}m {s}s ago)")
+            }
+        }
     }
 }
 
@@ -64,6 +84,39 @@ pub fn run(state: &AgentState, options: &InfoArgs) -> Result<ExitCode, anyhow::E
     let report_mode = show_param(params.map(|x| x.report_mode()));
     let run_interval = show_param(params.map(|x| x.run_interval()));
 
+    // Compute next runs
+    let next_runs = match state
+        .paths
+        .cf_execd_data
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+    {
+        Some(x) => CFExecdData::from_str(&x)?.next_runs(Local::now())?,
+        None => NextRun {
+            agent: None,
+            inventory: None,
+        },
+    };
+
+    let next_run = format_date(next_runs.agent);
+    let next_inventory = format_date(next_runs.inventory);
+
+    let force_audit = if let Some(x) = state.force_audit() {
+        !x.is_set()
+    } else {
+        false
+    };
+    let config_id = show_param(params.map(|x| x.node_config_id()));
+
+    let last_update = std::fs::metadata(&state.paths.last_update_flag)
+        .and_then(|m| m.modified())
+        .map(|t| format_date(Some(t.into())))
+        .unwrap_or_else(|_| "Not updated yet".to_string());
+    let last_inventory = std::fs::metadata(&state.paths.last_inventory_flag)
+        .and_then(|m| m.modified())
+        .map(|t| format_date(Some(t.into())))
+        .unwrap_or_else(|_| "Not sent yet".to_string());
+
     let result = format!(
         r#"
 General
@@ -78,12 +131,12 @@ Policies
              Status: {status}
         Report mode: {report_mode}
        Run interval: {run_interval} min
-           Next run: 2026-12-15 15:06:24+0100
-     Inventory time: 2026-12-15 03:21:24+0100
-  Forced audit mode: no
-   Configuration id: 20261214-235956-b1ae65b4
-     Policy updated: 2026-12-15 15:01:23+0100
-     Inventory sent: 2026-12-15 02:41:44+0100
+           Next run: {next_run}
+     Inventory time: {next_inventory}
+  Forced audit mode: {force_audit}
+   Configuration id: {config_id}
+     Policy updated: {last_update}
+     Inventory sent: {last_inventory}
 
 Key/Certificate
            Key hash: MD5=e1ba465df56c89e26e7fafbd66739cae
