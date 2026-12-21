@@ -54,6 +54,25 @@ pub enum PlannedPackage {
 }
 
 impl PlannedPackage {
+    pub fn from_cli_arg(
+        cli_input: &str,
+        force: bool,
+        index: Option<&RepoIndex>,
+        webapp: &Webapp,
+    ) -> Result<Self> {
+        let (raw_name, version) = match cli_input.split_once(':') {
+            Some((n, v)) => (n, Some(ArchiveVersion::from_str(v)?)),
+            None => (cli_input, None),
+        };
+        Self::new(
+            PackageSource::from_str(raw_name)?,
+            version,
+            force,
+            index,
+            webapp,
+        )
+    }
+
     pub fn new(
         source: PackageSource,
         version: Option<ArchiveVersion>,
@@ -106,18 +125,20 @@ impl PlannedPackage {
     pub fn get_plugin_dependencies(
         &self,
         installed: &HashMap<String, InstalledPlugin>,
+        locals: &HashMap<SafePackageName, PlannedPackage>,
         index: Option<&RepoIndex>,
         webapp: &Webapp,
     ) -> Result<Vec<PlannedPackage>, anyhow::Error> {
         let mut visited = HashSet::from([self.get_metadata().name.clone()]);
         let mut r = Vec::new();
-        self.collect_dependencies(installed, &mut visited, &mut r, index, webapp)?;
+        self.collect_dependencies(installed, locals, &mut visited, &mut r, index, webapp)?;
         Ok(r)
     }
 
     fn collect_dependencies(
         &self,
         installed: &HashMap<String, InstalledPlugin>,
+        locals: &HashMap<SafePackageName, PlannedPackage>,
         visited: &mut HashSet<SafePackageName>,
         out: &mut Vec<PlannedPackage>,
         index: Option<&RepoIndex>,
@@ -132,13 +153,20 @@ impl PlannedPackage {
             if installed.contains_key(i.as_ref()) {
                 continue;
             }
+            let name = SafePackageName::try_from(i.as_ref())?;
             // Skip already inserted packages
-            if !visited.insert(SafePackageName::try_from(i.as_ref())?) {
+            if !visited.insert(name.clone()) {
                 continue;
             }
-            let source = PackageSource::Name(i.as_ref().to_owned());
-            let pp = PlannedPackage::new(source, None, false, index, webapp)?;
-            pp.collect_dependencies(installed, visited, out, index, webapp)?;
+            // A local package takes priority over the index
+            let pp = match locals.get(&name) {
+                Some(local) => local.clone(),
+                None => {
+                    let source = PackageSource::Name(i.as_ref().to_owned());
+                    PlannedPackage::new(source, None, false, index, webapp)?
+                }
+            };
+            pp.collect_dependencies(installed, locals, visited, out, index, webapp)?;
             // Add the main package at the end
             out.push(pp);
         }

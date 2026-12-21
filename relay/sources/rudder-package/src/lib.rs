@@ -162,19 +162,13 @@ pub fn run_inner(args: Args) -> Result<()> {
                 }
             }
 
-            // Parse the versions if any
-            let parsed_plugins = raw_plugins
-                .iter()
-                .map(|x| match x.split_once(':') {
-                    None => (x.as_str(), None),
-                    Some((p, v)) => (p, Some(v)),
-                })
-                .collect::<Vec<(&str, Option<&str>)>>();
             // Resolve the plugins to install
-            let resolved_plugins = db
-                .resolve_plugins_to_install(parsed_plugins, force, index.as_ref(), &webapp)
-                .context("Could not resolve the plugins dependencies")?;
-
+            let resolution = db.resolve_cli_targets(&raw_plugins, force, index.as_ref(), &webapp);
+            for e in &resolution.errors {
+                errors = true;
+                error!("Could not install some plugins: {e:?}");
+            }
+            let resolved_plugins = resolution.packages;
             info!(
                 "The following plugins will be installed:\n{}",
                 resolved_plugins
@@ -274,15 +268,14 @@ pub fn run_inner(args: Args) -> Result<()> {
                     }
                     packages
                 };
-                let to_upgrade: Vec<(&str, Option<&str>)> = names_to_upgrade
-                    .iter()
-                    .map(|x| (x.as_str(), None))
-                    .collect();
-
                 // Resolve the plugins to install
-                let resolved_plugins = db
-                    .resolve_plugins_to_install(to_upgrade, false, index.as_ref(), &webapp)
-                    .context("Could not resolve the plugins dependencies")?;
+                let resolution =
+                    db.resolve_cli_targets(&names_to_upgrade, false, index.as_ref(), &webapp);
+                for e in &resolution.errors {
+                    errors = true;
+                    error!("Could not upgrade: {e:?}");
+                }
+                let resolved_plugins = resolution.packages;
                 info!(
                     "The following plugins will be installed:\n{}",
                     resolved_plugins

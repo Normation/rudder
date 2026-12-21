@@ -7,7 +7,6 @@ use std::{
     fs::{self, *},
     io::{BufRead, BufWriter, Write},
     path::{Path, PathBuf},
-    str::FromStr,
 };
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -17,13 +16,19 @@ use tracing::{debug, info, warn};
 
 use super::archive::Rpkg;
 use crate::{
-    archive::{PackageScript, PackageScriptArg, PackageSource, PlannedPackage},
+    archive::{PackageScript, PackageScriptArg, PlannedPackage},
     plugin::SafePackageName,
     plugin::{self, short_name},
     repo_index::RepoIndex,
-    versions::ArchiveVersion,
     webapp::Webapp,
 };
+
+// Packages holds the resolved dependencies
+// Errors holds the resolution that failed
+pub struct DependencyResolutionResult {
+    pub packages: Vec<PlannedPackage>,
+    pub errors: Vec<anyhow::Error>,
+}
 
 #[derive(PartialEq)]
 pub enum UninstallMode {
@@ -97,25 +102,56 @@ impl Database {
             .find(|p| p.metadata.jar_files.contains(jar))
     }
 
-    pub fn resolve_plugins_to_install(
+    /// Parse the targets given on the command line, then resolve their dependencies.
+    /// A package failing to resolve will not stop the whole resolution, it will add an entry
+    /// in the DependencyResolutionResult
+    pub fn resolve_cli_targets(
         &self,
-        targets: Vec<(&str, Option<&str>)>,
+        args: &[String],
         force: bool,
         index: Option<&RepoIndex>,
         webapp: &Webapp,
-    ) -> Result<Vec<PlannedPackage>, anyhow::Error> {
+    ) -> DependencyResolutionResult {
+        let mut errors = Vec::new();
+        let targets = args
+            .iter()
+            .filter_map(|arg| {
+                PlannedPackage::from_cli_arg(arg, force, index, webapp)
+                    .map_err(|e| errors.push(e.context(format!("Could not resolve '{arg}'"))))
+                    .ok()
+            })
+            .collect();
+        let mut resolution = self.resolve_plugins_to_install(targets, force, index, webapp);
+        errors.append(&mut resolution.errors);
+        resolution.errors = errors;
+        resolution
+    }
+
+    fn resolve_plugins_to_install(
+        &self,
+        targets: Vec<PlannedPackage>,
+        force: bool,
+        index: Option<&RepoIndex>,
+        webapp: &Webapp,
+    ) -> DependencyResolutionResult {
+        let mut errors = Vec::new();
         let mut order: Vec<SafePackageName> = Vec::new();
         let mut packages_to_install: HashMap<SafePackageName, PlannedPackage> = HashMap::new();
-        for (raw_name, raw_version) in targets {
-            let source = PackageSource::from_str(raw_name)?;
-            let parsed_version = match raw_version {
-                Some(v) => Some(ArchiveVersion::from_str(v)?),
-                None => None,
-            };
-            let pp = PlannedPackage::new(source, parsed_version, force, index, webapp)?;
+        // Local packages win over the index, as explicit targets and as dependencies
+        let locals: HashMap<SafePackageName, PlannedPackage> = targets
+            .iter()
+            .filter(|p| matches!(p, PlannedPackage::Local(_)))
+            .map(|p| (p.get_metadata().name.clone(), p.clone()))
+            .collect();
+        let targets = targets
+            .into_iter()
+            .map(|p| locals.get(&p.get_metadata().name).cloned().unwrap_or(p));
+
+        // Resolve the dependencies
+        for pp in targets {
             let packages = match (
                 force,
-                pp.get_plugin_dependencies(&self.plugins, index, webapp),
+                pp.get_plugin_dependencies(&self.plugins, &locals, index, webapp),
             ) {
                 (_, Ok(d)) => d,
                 (true, Err(e)) => {
@@ -125,10 +161,13 @@ impl Database {
                     );
                     vec![]
                 }
-                (false, Err(e)) => bail!(
-                    "Could not resolve the dependencies of {}.\n{e:?}",
-                    pp.get_metadata().name
-                ),
+                (false, Err(e)) => {
+                    errors.push(e.context(format!(
+                        "Could not resolve the dependencies of {}",
+                        pp.get_metadata().name
+                    )));
+                    continue;
+                }
             };
             // get_plugin_dependencies returns an ordered dependency list, already resolved.
             // insert the resolved dependency if not yet seen
@@ -142,24 +181,20 @@ impl Database {
                     Entry::Occupied(_) => (),
                 }
             }
-            // insert the target if not yet seen or if it is a local source package
+            // insert the target if not yet seen
             let name = pp.get_metadata().name.clone();
-            match packages_to_install.entry(name.clone()) {
-                Entry::Vacant(e) => {
-                    order.push(name.clone());
-                    e.insert(pp);
-                }
-                Entry::Occupied(mut e) => {
-                    if let PlannedPackage::Local(_) = pp {
-                        e.insert(pp);
-                    }
-                }
+            if let Entry::Vacant(e) = packages_to_install.entry(name.clone()) {
+                order.push(name);
+                e.insert(pp);
             }
         }
-        Ok(order
-            .into_iter()
-            .filter_map(|x| packages_to_install.remove(&x))
-            .collect())
+        DependencyResolutionResult {
+            packages: order
+                .into_iter()
+                .filter_map(|x| packages_to_install.remove(&x))
+                .collect(),
+            errors,
+        }
     }
 
     pub fn install(&mut self, force: bool, candidate: &Rpkg, webapp: &mut Webapp) -> Result<()> {
@@ -375,7 +410,7 @@ mod tests {
         dependency::{Dependencies, PluginDependency},
         plugin::{Metadata, SafePackageName},
         repo_index::Plugin,
-        versions::RudderVersion,
+        versions::{ArchiveVersion, RudderVersion},
     };
 
     /// The statuses, as the packaging would redirect them into its snapshot file.
@@ -611,31 +646,20 @@ mod tests {
         };
         let resolved = db
             .resolve_plugins_to_install(
-                vec![("rudder-plugin-a", None)],
+                vec![
+                    PlannedPackage::from_cli_arg("rudder-plugin-a", false, Some(&index), &webapp)
+                        .unwrap(),
+                ],
                 false,
                 Some(&index),
                 &webapp,
             )
-            .unwrap();
+            .packages;
         let expected = vec![
-            PlannedPackage::new(
-                PackageSource::from_str("rudder-plugin-b").unwrap(),
-                None,
-                false,
-                Some(&index),
-                &webapp,
-            )
-            .unwrap(),
-            PlannedPackage::new(
-                PackageSource::from_str("rudder-plugin-a").unwrap(),
-                None,
-                false,
-                Some(&index),
-                &webapp,
-            )
-            .unwrap(),
+            PlannedPackage::from_cli_arg("rudder-plugin-b", false, Some(&index), &webapp).unwrap(),
+            PlannedPackage::from_cli_arg("rudder-plugin-a", false, Some(&index), &webapp).unwrap(),
         ];
-        assert!(resolved == expected);
+        assert_eq!(resolved, expected);
     }
 
     #[test]
@@ -656,31 +680,20 @@ mod tests {
         };
         let resolved = db
             .resolve_plugins_to_install(
-                vec![("rudder-plugin-a", None)],
+                vec![
+                    PlannedPackage::from_cli_arg("rudder-plugin-a", false, Some(&index), &webapp)
+                        .unwrap(),
+                ],
                 false,
                 Some(&index),
                 &webapp,
             )
-            .unwrap();
+            .packages;
         let expected = vec![
-            PlannedPackage::new(
-                PackageSource::from_str("rudder-plugin-b").unwrap(),
-                None,
-                false,
-                Some(&index),
-                &webapp,
-            )
-            .unwrap(),
-            PlannedPackage::new(
-                PackageSource::from_str("rudder-plugin-a").unwrap(),
-                None,
-                false,
-                Some(&index),
-                &webapp,
-            )
-            .unwrap(),
+            PlannedPackage::from_cli_arg("rudder-plugin-b", false, Some(&index), &webapp).unwrap(),
+            PlannedPackage::from_cli_arg("rudder-plugin-a", false, Some(&index), &webapp).unwrap(),
         ];
-        assert!(resolved == expected);
+        assert_eq!(resolved, expected);
     }
 
     #[test]
@@ -725,31 +738,21 @@ mod tests {
         let rpkg_path = fake_rpkg(&dir, "rudder-plugin-b", &[]);
         let resolved = db
             .resolve_plugins_to_install(
-                vec![("rudder-plugin-a", None), (&rpkg_path, None)],
+                vec![
+                    PlannedPackage::from_cli_arg("rudder-plugin-a", false, Some(&index), &webapp)
+                        .unwrap(),
+                    PlannedPackage::from_cli_arg(&rpkg_path, false, Some(&index), &webapp).unwrap(),
+                ],
                 false,
                 Some(&index),
                 &webapp,
             )
-            .unwrap();
+            .packages;
         let expected = vec![
-            PlannedPackage::new(
-                PackageSource::from_str(&rpkg_path).unwrap(),
-                None,
-                false,
-                Some(&index),
-                &webapp,
-            )
-            .unwrap(),
-            PlannedPackage::new(
-                PackageSource::from_str("rudder-plugin-a").unwrap(),
-                None,
-                false,
-                Some(&index),
-                &webapp,
-            )
-            .unwrap(),
+            PlannedPackage::from_cli_arg(&rpkg_path, false, Some(&index), &webapp).unwrap(),
+            PlannedPackage::from_cli_arg("rudder-plugin-a", false, Some(&index), &webapp).unwrap(),
         ];
-        assert!(resolved == expected);
+        assert_eq!(resolved, expected);
     }
 
     #[test]
@@ -774,22 +777,40 @@ mod tests {
         };
         let resolved = db
             .resolve_plugins_to_install(
-                vec![("rudder-plugin-a", None)],
+                vec![
+                    PlannedPackage::from_cli_arg("rudder-plugin-a", false, Some(&index), &webapp)
+                        .unwrap(),
+                ],
                 false,
                 Some(&index),
                 &webapp,
             )
-            .unwrap();
+            .packages;
         let expected = vec![
-            PlannedPackage::new(
-                PackageSource::from_str("rudder-plugin-a").unwrap(),
-                None,
-                false,
-                Some(&index),
-                &webapp,
-            )
-            .unwrap(),
+            PlannedPackage::from_cli_arg("rudder-plugin-a", false, Some(&index), &webapp).unwrap(),
         ];
-        assert!(resolved == expected);
+        assert_eq!(resolved, expected);
+    }
+
+    #[test]
+    fn it_resolves_dependencies_between_local_packages_on_offline_install() {
+        fn local(name: &str, deps: Option<Vec<PluginDependency>>) -> PlannedPackage {
+            PlannedPackage::Local(archive::Rpkg {
+                path: PathBuf::from(format!("{name}-9.2.0-1.0.rpkg")),
+                metadata: create_plugin(name, deps).metadata,
+            })
+        }
+
+        let (db, webapp) = mock_db_and_webapp(HashMap::new());
+        let a = local(
+            "rudder-plugin-a",
+            Some(vec![PluginDependency::new("rudder-plugin-b")]),
+        );
+        let b = local("rudder-plugin-b", None);
+        // Offline: no index, b is only available as a local package
+        let resolved = db
+            .resolve_plugins_to_install(vec![a.clone(), b.clone()], false, None, &webapp)
+            .packages;
+        assert_eq!(resolved, vec![b, a]);
     }
 }
