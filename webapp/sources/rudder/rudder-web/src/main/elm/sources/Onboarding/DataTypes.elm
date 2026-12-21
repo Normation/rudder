@@ -11,7 +11,8 @@ type alias Model =
 
 
 type Tab
-    = Welcome
+    = Loading
+    | Welcome
     | ConfigureLicense AccountSettings
     | NoLicense
     | Offline
@@ -26,6 +27,8 @@ type alias AccountSettings =
 
 type Msg
     = ApiCall (Cmd Msg)
+    | GetSetupDone (Result Http.Error Bool)
+    | GetPluginsInit (Result Http.Error PluginMetadata)
     | SkipLicenseConfiguration
     | SetupDoneNoLicense (Result Http.Error Bool)
     | ChooseOnlineConfiguration
@@ -34,4 +37,4 @@ type Msg
     | UpdateAccountSettingsPassword String
     | SubmitLicenseCredentials
     | PostAccountSettings (Result Http.Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
-    | ApiGetPlugins (Result Http.Error PluginMetadata)
+    | GetPlugins (Result Http.Error PluginMetadata)

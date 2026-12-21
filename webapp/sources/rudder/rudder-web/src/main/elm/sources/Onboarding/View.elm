@@ -10,6 +10,9 @@ import Onboarding.PluginData exposing (LicenseGlobal, LicenseStatus(..), Plugin,
 view : Model -> Html Msg
 view model =
     case model.currentTab of
+        Loading ->
+            text ""
+
         Welcome ->
             viewWelcome
 
