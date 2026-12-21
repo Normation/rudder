@@ -71,10 +71,19 @@ object ScheduleWindows {
       current:    Option[ScheduleWindow]
   )
 
-  def findWindows(schedule: CampaignSchedule, t: Instant): PureResult[Windows] = {
+  def findWindows(schedule: CampaignSchedule, t: Instant, delay: Option[DelayUnit] = None): PureResult[Windows] = {
     schedule match {
       case OneShot(start, end) =>
-        val w = ScheduleWindow(start.toJavaInstant, end.toJavaInstant)
+        // a one shot is a single window: a delay just shifts it
+        val (s, e) = delay match {
+          case None    => (start, end)
+          case Some(d) =>
+            (
+              CampaignDateScheduler.shiftDelay(start, d, backwards = false),
+              CampaignDateScheduler.shiftDelay(end, d, backwards = false)
+            )
+        }
+        val w      = ScheduleWindow(s.toJavaInstant, e.toJavaInstant)
         if (w.start.isBefore(w.end)) {
           if (w.isClosedAt(t)) Right(Windows(Some(w), None))
           else if (w.contains(t)) Right(Windows(None, Some(w)))
@@ -104,7 +113,7 @@ object ScheduleWindows {
             Left(Inconsistency(s"Cannot compute schedule windows at ${t} for schedule ${schedule}: no convergence"))
           } else {
             // nextCampaignDate is still a Joda-Time API: bridge at that boundary only
-            CampaignDateScheduler.nextCampaignDate(schedule, from.toJodaDateTime) match {
+            CampaignDateScheduler.nextCampaignDate(schedule, from.toJodaDateTime, delay) match {
               case Left(err)                 => Left(err)
               case Right(None)               => Right(Windows(lastClosed, None))
               case Right(Some((start, end))) =>

@@ -41,6 +41,7 @@ import com.normation.cfclerk.domain.TechniqueVersionHelper
 import com.normation.inventory.domain.NodeId
 import com.normation.rudder.campaigns.CampaignId
 import com.normation.rudder.campaigns.Daily
+import com.normation.rudder.campaigns.DelayUnit
 import com.normation.rudder.campaigns.ScheduleTimeZone
 import com.normation.rudder.campaigns.Time
 import com.normation.rudder.domain.nodes.NodeState
@@ -104,9 +105,10 @@ class ScheduledDirectiveComplianceTest extends Specification {
   def schedule(
       enabled: Boolean = true,
       maxDate: Option[Instant] = Some(date(30, 0)),
-      os:      List[DirectiveScheduleOneShot] = Nil
+      os:      List[DirectiveScheduleOneShot] = Nil,
+      delay:   Option[DelayUnit] = None
   ): JsonDirectiveSchedule = {
-    JsonDirectiveSchedule(campaignId, enabled, maxDate, Daily(Time(4, 0), Time(6, 0), Some(ScheduleTimeZone("UTC"))), os)
+    JsonDirectiveSchedule(campaignId, enabled, maxDate, Daily(Time(4, 0), Time(6, 0), Some(ScheduleTimeZone("UTC"))), os, delay)
   }
 
   def expectedReports(
@@ -626,6 +628,27 @@ class ScheduledDirectiveComplianceTest extends Specification {
 
       (json must contain("\"os\"")) and
       (json.fromJson[JsonDirectiveSchedule] === Right(s))
+    }
+
+    "round trip with a delay" in {
+      val s    = schedule(delay = Some(DelayUnit.HourMinutes(1, 30)))
+      val json = s.toJson
+
+      (json must contain("\"unit\":\"hourMinutes\"")) and
+      (json.fromJson[JsonDirectiveSchedule] === Right(s))
+    }
+
+    "decode a schedule written before the delay field existed" in {
+      import zio.json.ast.Json
+
+      val s   = schedule()
+      val old = s.toJson.fromJson[Json].map {
+        case Json.Obj(fields) => Json.Obj(fields.filterNot(_._1 == "delay"))
+        case other            => other
+      }
+
+      (old.flatMap(_.toJson.fromJson[JsonDirectiveSchedule]) === Right(s)) and
+      (old.flatMap(_.toJson.fromJson[JsonDirectiveSchedule]).map(_.delay) === Right(None))
     }
   }
 

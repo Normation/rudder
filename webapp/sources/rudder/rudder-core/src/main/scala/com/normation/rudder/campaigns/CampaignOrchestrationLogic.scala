@@ -488,7 +488,7 @@ class DefaultCampaignOrchestrationEffects(
                               if (maxEventDate.isAfter(date)) maxEventDate else date
 
                           }
-          dates        <- CampaignDateScheduler.nextCampaignDate(campaign.info.schedule, lastEventDate).toIO
+          dates        <- CampaignDateScheduler.nextCampaignDate(campaign.info.schedule, lastEventDate, campaign.info.delay).toIO
         } yield {
           dates match {
             case Some((start, end)) =>

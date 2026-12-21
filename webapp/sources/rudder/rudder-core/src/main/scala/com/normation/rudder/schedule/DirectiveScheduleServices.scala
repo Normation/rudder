@@ -152,13 +152,18 @@ object DirectiveScheduleEvents {
    * Occurrence windows of the schedule starting from `from` (the window containing
    * `from`, if any, is included), limited to `maxCount` windows.
    */
-  def occurrencesFrom(schedule: CampaignSchedule, from: Instant, maxCount: Int): PureResult[List[ScheduleWindow]] = {
+  def occurrencesFrom(
+      schedule: CampaignSchedule,
+      from:     Instant,
+      maxCount: Int,
+      delay:    Option[DelayUnit] = None
+  ): PureResult[List[ScheduleWindow]] = {
     @tailrec
     def loop(cursor: Instant, acc: List[ScheduleWindow], remaining: Int): PureResult[List[ScheduleWindow]] = {
       if (remaining <= 0) Right(acc.reverse)
       else {
         // nextCampaignDate is still a Joda-Time API: bridge at that boundary only
-        CampaignDateScheduler.nextCampaignDate(schedule, cursor.toJodaDateTime) match {
+        CampaignDateScheduler.nextCampaignDate(schedule, cursor.toJodaDateTime, delay) match {
           case Left(err)                 => Left(err)
           case Right(None)               => Right(acc.reverse)
           case Right(Some((start, end))) =>
@@ -173,7 +178,7 @@ object DirectiveScheduleEvents {
       }
     }
 
-    ScheduleWindows.findWindows(schedule, from).flatMap { w =>
+    ScheduleWindows.findWindows(schedule, from, delay).flatMap { w =>
       w.current match {
         case Some(current) => loop(current.end, List(current), maxCount - 1)
         case None          => loop(from, Nil, maxCount)
@@ -185,8 +190,13 @@ object DirectiveScheduleEvents {
    * The occurrence windows we would generate now: cover the horizon, with at least
    * `minEvents` and at most `maxEvents` occurrences.
    */
-  def targetWindows(schedule: CampaignSchedule, now: Instant, bounds: ScheduleEventBounds): PureResult[List[ScheduleWindow]] = {
-    occurrencesFrom(schedule, now, bounds.maxEvents).map { occurrences =>
+  def targetWindows(
+      schedule: CampaignSchedule,
+      now:      Instant,
+      bounds:   ScheduleEventBounds,
+      delay:    Option[DelayUnit] = None
+  ): PureResult[List[ScheduleWindow]] = {
+    occurrencesFrom(schedule, now, bounds.maxEvents, delay).map { occurrences =>
       val horizonEnd = now.plus(bounds.horizonDays.toLong, ChronoUnit.DAYS)
       occurrences.zipWithIndex.takeWhile { case (w, i) => i < bounds.minEvents || w.start.isBefore(horizonEnd) }.map(_._1)
     }
@@ -337,7 +347,7 @@ class ScheduleManagementImpl(campaignRepo: CampaignRepository, bounds: ScheduleE
     } else {
       for {
         target <- DirectiveScheduleEvents
-                    .targetWindows(campaign.info.schedule, now, bounds)
+                    .targetWindows(campaign.info.schedule, now, bounds, campaign.info.delay)
                     .toIO
                     .chainError(s"Error when computing occurrence windows for directive schedule '${id.serialize}'")
         renew   = DirectiveScheduleEvents.needsRenewal(campaign.details.maxDate, target, now, bounds)

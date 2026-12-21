@@ -113,6 +113,7 @@ object DirectiveSchedule {
       .withFieldComputed(_.s, _.info.schedule)
       .withFieldComputed(_.d, _.details.maxDate)
       .withFieldComputed(_.os, _.details.oneShots)
+      .withFieldComputed(_.delay, _.info.delay)
       .buildTransformer
   }
 }
@@ -125,11 +126,12 @@ object DirectiveSchedule {
  */
 @jsonExplicitEmptyCollections(encoding = false, decoding = false)
 case class JsonDirectiveSchedule(
-    id: CampaignId,
-    e:  Boolean,                       // enabled == true <=> status == enabled, else false
-    d:  Option[Instant],               // max date up to which events were generated for that schedule
-    s:  CampaignSchedule,              // that's a complicated data format, keep it like that
-    os: List[DirectiveScheduleOneShot] // on-demand one shot windows ("run now")
+    id:    CampaignId,
+    e:     Boolean,                        // enabled == true <=> status == enabled, else false
+    d:     Option[Instant],                // max date up to which events were generated for that schedule
+    s:     CampaignSchedule,               // that's a complicated data format, keep it like that
+    os:    List[DirectiveScheduleOneShot], // on-demand one shot windows ("run now")
+    delay: Option[DelayUnit] = None        // delay applied to every recurrent window, as on the campaign
 ) derives JsonCodec
 
 /*

@@ -766,6 +766,168 @@ class CampaignSchedulerTest extends Specification {
     }
   }
 
+  "A delayed daily schedule" should {
+    val schedule    = Daily(Time(4, 0), Time(6, 0), Some(ScheduleTimeZone("UTC")))
+    val currentDate = DateTime.parse("2026-06-10T12:00:00Z")
+
+    "be shifted by a whole number of days" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, currentDate, Some(DelayUnit.Days(1)))
+      res must haveSchedule(
+        DateTime.parse("2026-06-11T04:00:00Z"),
+        DateTime.parse("2026-06-11T06:00:00Z")
+      )
+    }
+
+    "be shifted by an absolute duration" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, currentDate, Some(DelayUnit.HourMinutes(1, 30)))
+      res must haveSchedule(
+        DateTime.parse("2026-06-11T05:30:00Z"),
+        DateTime.parse("2026-06-11T07:30:00Z")
+      )
+    }
+
+    "map back to a window of the same day" in {
+      // at 2:00, the next undelayed window is the one of the 9th of june at 4:00: with a
+      // one day delay, that window is held on the 10th, still today
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, DateTime.parse("2026-06-10T02:00:00Z"), Some(DelayUnit.Days(1)))
+      res must haveSchedule(
+        DateTime.parse("2026-06-10T04:00:00Z"),
+        DateTime.parse("2026-06-10T06:00:00Z")
+      )
+    }
+  }
+
+  "A delayed weekly schedule" should {
+    // june 1st 2026 is a monday
+    val schedule    = WeeklySchedule(DayTime(Monday, 9, 0), DayTime(Monday, 13, 0), Some(ScheduleTimeZone("UTC")))
+    val currentDate = DateTime.parse("2026-06-10T12:00:00Z") // a wednesday
+
+    "move the window to the next day of the week" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, currentDate, Some(DelayUnit.Days(1)))
+      res must haveSchedule(
+        DateTime.parse("2026-06-16T09:00:00Z"),
+        DateTime.parse("2026-06-16T13:00:00Z")
+      )
+    }
+  }
+
+  "A delayed monthly schedule" should {
+    val schedule = MonthlySchedule(First, DayTime(Monday, 9, 0), DayTime(Monday, 13, 0), Some(ScheduleTimeZone("UTC")))
+
+    "be shifted to the window of the next month" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, DateTime.parse("2022-12-07T12:00:00Z"), Some(DelayUnit.Days(1)))
+      res must haveSchedule(
+        DateTime.parse("2023-01-03T09:00:00Z"),
+        DateTime.parse("2023-01-03T13:00:00Z")
+      )
+    }
+  }
+
+  "A window moved into the next month by the delay" should {
+    // the last monday of november 2026 is the 30th: with a 2 days delay, the window is
+    // held on the 2nd of december
+    val schedule = MonthlySchedule(Last, DayTime(Monday, 9, 0), DayTime(Monday, 13, 0), Some(ScheduleTimeZone("UTC")))
+    val delay    = Some(DelayUnit.Days(2))
+
+    "be found when called before the shifted date" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, DateTime.parse("2026-11-29T12:00:00Z"), delay)
+      res must haveSchedule(
+        DateTime.parse("2026-12-02T09:00:00Z"),
+        DateTime.parse("2026-12-02T13:00:00Z")
+      )
+    }
+
+    "still be found when called after the original date but before the shifted one" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, DateTime.parse("2026-12-01T12:00:00Z"), delay)
+      res must haveSchedule(
+        DateTime.parse("2026-12-02T09:00:00Z"),
+        DateTime.parse("2026-12-02T13:00:00Z")
+      )
+    }
+
+    "be gone once the shifted date is past, and the next month window used" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, DateTime.parse("2026-12-03T12:00:00Z"), delay)
+      res must haveSchedule(
+        DateTime.parse("2026-12-30T09:00:00Z"),
+        DateTime.parse("2026-12-30T13:00:00Z")
+      )
+    }
+  }
+
+  "An every N months schedule with a delay" should {
+    val schedule = NMonthlySchedule(First, DayTime(Monday, 9, 0), DayTime(Monday, 13, 0), Some(ScheduleTimeZone("UTC")), 3)
+
+    "count the frequency from the current date, as without delay" in {
+      // without delay, the 10th of december 2026 gives the first monday of march 2027
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, DateTime.parse("2026-12-10T12:00:00Z"), Some(DelayUnit.Days(1)))
+      res must haveSchedule(
+        DateTime.parse("2027-03-02T09:00:00Z"),
+        DateTime.parse("2027-03-02T13:00:00Z")
+      )
+    }
+
+    "count the frequency from the date the delay maps back to" in {
+      // the 1st of january 2027 is before the first monday of january: without delay it would
+      // give the 4th of january. With a 5 days delay, the reference date is the 27th of
+      // december 2026, after the first monday of december: 3 months more, so march 2027
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, DateTime.parse("2027-01-01T12:00:00Z"), Some(DelayUnit.Days(5)))
+      res must haveSchedule(
+        DateTime.parse("2027-03-06T09:00:00Z"),
+        DateTime.parse("2027-03-06T13:00:00Z")
+      )
+    }
+  }
+
+  "A delayed one shot schedule" should {
+    val oneShot = OneShot(DateTime.parse("2026-06-10T09:00:00Z"), DateTime.parse("2026-06-10T12:00:00Z"))
+
+    "be shifted by the delay" in {
+      val res = CampaignDateScheduler.nextCampaignDate(oneShot, DateTime.parse("2026-06-09T12:00:00Z"), Some(DelayUnit.Days(1)))
+      res must haveSchedule(
+        DateTime.parse("2026-06-11T09:00:00Z"),
+        DateTime.parse("2026-06-11T12:00:00Z")
+      )
+    }
+
+    "still be schedulable after its original end, while the shifted window is in the future" in {
+      val res = CampaignDateScheduler.nextCampaignDate(oneShot, DateTime.parse("2026-06-10T13:00:00Z"), Some(DelayUnit.Days(1)))
+      res must haveSchedule(
+        DateTime.parse("2026-06-11T09:00:00Z"),
+        DateTime.parse("2026-06-11T12:00:00Z")
+      )
+    }
+
+    "be gone once the shifted window is past" in {
+      val res = CampaignDateScheduler.nextCampaignDate(oneShot, DateTime.parse("2026-06-12T00:00:00Z"), Some(DelayUnit.Days(1)))
+      res must haveNoSchedule
+    }
+  }
+
+  "A delay across a DST switch" should {
+    // in Europe/Paris, clocks go forward on the 29th of march 2026
+    val paris       = DateTimeZone.forID("Europe/Paris")
+    val schedule    = Daily(Time(4, 0), Time(6, 0), Some(ScheduleTimeZone("Europe/Paris")))
+    val currentDate = new DateTime(2026, 3, 28, 12, 0, paris)
+
+    "preserve the local time when delaying in days" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, currentDate, Some(DelayUnit.Days(1)))
+      // the window is still at 4:00 local time, but on the CEST offset
+      res must haveSchedule(
+        new DateTime(2026, 3, 29, 4, 0, paris),
+        new DateTime(2026, 3, 29, 6, 0, paris)
+      )
+    }
+
+    "apply an absolute duration when delaying in hours" in {
+      val res = CampaignDateScheduler.nextCampaignDate(schedule, currentDate, Some(DelayUnit.HourMinutes(24, 0)))
+      // 24 absolute hours from the 4:00 CET window land on 5:00 CEST local time
+      res must haveSchedule(
+        new DateTime(2026, 3, 29, 5, 0, paris),
+        new DateTime(2026, 3, 29, 7, 0, paris)
+      )
+    }
+  }
+
   // we need to compare ISO date time strings, specs2 seems to not detect equality with the timezone setup for each test
   private val format = ISODateTimeFormat.dateTime()
 

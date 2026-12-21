@@ -197,4 +197,119 @@ class ScheduleWindowsTest extends Specification {
       )
     }
   }
+
+  "a daily schedule with a delay" should {
+    // the daily window is 4:00-6:00 UTC, so with a 1 hour delay it is held on 5:00-7:00.
+    // a whole-day delay would be a no-op here: daily windows repeat every day, so shifting
+    // the reference back and the result forward by N days cancels out.
+    val daily = Daily(Time(4, 0), Time(6, 0), utc)
+    val delay = Some(DelayUnit.HourMinutes(1, 0))
+
+    "have the delayed window as current" in {
+      ScheduleWindows.findWindows(daily, date(10, 6), delay) must beRight(
+        Windows(
+          Some(ScheduleWindow(date(9, 5), date(9, 7))),
+          Some(ScheduleWindow(date(10, 5), date(10, 7)))
+        )
+      )
+    }
+
+    "have no current window before the delayed one" in {
+      ScheduleWindows.findWindows(daily, date(10, 3), delay) must beRight(
+        Windows(Some(ScheduleWindow(date(9, 5), date(9, 7))), None)
+      )
+    }
+  }
+
+  "a weekly schedule with a delay" should {
+    // mondays 9:00-13:00 UTC: with a 1 day delay the windows are held on tuesdays
+    val weekly = WeeklySchedule(DayTime(Monday, 9, 0), DayTime(Monday, 13, 0), utc)
+    val delay  = Some(DelayUnit.Days(1))
+
+    "have the delayed window as last closed" in {
+      // june 10th is a wednesday: the last delayed window was the tuesday 9:00-13:00
+      ScheduleWindows.findWindows(weekly, date(10, 12), delay) must beRight(
+        Windows(Some(ScheduleWindow(date(9, 9), date(9, 13))), None)
+      )
+    }
+
+    "have the delayed window as current" in {
+      // june 9th is a tuesday, at noon: inside the delayed window
+      ScheduleWindows.findWindows(weekly, date(9, 12), delay) must beRight(
+        Windows(
+          Some(ScheduleWindow(date(2, 9), date(2, 13))),
+          Some(ScheduleWindow(date(9, 9), date(9, 13)))
+        )
+      )
+    }
+  }
+
+  "a monthly schedule with a delay" should {
+    // first monday 9:00-13:00 UTC, with a 2 days delay: windows on the 3rd of the month
+    val monthly = MonthlySchedule(First, DayTime(Monday, 9, 0), DayTime(Monday, 13, 0), utc)
+    val delay   = Some(DelayUnit.Days(2))
+
+    "have the delayed window as last closed" in {
+      // june 4th: the delayed window was the 3rd (first monday of june + 2 days)
+      ScheduleWindows.findWindows(monthly, date(4, 12), delay) must beRight(
+        Windows(Some(ScheduleWindow(date(3, 9), date(3, 13))), None)
+      )
+    }
+  }
+
+  "a one shot schedule with a delay" should {
+    val oneShot = OneShot(date(10, 4).toJodaDateTime, date(10, 6).toJodaDateTime)
+    val delay   = Some(DelayUnit.Days(1))
+
+    "have no window before the shifted one" in {
+      ScheduleWindows.findWindows(oneShot, date(10, 12), delay) must beRight(Windows(None, None))
+    }
+
+    "be current during the shifted window" in {
+      ScheduleWindows.findWindows(oneShot, date(11, 5), delay) must beRight(
+        Windows(None, Some(ScheduleWindow(date(11, 4), date(11, 6))))
+      )
+    }
+
+    "be last closed after the shifted window" in {
+      ScheduleWindows.findWindows(oneShot, date(12, 12), delay) must beRight(
+        Windows(Some(ScheduleWindow(date(11, 4), date(11, 6))), None)
+      )
+    }
+
+    "not be current where the undelayed window would be" in {
+      ScheduleWindows.findWindows(oneShot, date(10, 5), delay) must beRight(Windows(None, None))
+    }
+  }
+
+  "a delay across a DST switch" should {
+    // in Europe/Paris, clocks go forward on the 29th of march 2026 (02:00 CET -> 03:00 CEST)
+    val paris = Daily(Time(4, 0), Time(6, 0), Some(ScheduleTimeZone("Europe/Paris")))
+
+    def utcDate(month: Int, day: Int, hour: Int, minute: Int = 0): Instant = {
+      OffsetDateTime.of(2026, month, day, hour, minute, 0, 0, ZoneOffset.UTC).toInstant
+    }
+
+    "preserve local time when delaying in days" in {
+      // the window of the 28th of march 4:00-6:00 CET (3:00-5:00 UTC) delayed by 1 day is
+      // held on the 29th at 4:00 local time: 2:00-4:00 UTC once the clocks went forward
+      ScheduleWindows.findWindows(paris, utcDate(3, 29, 3), Some(DelayUnit.Days(1))) must beRight(
+        Windows(
+          Some(ScheduleWindow(utcDate(3, 28, 3), utcDate(3, 28, 5))),
+          Some(ScheduleWindow(utcDate(3, 29, 2), utcDate(3, 29, 4)))
+        )
+      )
+    }
+
+    "apply an absolute duration when delaying in hours" in {
+      // 24 absolute hours from the 28th of march 4:00-6:00 CET window land on the 29th at
+      // 5:00-7:00 local time: 3:00-5:00 UTC
+      ScheduleWindows.findWindows(paris, utcDate(3, 29, 4), Some(DelayUnit.HourMinutes(24, 0))) must beRight(
+        Windows(
+          Some(ScheduleWindow(utcDate(3, 28, 3), utcDate(3, 28, 5))),
+          Some(ScheduleWindow(utcDate(3, 29, 3), utcDate(3, 29, 5)))
+        )
+      )
+    }
+  }
 }

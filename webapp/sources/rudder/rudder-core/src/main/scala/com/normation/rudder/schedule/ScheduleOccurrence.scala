@@ -86,7 +86,7 @@ object ScheduleOccurrences {
    * and still get the on-demand occurrences.
    */
   def recurrentWindows(schedule: JsonDirectiveSchedule, t: Instant): PureResult[Option[ScheduleWindows.Windows]] = {
-    if (schedule.e) ScheduleWindows.findWindows(schedule.s, t).map(Some(_))
+    if (schedule.e) ScheduleWindows.findWindows(schedule.s, t, schedule.delay).map(Some(_))
     else Right(None)
   }
 
