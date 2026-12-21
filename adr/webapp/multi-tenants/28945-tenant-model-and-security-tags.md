@@ -29,7 +29,8 @@ A *tenant* is an arbitrary segmentation identifier (ascii-alnum + `-`/`_`). Two 
   admin-only.
 * `Open`: visible to everyone whatever their grant - used for library/shared roots that all tenants must see.
   (Superseded: `Open` was split in `open-ro` and `open-rw`, see
-  [library objects and the two open tags](29807-library-objects-and-the-two-open-tags.md).)
+  [library objects and the two open tags](29807-library-objects-and-the-two-open-tags.md), then `open-rw`
+  was removed, see [remove the `open-rw` tag](30448-remove-the-open-rw-tag.md).)
 
 **Actor side - `TenantAccessGrant`**:
 

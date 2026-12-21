@@ -64,7 +64,8 @@ of each token separately. Token renewal is also easier when they are only used f
 With the `multi-tenants` plugin, nodes and configuration objects are split between tenants:
 
 * Each object carries a security tag, returned in its `security` field: absent when the object is reserved to accounts with
-  access to all tenants, a list of tenants, or `open-ro` / `open-rw` for an object visible by every account.
+  access to all tenants, a list of tenants, or `open-ro` for an object visible by every account and changed by accounts
+  with access to all tenants only. `open-rw`, removed in 9.2.3, is still accepted in requests and read as `open-ro`.
 * Each account has access to a set of tenants, in read only or read and write (see the `tenants` field of API accounts).
   User tokens have the tenants of their user.
 

@@ -261,8 +261,8 @@ object TenantAccessGrant {
         case None => false
         case g: ByTenants =>
           tag match {
-            case Some(SecurityTag.OpenRo) => false
-            case _                        => g.canSee(tag)
+            case Some(_: SecurityTag.Open) => false
+            case _                         => g.canSee(tag)
           }
       }
     }

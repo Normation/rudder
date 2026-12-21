@@ -300,24 +300,21 @@ impl Default for Technique {
 
 /// Tenant scoping of a technique, the same notion as on any other Rudder configuration object.
 ///
-/// In `technique.yml` it is written either as one of the two open literals or as an explicit tenant
-/// list:
+/// In `technique.yml` it is written either as the open literal or as an explicit tenant list:
 ///
 /// ```yaml
 /// # every tenant may use the technique, read-only but for admin
 /// security: open-ro
-/// # every tenant may use and change it
-/// security: open-rw
 /// # or a list of tenants:
 /// security:
 ///   tenants: [zoneA, zoneB]
 /// ```
 ///
-/// Absent means "no tag", which Rudder reads as admin-only. The tag is forwarded as-is to `metadata.xml`
+/// Absent means "no tag", which Rudder reads as admin-only. The tag is forwarded to `metadata.xml`
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum SecurityTag {
-    /// `security: open-ro` or `security: open-rw`
+    /// `security: open-ro`
     Open(OpenTag),
     /// `security: { tenants: [...] }`
     ByTenants { tenants: Vec<String> },
@@ -328,9 +325,10 @@ pub enum OpenTag {
     /// everybody uses it, an administrator maintains it
     #[serde(rename = "open-ro")]
     OpenRo,
-    /// everybody uses it and anybody who may write at all may change it
+    /// `open-rw`, removed in Rudder 9.2.3 (ADR 30448): still read so that techniques written before
+    /// keep compiling, and replaced by `OpenRo` with a warning when the technique is read
     #[serde(rename = "open-rw")]
-    OpenRw,
+    LegacyOpenRw,
 }
 
 /// A Rudder technique (based on methods and/or modules)
@@ -970,7 +968,9 @@ mod tests {
 
     use pretty_assertions::assert_eq;
 
-    use crate::ir::technique::{DeserItem, ForeachContext, ForeachResolvedState, Id, Parameter};
+    use crate::ir::technique::{
+        DeserItem, ForeachContext, ForeachResolvedState, Id, OpenTag, Parameter, SecurityTag,
+    };
 
     #[test]
     fn it_parses_parameters() {
@@ -1104,5 +1104,17 @@ mod tests {
             },
         ];
         assert_eq!(expected, simple_method.resolve_loop(vec![], None).unwrap());
+    }
+
+    #[test]
+    fn it_reads_the_legacy_open_rw_tag() {
+        assert_eq!(
+            serde_yaml::from_str::<SecurityTag>("open-ro").unwrap(),
+            SecurityTag::Open(OpenTag::OpenRo)
+        );
+        assert_eq!(
+            serde_yaml::from_str::<SecurityTag>("open-rw").unwrap(),
+            SecurityTag::Open(OpenTag::LegacyOpenRw)
+        );
     }
 }

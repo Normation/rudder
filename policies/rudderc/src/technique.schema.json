@@ -518,8 +518,8 @@
     },
     "security": {
       "title": "security",
-      "description": "Tenant scoping of the technique: open-ro to let every tenant use it while only an administrator changes it, open-rw to let anyone who may write change it too, or an explicit tenant list. Absent means admin-only.",
-      "markdownDescription": "```Optional```\n\nTenant scoping of the technique: `open-ro` to let every tenant use it while only an administrator changes it, `open-rw` to let anyone who may write change it too, or an explicit tenant list. Absent means admin-only.",
+      "description": "Tenant scoping of the technique: open-ro to let every tenant use it while only an administrator changes it, or an explicit tenant list. Absent means admin-only. open-rw is deprecated: removed in Rudder 9.2.3, it is compiled as open-ro.",
+      "markdownDescription": "```Optional```\n\nTenant scoping of the technique: `open-ro` to let every tenant use it while only an administrator changes it, or an explicit tenant list. Absent means admin-only. `open-rw` is deprecated: removed in Rudder 9.2.3, it is compiled as `open-ro`.",
       "oneOf": [
         {
           "type": "string",

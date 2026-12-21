@@ -1,6 +1,6 @@
 # Library objects: `open` becomes `open-ro` and `open-rw`
 
-* Status: accepted
+* Status: accepted, `open-rw` removed by [ADR 30448](30448-remove-the-open-rw-tag.md)
 * Deciders: FAR
 * Date: 2026-09-25
 
@@ -17,7 +17,7 @@ The broader "modifiable by anyone" meaning can be kept for example to build a te
 `SecurityTag.Open` is split in two values, and `canWrite` is separated from `canSee`.
 
 * `OpenRo`, serialized `open-ro`: everybody sees and uses the object, only an administrator (all-tenants grant) changes it. This is the library tag, exposed as `SecurityTag.LIBRARY_SECURITY_TAG`.
-* `OpenRw`, serialized `open-rw`: everybody sees the object and anybody with a write grant may change it. 
+* `OpenRw`, serialized `open-rw`: everybody sees the object and anybody with a write grant may change it. (Removed, see [ADR 30448](30448-remove-the-open-rw-tag.md).)
 * `canSee` is unchanged: both open tags are visible to every actor, including one with no grant at all.
 * `canWrite(tag)` is no longer `restrictToWrite.canSee(tag)`: for a `ByTenants` actor, `OpenRo` is not writable. `canModify(obj)` is `canWrite(obj.security)`, and every write path goes through it.
 

@@ -245,13 +245,11 @@ struct Technique {
     sections: Sections,
 }
 
-/// The tenant tag serialization compatible with webapp: either `open-ro`, `open-rw` or a list of `tenant` elements.
+/// The tenant tag serialization compatible with webapp: either `open-ro` or a list of `tenant` elements.
 #[derive(Debug, PartialEq, Serialize)]
 struct Security {
     #[serde(rename = "open-ro", skip_serializing_if = "Option::is_none")]
     open_ro: Option<Empty>,
-    #[serde(rename = "open-rw", skip_serializing_if = "Option::is_none")]
-    open_rw: Option<Empty>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tenants: Option<Tenants>,
 }
@@ -273,19 +271,15 @@ struct Tenant {
 impl From<ir::technique::SecurityTag> for Security {
     fn from(tag: ir::technique::SecurityTag) -> Self {
         match tag {
-            ir::technique::SecurityTag::Open(ir::technique::OpenTag::OpenRo) => Security {
+            // `read_technique` already replaced the legacy `open-rw`, mapped here too for any other caller
+            ir::technique::SecurityTag::Open(
+                ir::technique::OpenTag::OpenRo | ir::technique::OpenTag::LegacyOpenRw,
+            ) => Security {
                 open_ro: Some(Empty {}),
-                open_rw: None,
-                tenants: None,
-            },
-            ir::technique::SecurityTag::Open(ir::technique::OpenTag::OpenRw) => Security {
-                open_ro: None,
-                open_rw: Some(Empty {}),
                 tenants: None,
             },
             ir::technique::SecurityTag::ByTenants { tenants } => Security {
                 open_ro: None,
-                open_rw: None,
                 tenants: Some(Tenants {
                     tenant: tenants.into_iter().map(|id| Tenant { id }).collect(),
                 }),
@@ -658,17 +652,15 @@ mod tests {
             )),
             Security {
                 open_ro: Some(Empty {}),
-                open_rw: None,
                 tenants: None,
             }
         );
         assert_eq!(
             Security::from(ir::technique::SecurityTag::Open(
-                ir::technique::OpenTag::OpenRw
+                ir::technique::OpenTag::LegacyOpenRw
             )),
             Security {
-                open_ro: None,
-                open_rw: Some(Empty {}),
+                open_ro: Some(Empty {}),
                 tenants: None,
             }
         );
@@ -678,7 +670,6 @@ mod tests {
             }),
             Security {
                 open_ro: None,
-                open_rw: None,
                 tenants: Some(Tenants {
                     tenant: vec![
                         Tenant {
