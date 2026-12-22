@@ -3584,6 +3584,7 @@ object RudderConfigInit {
 
       val composedManager = new ComposedNewNodeManager[Unit](
         nodeFactRepository,
+        tenantCheckLogic,
         unitAcceptors,
         unitRefusors,
         hooksRunner

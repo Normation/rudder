@@ -68,6 +68,7 @@ import com.normation.rudder.score.SystemUpdateScoreEvent
 import com.normation.rudder.services.queries.QueryProcessor
 import com.normation.rudder.tenants.ChangeContext
 import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.tenants.TenantCheckLogic
 import com.normation.zio.*
 import com.softwaremill.quicklens.*
 import zio.*
@@ -280,10 +281,11 @@ trait UnitCheckAcceptInventory {
 }
 
 class ComposedNewNodeManager[A](
-    nodeFactRepo:  NodeFactRepository,
-    unitAcceptors: Seq[UnitCheckAcceptInventory],
-    unitRefusors:  Seq[UnitRefuseInventory],
-    hooksRunner:   NewNodeManagerHooks
+    nodeFactRepo:     NodeFactRepository,
+    tenantCheckLogic: TenantCheckLogic,
+    unitAcceptors:    Seq[UnitCheckAcceptInventory],
+    unitRefusors:     Seq[UnitRefuseInventory],
+    hooksRunner:      NewNodeManagerHooks
 ) {
   ////////////////////////////////////////////////////////////////////////////////////
   ////////////////////////////////////// Refuse //////////////////////////////////////
@@ -306,13 +308,12 @@ class ComposedNewNodeManager[A](
 
   def refuse(id: NodeId)(implicit cc: ChangeContext): IOResult[CoreNodeFact] = {
     for {
-      cnf <-
-        nodeFactRepo
-          .get(id)(using cc.toQC, SelectNodeStatus.Pending)
-          .notOptional(s"Node with id '${id.value}' was not found in pending nodes")
-      _   <- refuseOne(cnf)
-      _   <- nodeFactRepo.delete(id)
-    } yield cnf
+      // refusing deletes the node: the tenant law is decided before the refusal steps change its groups
+      decision <- tenantCheckLogic
+                    .decideDelete((qc: QueryContext) ?=> nodeFactRepo.get(id)(using qc, SelectNodeStatus.Pending))
+                    .notOptional(s"Node with id '${id.value}' was not found in pending nodes")
+      _        <- decision.run(cnf => refuseOne(cnf) *> nodeFactRepo.delete(id).unit)
+    } yield decision.value
   }
 
   def refuseAll(ids: Seq[NodeId])(implicit cc: ChangeContext): IOResult[Seq[CoreNodeFact]] = {

@@ -36,6 +36,7 @@
 
 package com.normation.rudder.services.nodes
 
+import com.normation.errors.IOResult
 import com.normation.eventlog.EventActor
 import com.normation.inventory.domain.InventoryStatus
 import com.normation.inventory.domain.NodeId
@@ -101,6 +102,30 @@ class RemoveNodeTenantTest extends Specification {
       val res = mockNodes.removeNodeService.removeNodePure(node)(using zoneB).either.runNow
       (res.map(_.map(_.id)) must beRight(Some(node))) and (exists(node) must beFalse) and
       (cleanedUp.get.runNow must beEqualTo(List(node)))
+    }
+  }
+
+  "A pending node refusal" should {
+    val pending  = MockNodes.pendingNode1.id
+    mockNodes.nodeFactRepo.setSecurityTag(pending, Some(SecurityTag.ByTenants(Chunk(TenantId("zoneB")))))(using admin).runNow
+    // the nodes the refusal steps (group clean-up) ran for
+    val refused  = Ref.make(List.empty[NodeId]).runNow
+    val recorder = new UnitRefuseInventory {
+      override def name: String = "record"
+      override def refuseOne(cnf: CoreNodeFact)(implicit cc: ChangeContext): IOResult[Unit] = refused.update(cnf.id :: _)
+    }
+    // the hooks only run on acceptation
+    val manager  = new ComposedNewNodeManager[Unit](mockNodes.nodeFactRepo, mockTenants.checkTenant, Nil, List(recorder), null)
+
+    "be refused to an actor with a read-only access to the node's tenant, before the refusal steps" in {
+      val res = manager.refuse(pending)(using zoneBr).either.runNow
+      (res must beLeft) and (exists(pending) must beTrue) and (refused.get.runNow must beEmpty)
+    }
+
+    "refuse the node for an actor who can write the node's tenant" in {
+      val res = manager.refuse(pending)(using zoneB).either.runNow
+      (res.map(_.id) must beRight(pending)) and (exists(pending) must beFalse) and
+      (refused.get.runNow must beEqualTo(List(pending)))
     }
   }
 }
