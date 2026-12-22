@@ -40,6 +40,7 @@ package com.normation.rudder.repository.ldap
 import org.junit.runner.*
 import org.specs2.mutable.*
 import org.specs2.runner.*
+import scala.util.Using
 import scala.util.matching.Regex
 
 /**
@@ -54,12 +55,11 @@ class CheckNormationOidTest extends Specification {
 
   val regex: Regex = """.*objectIdentifier NormationOID 1.3.6.1.4.1.35061.*""".r
 
-  // toURI is needed for https://issues.rudder.io/issues/19186
-  val rudderSchemaFile: String = this.getClass.getClassLoader.getResource("ldap/rudder.schema").toURI.getPath
-
   "Normation OID" should {
 
-    val oidLine = scala.io.Source.fromFile(rudderSchemaFile).getLines().find(l => regex.pattern.matcher(l).matches)
+    val oidLine = Using.resource(scala.io.Source.fromResource("ldap/rudder.schema")) { source =>
+      source.getLines().find(l => regex.pattern.matcher(l).matches)
+    }
 
     "exists in rudder.schema" in {
       oidLine.isDefined === true

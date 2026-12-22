@@ -84,6 +84,7 @@ import com.normation.zio.*
 import com.unboundid.ldap.listener.InMemoryDirectoryServer
 import com.unboundid.ldap.sdk.DN
 import java.io
+import java.net.URL
 import java.time.Instant
 import org.eclipse.jgit.lib.PersonIdent
 import zio.*
@@ -99,12 +100,9 @@ import zio.syntax.*
  */
 trait SetupLdapRepositories {
 
-  lazy val bootstrapLDIFs: List[String] = {
-    ("ldap/bootstrap.ldif" :: "ldap-data/technique-library-data.ldif" :: "ldap-data/inventory-sample-data.ldif" :: "ldap-data/rule-category-data.ldif" :: Nil) map {
-      name =>
-        // toURI is needed for https://issues.rudder.io/issues/19186
-        this.getClass.getClassLoader.getResource(name).toURI.getPath
-    }
+  lazy val bootstrapLDIFs: List[URL] = {
+    ("ldap/bootstrap.ldif" :: "ldap-data/technique-library-data.ldif" :: "ldap-data/inventory-sample-data.ldif" :: "ldap-data/rule-category-data.ldif" :: Nil)
+      .map(InMemoryDsConnectionProvider.classpathResource(classOf[SetupLdapRepositories].getClassLoader))
   }
 
   lazy val ldap: InMemoryDsConnectionProvider[RoLDAPConnection & RwLDAPConnection] = {
