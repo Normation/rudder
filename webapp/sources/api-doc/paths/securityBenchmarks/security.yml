@@ -29,7 +29,6 @@ post:
                 - type: string
                   enum:
                     - open-ro
-                    - open-rw
                 - type: object
                   required:
                     - tenants

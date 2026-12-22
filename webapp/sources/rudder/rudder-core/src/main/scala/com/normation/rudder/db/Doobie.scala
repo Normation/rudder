@@ -312,7 +312,7 @@ object Doobie {
 
   /*
    * Serialisation of security tag in json using the standard SecurityTag JSON serialization:
-   * `"open-ro"`, `"open-rw"` or `{"tenants":[...]}`), combined with doobie's automatic Option handling:
+   * `"open-ro"` or `{"tenants":[...]}`), combined with doobie's automatic Option handling:
    * a SQL NULL maps to `None` ("no tag / admin-only" / before 9.2).
    *
    * An unreadable value falls back to the empty-tenants tag, ie administrators only. `parseJsonValue` logs

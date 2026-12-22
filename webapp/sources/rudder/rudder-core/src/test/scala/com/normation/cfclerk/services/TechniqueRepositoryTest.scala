@@ -462,6 +462,13 @@ class TechniqueRepositoryTest extends Specification with Loggable with AfterAll 
       "Shared technique",
       system = false,
       yaml = false,
+      security = "<security><open-ro /></security>"
+    )
+    createTechnique(
+      "legacyRwTechnique/1.0",
+      "Technique written by 9.2.0 to 9.2.2",
+      system = false,
+      yaml = false,
       security = "<security><open-rw /></security>"
     )
     createTechnique(
@@ -473,7 +480,9 @@ class TechniqueRepositoryTest extends Specification with Loggable with AfterAll 
     )
     fsRepos.update()
 
-    (securityOf("sharedTechnique") must beEqualTo(Some(SecurityTag.OpenRw))) and
+    (securityOf("sharedTechnique") must beEqualTo(Some(SecurityTag.OpenRo))) and
+    // the removed `open-rw` reads as `open-ro` (ADR 30448)
+    (securityOf("legacyRwTechnique") must beEqualTo(Some(SecurityTag.OpenRo))) and
     (securityOf("scopedTechnique") must beEqualTo(
       Some(SecurityTag.ByTenants(Chunk(TenantId("zoneA"), TenantId("zoneB"))))
     ))

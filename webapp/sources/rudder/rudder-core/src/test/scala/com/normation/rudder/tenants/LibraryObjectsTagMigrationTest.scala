@@ -68,13 +68,16 @@ class LibraryObjectsTagMigrationTest extends Specification with SetupLdapReposit
     } yield SecurityTag.parseLdapValue(e.flatMap(_(A_SECURITY_TAG)), dn.toString)).runNow
   }
 
-  private def setTag(dn: DN, tag: Option[SecurityTag]): Unit = {
+  private def setTag(dn: DN, tag: Option[SecurityTag]): Unit = setLdapValue(dn, tag.map(SecurityTag.toLdapValue))
+
+  // the raw attribute value, to store what an older Rudder wrote
+  private def setLdapValue(dn: DN, value: Option[String]): Unit = {
     (for {
       con <- ldap
       e   <- con.get(dn).notOptional(s"missing test entry '${dn.toString}'")
-      _    = tag match {
+      _    = value match {
                case None    => e.deleteAttribute(A_SECURITY_TAG)
-               case Some(t) => e.resetValuesTo(A_SECURITY_TAG, SecurityTag.toLdapValue(t))
+               case Some(v) => e.resetValuesTo(A_SECURITY_TAG, v)
              }
       // the attribute is gone from the entry, so the save has to be told to drop it in the directory too
       _   <- con.save(e, removeMissingAttributes = true)
@@ -115,10 +118,11 @@ class LibraryObjectsTagMigrationTest extends Specification with SetupLdapReposit
       migration.migrate().runNow must beEqualTo(0)
     }
 
-    "be tagged whatever the open form they had before" in {
+    // `open-rw` (9.2.0 to 9.2.2) reads as `open-ro`, so there is nothing to rewrite
+    "be left alone when they carry the legacy `open-rw`" in {
       val dn = rudderDit.GROUP.dn
-      setTag(dn, Some(SecurityTag.OpenRw))
-      (migration.migrate().runNow must beEqualTo(1)) and
+      setLdapValue(dn, Some("open-rw"))
+      (migration.migrate().runNow must beEqualTo(0)) and
       (tagOf(dn) must beSome(SecurityTag.OpenRo: SecurityTag))
     }
   }

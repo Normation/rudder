@@ -93,13 +93,11 @@ object SecurityTag {
   final case class ByTenants(tenants: Chunk[TenantId]) extends SecurityTag
 
   /*
-   * Visible to everybody. The two cases differ only on who may write, so visibility decisions match on
-   * `_: Open` and only `canWrite` and `join` name the case. `kind` is the serialized word.
+   * Visible to everybody, changeable by administrators only. `kind` is the serialized word.
    */
   sealed trait Open(val kind: String) extends SecurityTag
 
   object OpenRo extends Open("open-ro")
-  object OpenRw extends Open("open-rw")
 
   def empty: SecurityTag = SecurityTag.ByTenants(Chunk.empty)
 
@@ -112,18 +110,23 @@ object SecurityTag {
 
   given codecByTenants: JsonCodec[ByTenants] = DeriveJsonCodec.gen
 
-  // the legacy open that was used during 9.2 beta can still exist a bit. It is read as "open-ro" because it was the intent
-  private val OPEN_LEGACY = "open"
+  /*
+   * Legacy words read as `open-ro`, never written:
+   *   - `open`: 9.1 and 9.2 beta, before the split, whose intent was read-only;
+   *   - `open-rw`: 9.2.0 to 9.2.2, removed because an object any tenant changes runs on every tenant's nodes
+   *     (ADR 30448). Reading it as `open-ro` keeps the visibility and narrows the write to administrators.
+   */
+  private val OPEN_LEGACY    = "open"
+  private val OPEN_RW_LEGACY = "open-rw"
 
   private def parseOpen(value: String): Option[Open] = {
     value match {
-      case OpenRo.kind | OPEN_LEGACY => Some(OpenRo)
-      case OpenRw.kind               => Some(OpenRw)
-      case _                         => None
+      case OpenRo.kind | OPEN_LEGACY | OPEN_RW_LEGACY => Some(OpenRo)
+      case _                                          => None
     }
   }
 
-  private def expectedOpen: String = s"'${OpenRo.kind}' or '${OpenRw.kind}'"
+  private def expectedOpen: String = s"'${OpenRo.kind}'"
 
   // not a `given`: an open tag is only serialized as part of a `SecurityTag`
   private val codecOpen: JsonCodec[Open] = new JsonCodec[Open](
@@ -175,7 +178,7 @@ object SecurityTag {
 
   // Tag stored in a JSON document: `securitytag` jsonb column, `security` field of a serialized property.
   def parseJsonValue(value: Option[String], debugId: => String): Option[SecurityTag] = {
-    value.flatMap(v => parseOrWarn(v, debugId, s"""'"${OpenRo.kind}"' or '"${OpenRw.kind}"'"""))
+    value.flatMap(v => parseOrWarn(v, debugId, s"""'"${OpenRo.kind}"'"""))
   }
 
   /*
@@ -217,8 +220,8 @@ object SecurityTag {
 
     (xml \ "security" \ "tenants") match {
       case NodeSeq.Empty =>
-        // `<open/>` comes from 9.1
-        List(OpenRo.kind, OpenRw.kind, OPEN_LEGACY).find(nonEmpty).flatMap(parseOpen)
+        // `<open/>` comes from 9.1, `<open-rw/>` from 9.2.0 to 9.2.2
+        List(OpenRo.kind, OPEN_RW_LEGACY, OPEN_LEGACY).find(nonEmpty).flatMap(parseOpen)
       case ns            => Some(SecurityTag.ByTenants(Chunk.fromIterable((ns \ "tenant").flatMap(tenant))))
     }
   }
@@ -233,7 +236,7 @@ object SecurityTag {
   val LIBRARY_SECURITY_TAG: Option[SecurityTag] = Some(OpenRo)
 
   /*
-   * Visibility lattice. `None` (administrators only) is the bottom, the open tags are the top, a tenant
+   * Visibility lattice. `None` (administrators only) is the bottom, the open tag is the top, a tenant
    * list is above the lists it contains. Two disjoint tenant lists are not comparable.
    *
    * `isWiderOrEqual(a, b)` reads "everything `b` shows, `a` shows too". Backs the monotonic-growth law
@@ -243,8 +246,8 @@ object SecurityTag {
   def isWiderOrEqual(a: Option[SecurityTag], b: Option[SecurityTag]): Boolean = {
     (a, b) match {
       case (x, y) if x == y                           => true
-      case (Some(OpenRo | OpenRw), _)                 => true
-      case (_, Some(OpenRo | OpenRw))                 => false
+      case (Some(_: Open), _)                         => true
+      case (_, Some(_: Open))                         => false
       case (_, None)                                  => true
       case (None, _)                                  => false
       case (Some(ByTenants(as)), Some(ByTenants(bs))) => bs.toSet.subsetOf(as.toSet)
@@ -253,15 +256,14 @@ object SecurityTag {
 
   /*
    * Narrowest tag showing everything both show. Used where an object inherits from several sources: an
-   * active technique covers every version of its technique, each declaring its own tag. Two open tags are
-   * equally visible, so the narrower write wins.
+   * active technique covers every version of its technique, each declaring its own tag.
    */
   def join(a: Option[SecurityTag], b: Option[SecurityTag]): Option[SecurityTag] = {
     (a, b) match {
       case (None, x)                                  => x
       case (x, None)                                  => x
-      case (Some(OpenRo), _) | (_, Some(OpenRo))      => Some(OpenRo)
-      case (Some(OpenRw), _) | (_, Some(OpenRw))      => Some(OpenRw)
+      case (Some(o: Open), _)                         => Some(o)
+      case (_, Some(o: Open))                         => Some(o)
       case (Some(ByTenants(as)), Some(ByTenants(bs))) => Some(ByTenants(as ++ bs.filterNot(as.contains)))
     }
   }

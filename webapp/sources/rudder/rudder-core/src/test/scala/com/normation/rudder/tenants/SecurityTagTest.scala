@@ -48,7 +48,8 @@ import zio.json.*
  * `securityTag` LDAP attribute, XML for git archives and technique metadata - and the visibility lattice
  * the monotonic-growth law is built on.
  *
- * The 9.1 `open` tag was split in `open-ro` and `open-rw`, and reads as `open-ro`.
+ * `open-ro` is the only open tag. The legacy `open` (9.1, 9.2 beta) and `open-rw` (9.2.0 to 9.2.2, ADR 30448)
+ * read as `open-ro` in every form, and are never written.
  */
 @RunWith(classOf[JUnitRunner])
 class SecurityTagTest extends Specification {
@@ -59,20 +60,22 @@ class SecurityTagTest extends Specification {
   private def parse(s: String): Either[String, SecurityTag] = s.fromJson[SecurityTag]
 
   "JSON serialization" should {
-    "write the open tags as plain strings" in {
-      ((SecurityTag.OpenRo: SecurityTag).toJson must beEqualTo(""""open-ro"""")) and
-      ((SecurityTag.OpenRw: SecurityTag).toJson must beEqualTo(""""open-rw""""))
+    "write the open tag as a plain string" in {
+      (SecurityTag.OpenRo: SecurityTag).toJson must beEqualTo(""""open-ro"""")
     }
     "write a tenant list as an object" in {
       (zoneA: SecurityTag).toJson must beEqualTo("""{"tenants":["zoneA"]}""")
     }
     "round-trip every tag" in {
-      List[SecurityTag](SecurityTag.OpenRo, SecurityTag.OpenRw, zoneA, twoZones, SecurityTag.empty)
+      List[SecurityTag](SecurityTag.OpenRo, zoneA, twoZones, SecurityTag.empty)
         .map(t => parse(t.toJson) must beRight(t))
         .reduce(_ and _)
     }
     "read the 9.1 `open` tag as `open-ro`" in {
       parse(""""open"""") must beRight(SecurityTag.OpenRo: SecurityTag)
+    }
+    "read the removed `open-rw` tag as `open-ro`, in storage as in an API payload" in {
+      parse(""""open-rw"""") must beRight(SecurityTag.OpenRo: SecurityTag)
     }
     "reject an unknown string" in {
       parse(""""open-rx"""") must beLeft
@@ -83,11 +86,10 @@ class SecurityTagTest extends Specification {
   "the LDAP form of a tag" should {
     "write an open tag as the bare word and a tenant list as JSON" in {
       (SecurityTag.toLdapValue(SecurityTag.OpenRo) must beEqualTo("open-ro")) and
-      (SecurityTag.toLdapValue(SecurityTag.OpenRw) must beEqualTo("open-rw")) and
       (SecurityTag.toLdapValue(zoneA) must beEqualTo("""{"tenants":["zoneA"]}"""))
     }
     "round-trip every tag" in {
-      List[SecurityTag](SecurityTag.OpenRo, SecurityTag.OpenRw, zoneA, twoZones, SecurityTag.empty)
+      List[SecurityTag](SecurityTag.OpenRo, zoneA, twoZones, SecurityTag.empty)
         .map(t => SecurityTag.parseLdapValue(Some(SecurityTag.toLdapValue(t)), "test") must beSome(t))
         .reduce(_ and _)
     }
@@ -98,6 +100,10 @@ class SecurityTagTest extends Specification {
     }
     "read the legacy bare `open` as `open-ro`" in {
       SecurityTag.parseLdapValue(Some("open"), "test") must beSome(SecurityTag.OpenRo: SecurityTag)
+    }
+    "read the removed `open-rw`, bare or quoted, as `open-ro`" in {
+      (SecurityTag.parseLdapValue(Some("open-rw"), "test") must beSome(SecurityTag.OpenRo: SecurityTag)) and
+      (SecurityTag.parseLdapValue(Some(""""open-rw""""), "test") must beSome(SecurityTag.OpenRo: SecurityTag))
     }
     "ignore the surrounding whitespace an LDIF may carry" in {
       SecurityTag.parseLdapValue(Some(" open-ro "), "test") must beSome(SecurityTag.OpenRo: SecurityTag)
@@ -112,7 +118,7 @@ class SecurityTagTest extends Specification {
 
   "XML serialization" should {
     "round-trip every tag" in {
-      List[SecurityTag](SecurityTag.OpenRo, SecurityTag.OpenRw, zoneA, twoZones)
+      List[SecurityTag](SecurityTag.OpenRo, zoneA, twoZones)
         .map(t => SecurityTag.fromXml(<obj>{SecurityTag.toXml(Some(t))}</obj>) must beSome(t))
         .reduce(_ and _)
     }
@@ -123,22 +129,21 @@ class SecurityTagTest extends Specification {
     "read the 9.1 `<open/>` element as `open-ro`" in {
       SecurityTag.fromXml(<obj><security><open/></security></obj>) must beSome(SecurityTag.OpenRo: SecurityTag)
     }
+    "read the removed `<open-rw/>` element as `open-ro`" in {
+      SecurityTag.fromXml(<obj><security><open-rw/></security></obj>) must beSome(SecurityTag.OpenRo: SecurityTag)
+    }
   }
 
-  // `None` (administrators only) is the bottom, the open tags are the top, a tenant list is above the lists
+  // `None` (administrators only) is the bottom, the open tag is the top, a tenant list is above the lists
   // it contains. Two disjoint tenant lists are not comparable.
   "the visibility lattice" should {
-    "put both open tags above everything" in {
-      List(Some(zoneA: SecurityTag), Some(twoZones: SecurityTag), None).flatMap { t =>
-        List(SecurityTag.OpenRo, SecurityTag.OpenRw).map(o => SecurityTag.isWiderOrEqual(Some(o), t) must beTrue)
-      }.reduce(_ and _)
+    "put the open tag above everything" in {
+      List(Some(zoneA: SecurityTag), Some(twoZones: SecurityTag), None)
+        .map(t => SecurityTag.isWiderOrEqual(Some(SecurityTag.OpenRo), t) must beTrue)
+        .reduce(_ and _)
     }
     "not let an open tag be narrowed" in {
       SecurityTag.isWiderOrEqual(Some(zoneA), Some(SecurityTag.OpenRo)) must beFalse
-    }
-    "consider the two open tags equally wide: they differ on who writes, not on who sees" in {
-      (SecurityTag.isWiderOrEqual(Some(SecurityTag.OpenRo), Some(SecurityTag.OpenRw)) must beTrue) and
-      (SecurityTag.isWiderOrEqual(Some(SecurityTag.OpenRw), Some(SecurityTag.OpenRo)) must beTrue)
     }
     "put the untagged (admin-only) object at the bottom" in {
       (SecurityTag.isWiderOrEqual(Some(zoneA), None) must beTrue) and
@@ -166,14 +171,12 @@ class SecurityTagTest extends Specification {
       (SecurityTag.join(None, Some(zoneA)) must beSome(zoneA: SecurityTag)) and
       (SecurityTag.join(Some(zoneA), None) must beSome(zoneA: SecurityTag))
     }
-    // equally visible, so the join keeps the narrower write
-    "be read-only as soon as one side is read-only" in {
-      (SecurityTag.join(Some(SecurityTag.OpenRo), Some(SecurityTag.OpenRw)) must beSome(SecurityTag.OpenRo: SecurityTag)) and
-      (SecurityTag.join(Some(SecurityTag.OpenRw), Some(SecurityTag.OpenRo)) must beSome(SecurityTag.OpenRo: SecurityTag)) and
-      (SecurityTag.join(Some(SecurityTag.OpenRo), Some(zoneA)) must beSome(SecurityTag.OpenRo: SecurityTag))
+    "be open as soon as one side is open" in {
+      (SecurityTag.join(Some(SecurityTag.OpenRo), Some(zoneA)) must beSome(SecurityTag.OpenRo: SecurityTag)) and
+      (SecurityTag.join(Some(zoneA), Some(SecurityTag.OpenRo)) must beSome(SecurityTag.OpenRo: SecurityTag))
     }
     "be an upper bound of both sides" in {
-      val tags = List[Option[SecurityTag]](None, Some(zoneA), Some(twoZones), Some(SecurityTag.OpenRo), Some(SecurityTag.OpenRw))
+      val tags = List[Option[SecurityTag]](None, Some(zoneA), Some(twoZones), Some(SecurityTag.OpenRo))
       (for {
         a <- tags
         b <- tags

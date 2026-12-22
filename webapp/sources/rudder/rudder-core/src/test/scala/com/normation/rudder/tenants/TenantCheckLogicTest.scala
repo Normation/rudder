@@ -309,7 +309,7 @@ class TenantCheckLogicTest extends Specification {
     "be refused to a non-admin when the tenant feature is disabled" in {
       val res = written(
         logic(enabled = false)
-          .manageDelete(existing(obj("o", Some(SecurityTag.OpenRw))), IfAbsent.fail("absent"))(using zoneA)(_ =>
+          .manageDelete(existing(obj("o", Some(SecurityTag.OpenRo))), IfAbsent.fail("absent"))(using zoneA)(_ =>
             "deleted".succeed
           )
       )
@@ -379,10 +379,11 @@ class TenantCheckLogicTest extends Specification {
     }
   }
 
-  // the two open tags say the same thing about who sees the object and the opposite about who modifies it
-  "[open tags] a tenant actor" should {
+  // an open object is seen by every tenant and changed by administrators only
+  "[open tag] a tenant actor" should {
     val lib    = obj("lib", Some(SecurityTag.OpenRo))
-    val shared = obj("shared", Some(SecurityTag.OpenRw))
+    // what 9.2.0 to 9.2.2 stored as `open-rw`, writable by any tenant then (ADR 30448)
+    val shared = obj("shared", SecurityTag.parseLdapValue(Some("open-rw"), "shared"))
 
     "not be able to update a library (`open-ro`) object it can see" in {
       written(logic().manageUpdate(lib, existing(lib), IfAbsent.fail("absent"))(using zoneA)(keep)) must beLeft(
@@ -394,8 +395,15 @@ class TenantCheckLogicTest extends Specification {
         contain("can't be deleted")
       )
     }
-    "still be able to update a shared (`open-rw`) object" in {
-      written(logic().manageUpdate(shared, existing(shared), IfAbsent.fail("absent"))(using zoneA)(keep)) must beRight
+    "not be able to update an object stored `open-rw`" in {
+      written(logic().manageUpdate(shared, existing(shared), IfAbsent.fail("absent"))(using zoneA)(keep)) must beLeft(
+        contain("can't be modified")
+      )
+    }
+    "not be able to delete an object stored `open-rw`" in {
+      written(logic().manageDelete(existing(shared), IfAbsent.fail("absent"))(using zoneA)(_ => "deleted".succeed)) must beLeft(
+        contain("can't be deleted")
+      )
     }
     // seeing a container is what allows putting one's own object in it
     "be able to create its own object under a library container" in {

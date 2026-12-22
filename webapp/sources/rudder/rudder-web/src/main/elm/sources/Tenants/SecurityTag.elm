@@ -6,10 +6,9 @@ model, its JSON decoder and its badge are defined only once.
   - `Nothing` (no tag) means the object has no tenant and is only visible to an administrator.
   - `Just OpenRo` means everybody sees and uses it, and only an administrator changes it: that is what the
     root categories, the groups Rudder provides and the shipped techniques are.
-  - `Just OpenRw` means everybody sees it and anybody who may write at all may change it.
   - `Just (ByTenants tenants)` means it is visible to the listed tenants.
 
-Rudder 9.2 first had a single `open` tag, which meant read-write; it is still decoded.
+The legacy `open` (9.1, 9.2 beta) and `open-rw` (9.2.0 to 9.2.2, removed by ADR 30448) are never send to client side so are error. .
 
 -}
 
@@ -20,7 +19,6 @@ import Json.Decode exposing (Decoder, andThen, fail, field, list, map, oneOf, st
 
 type SecurityTag
     = OpenRo
-    | OpenRw
     | ByTenants (List String)
 
 
@@ -34,13 +32,6 @@ decodeSecurityTag =
                         "open-ro" ->
                             succeed OpenRo
 
-                        "open-rw" ->
-                            succeed OpenRw
-
-                        -- what 9.2 wrote before the two open tags were told apart: it was read-write
-                        "open" ->
-                            succeed OpenRo
-
                         _ ->
                             fail ("Unknown security tag value: " ++ s)
                 )
@@ -49,7 +40,7 @@ decodeSecurityTag =
 
 
 {-| A small badge showing the number of tenants an object belongs to, with the tenant list as tooltip.
-`Nothing` and the open tags render nothing (the object is not tenant-scoped for display purposes).
+`Nothing` and the open tag render nothing (the object is not tenant-scoped for display purposes).
 It is polymorphic in `msg` since it emits no message, so it can be used from any app.
 -}
 badgeSecurityTags : Maybe SecurityTag -> Html msg
@@ -59,9 +50,6 @@ badgeSecurityTags mTag =
             text ""
 
         Just OpenRo ->
-            text ""
-
-        Just OpenRw ->
             text ""
 
         Just (ByTenants tenants) ->

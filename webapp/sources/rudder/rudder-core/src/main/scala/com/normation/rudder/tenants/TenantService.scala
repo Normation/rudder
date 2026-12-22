@@ -722,8 +722,7 @@ class DefaultTenantCheckLogic(tenantService: TenantService) extends TenantCheckL
                  case (a, b) if (a == b)                                            => updated.succeed
                  // no tag submitted: keep the existing one
                  case (before, None)                                                => updated.updateSecurityContext(before).succeed
-                 // only visibility is constrained (`SecurityTag.isWiderOrEqual`), so an admin may move an
-                 // object between the two open tags
+                 // only visibility is constrained (`SecurityTag.isWiderOrEqual`)
                  case (before, after) if !SecurityTag.isWiderOrEqual(after, before) => monotonicityError
                  // growing to a tenant list: the tenants added must exist
                  case (before, Some(SecurityTag.ByTenants(ts)))                     =>
@@ -740,7 +739,7 @@ class DefaultTenantCheckLogic(tenantService: TenantService) extends TenantCheckL
                    } else {
                      updated.succeed
                    }
-                 // growing to one of the open tags
+                 // growing to the open tag
                  case _                                                             => updated.succeed
                }
 

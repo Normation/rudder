@@ -63,9 +63,9 @@ class TenantSqlTest extends Specification {
       TenantSql.readerScopeFragment(ReaderScope.all, "securitytag") must beNone
     }
 
-    // the regression this pins: matching only `"open"` would hide every row written since the tag was
-    // split, and matching only the two new ones would hide every row a 9.1 instance had already written
-    "let through every form of the open tag, including the 9.1 one" in {
+    // rows keep the word they were written with: `"open"` (9.1), `"open-rw"` (9.2.0 to 9.2.2), `"open-ro"`;
+    // dropping a legacy word would hide its rows from every tenant
+    "let through every form of the open tag, including the legacy ones" in {
       val f = fragment("zoneA")
       (f must contain("""'"open-ro"'::jsonb""")) and
       (f must contain("""'"open-rw"'::jsonb""")) and
