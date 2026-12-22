@@ -39,13 +39,17 @@ package com.normation.rudder.web.components
 
 import com.normation.rudder.reports.ComplianceMode
 import com.normation.rudder.reports.GlobalComplianceMode
+import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.users.CurrentUser
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.snippet.WithNonce
 import net.liftweb.common.*
-import net.liftweb.http.DispatchSnippet
 import net.liftweb.http.S
+import net.liftweb.http.SecureDispatchSnippet
 import net.liftweb.http.SHtml
 import net.liftweb.http.js.JE.*
+import net.liftweb.http.js.JsCmd
 import net.liftweb.http.js.JsCmds.*
 import net.liftweb.util.Helpers.*
 import org.apache.commons.text.StringEscapeUtils
@@ -63,9 +67,10 @@ class ReportingModeEditForm[T <: ComplianceMode](
     getConfigureCallback:     Box[T],
     saveConfigureCallback:    Function1[T, Box[Unit]],
     startNewPolicyGeneration: () => Unit,
-    getGlobalConfiguration:   Box[GlobalComplianceMode]
+    getGlobalConfiguration:   Box[GlobalComplianceMode],
+    writeRight:               AuthorizedAjax.WriteRight
 )(implicit codec: JsonCodec[T])
-    extends DispatchSnippet with Loggable {
+    extends SecureDispatchSnippet with Loggable {
 
   // Html template
   def complianceModeTemplate: NodeSeq = ChooseTemplate(
@@ -73,9 +78,11 @@ class ReportingModeEditForm[T <: ComplianceMode](
     "property-compliancemode"
   )
 
-  def dispatch: PartialFunction[String, NodeSeq => NodeSeq] = { case "complianceMode" => (xml) => complianceModeConfiguration }
+  def secureDispatch: QueryContext ?=> PartialFunction[String, NodeSeq => NodeSeq] = {
+    case "complianceMode" => (xml) => complianceModeConfiguration
+  }
 
-  def submit(jsonMode: String): JsRaw = {
+  private def submit(jsonMode: String)(using QueryContext): JsCmd = AuthorizedAjax.guard(writeRight) {
     jsonMode.fromJson[T] match {
       case Left(err)             =>
         val e = s"Error when trying to parse user data: '${StringEscapeUtils.escapeJson(jsonMode)}': ${err}"
@@ -96,18 +103,19 @@ class ReportingModeEditForm[T <: ComplianceMode](
     }
   }
 
-  def complianceModeConfiguration: NodeSeq = {
+  def complianceModeConfiguration(using QueryContext): NodeSeq = {
 
     val transform = (for {
       reportingMode <- getConfigureCallback
       globalMode    <- getGlobalConfiguration
     } yield {
-      val callback = AnonFunc("complianceMode", SHtml.ajaxCall(JsVar("complianceMode"), submit))
+      val callback =
+        AnonFunc("complianceMode", SHtml.ajaxCall(JsVar("complianceMode"), submit))
       s"""
       var main = document.getElementById("reportingmode-app")
          |var initValues = {
          |    contextPath    : "${S.contextPath}"
-         |  , hasWriteRights : hasWriteRights
+         |  , hasWriteRights : ${CurrentUser.checkRights(writeRight)}
          |  , reportingMode : ${reportingMode.toJson}
          |  , globalMode     : ${globalMode.toJson}
          |};

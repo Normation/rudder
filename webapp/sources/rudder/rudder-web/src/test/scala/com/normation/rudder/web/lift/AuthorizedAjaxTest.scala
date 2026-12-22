@@ -1,6 +1,6 @@
 /*
  *************************************************************************************
- * Copyright 2011 Normation SAS
+ * Copyright 2026 Normation SAS
  *************************************************************************************
  *
  * This file is part of Rudder.
@@ -35,45 +35,34 @@
  *************************************************************************************
  */
 
-package com.normation.rudder.web.snippet.administration
+package com.normation.rudder.web.lift
 
-import bootstrap.liftweb.RudderConfig
-import com.normation.box.*
-import com.normation.rudder.tenants.QueryContext
-import net.liftweb.*
-import net.liftweb.common.*
-import net.liftweb.http.*
-import net.liftweb.http.js.*
-import net.liftweb.http.js.JE.JsRaw
-import net.liftweb.http.js.JsCmds.*
-import net.liftweb.util.Helpers.*
-import scala.xml.NodeSeq
+import com.normation.rudder.AuthorizationType
+import net.liftweb.http.js.JsCmd
+import net.liftweb.http.js.JsCmds.Run
+import org.junit.runner.RunWith
+import org.specs2.mutable.Specification
+import org.specs2.runner.JUnitRunner
 
-class ClearCache extends SecureDispatchSnippet with Loggable {
+@RunWith(classOf[JUnitRunner])
+class AuthorizedAjaxTest extends Specification {
 
-  private val clearCacheService = RudderConfig.clearCacheService
+  private val groupWriter: AuthorizationType => Boolean = Set(AuthorizationType.Group.Read, AuthorizationType.Group.Write)
+  private val groupReader: AuthorizationType => Boolean = Set(AuthorizationType.Group.Read)
 
-  def secureDispatch: QueryContext ?=> PartialFunction[String, NodeSeq => NodeSeq] = { case "render" => clearCache() }
-
-  def clearCache()(using qc: QueryContext): IdMemoizeTransform = SHtml.idMemoize { outerXml =>
-    // our process method returns a
-    // JsCmd which will be sent back to the browser
-    // as part of the response
-    def process(): JsCmd = {
-      val createNotification = clearCacheService.action(qc.actor).toBox match {
-        case empty: EmptyBox =>
-          val e = empty ?~! "Error while clearing caches"
-          JsRaw(s"""createErrorNotification("${e.messageChain}")""") // JsRaw ok, no user inputs
-        case Full(result) =>
-          JsRaw("""createSuccessNotification("Caches were successfully cleared")""") // JsRaw ok, const
-
-      }
-      Replace("clearCacheForm", outerXml.applyAgain()) & createNotification
+  "guard" should {
+    "run the action when the right is granted" in {
+      var ran = false
+      val res = AuthorizedAjax.guardWith(groupWriter, "writer")(AuthorizationType.Group.Write) { ran = true; Run("ok") }
+      (ran must beTrue) and (res.toJsCmd must beEqualTo("ok"))
     }
 
-    // process the list of networks
-    "#clearCacheButton" #> {
-      SHtml.ajaxSubmit("Clear caches", process, ("class", "btn btn-primary"))
+    "not run the action and notify an error when the right is missing" in {
+      var ran = false
+      val res: JsCmd = AuthorizedAjax.guardWith(groupReader, "reader")(AuthorizationType.Group.Write) {
+        ran = true; Run("ok")
+      }
+      (ran must beFalse) and (res.toJsCmd must contain("createErrorNotification"))
     }
   }
 }

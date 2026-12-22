@@ -37,12 +37,15 @@
 
 package com.normation.rudder.web.components
 
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.nodes.NodeState
 import com.normation.rudder.facts.nodes.CoreNodeFact
+import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import net.liftweb.common.*
-import net.liftweb.http.DispatchSnippet
 import net.liftweb.http.S
+import net.liftweb.http.SecureDispatchSnippet
 import net.liftweb.http.SHtml
 import net.liftweb.http.SHtml.SelectableOption
 import net.liftweb.http.js.*
@@ -55,7 +58,7 @@ import scala.xml.NodeSeq
 class NodeStateForm(
     nodeFact:      CoreNodeFact,
     saveNodeState: NodeState => Box[NodeState] // and save it
-) extends DispatchSnippet with Loggable {
+) extends SecureDispatchSnippet with Loggable {
 
   // Html template
   val nodeStateTemplate: NodeSeq = ChooseTemplate(
@@ -63,7 +66,9 @@ class NodeStateForm(
     "node-state"
   )
 
-  def dispatch: PartialFunction[String, NodeSeq => NodeSeq] = { case "nodestate" => (xml) => nodeStateConfiguration }
+  def secureDispatch: QueryContext ?=> PartialFunction[String, NodeSeq => NodeSeq] = {
+    case "nodestate" => (xml) => nodeStateConfiguration
+  }
 
   val states: List[SelectableOption[NodeState]] = NodeState.values.map { s =>
     s match {
@@ -75,7 +80,7 @@ class NodeStateForm(
     }
   }.toList.sortBy(_._1).map(_._2)
 
-  def nodeStateConfiguration: NodeSeq = {
+  def nodeStateConfiguration(using QueryContext): NodeSeq = {
     var state = nodeFact.rudderSettings.state
 
     def process(): JsCmd = {
@@ -92,7 +97,7 @@ class NodeStateForm(
     // bind button to logic
     val bind = (
       "#nodeStateSelect" #> SHtml.selectObj[NodeState](states, Full(state), state = _)
-        & "#nodeStateSelect *+" #> SHtml.hidden(process)
+        & "#nodeStateSelect *+" #> SHtml.hidden(() => AuthorizedAjax.guard(AuthorizationType.Node.Write)(process()))
         & "#currentNodeState *" #> state.name
     )
     bind(nodeStateTemplate)

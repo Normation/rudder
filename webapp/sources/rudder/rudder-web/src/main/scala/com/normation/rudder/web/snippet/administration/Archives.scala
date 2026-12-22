@@ -42,6 +42,7 @@ import com.normation.box.*
 import com.normation.errors.*
 import com.normation.eventlog.EventActor
 import com.normation.eventlog.ModificationId
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.archives.ArchiveType
 import com.normation.rudder.git.GitArchiveId
 import com.normation.rudder.git.GitCommitId
@@ -49,6 +50,7 @@ import com.normation.rudder.repository.*
 import com.normation.rudder.rest.lift.SystemApiService11
 import com.normation.rudder.tenants.ChangeContext
 import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.snippet.WithNonce
 import com.normation.utils.DateFormaterService
 import java.time.Instant
@@ -367,7 +369,12 @@ class Archives extends SecureDispatchSnippet with Loggable {
     ////////// Template filling //////////
 
     ("#" + archiveButtonId) #> {
-      SHtml.ajaxSubmit(archiveButtonName, archive, ("id" -> archiveButtonId), ("class", "btn btn-primary btn-archive"))
+      SHtml.ajaxSubmit(
+        archiveButtonName,
+        () => AuthorizedAjax.guard(AuthorizationType.Administration.Write)(archive()),
+        ("id" -> archiveButtonId),
+        ("class", "btn btn-primary btn-archive")
+      )
     } &
     ("#" + archiveDateSelectId) #> {
       // we have at least "Choose a backup to restore..." and "get archive from current Git HEAD"
@@ -387,7 +394,7 @@ class Archives extends SecureDispatchSnippet with Loggable {
             restoreButtonName,
             SHtml.ajaxButton(
               "Confirm",
-              () => restore(),
+              () => AuthorizedAjax.guard(AuthorizationType.Administration.Write)(restore()),
               ("form"            -> formName),
               ("class"           -> "btn btn-success"),
               ("type"            -> "submit"),

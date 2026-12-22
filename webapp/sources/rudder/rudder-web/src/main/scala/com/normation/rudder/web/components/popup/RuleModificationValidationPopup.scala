@@ -39,6 +39,7 @@ package com.normation.rudder.web.components.popup
 import bootstrap.liftweb.RudderConfig
 import com.normation.errors.IOResult
 import com.normation.inventory.domain.InventoryError.Inconsistency
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.policies.*
 import com.normation.rudder.domain.workflows.ChangeRequestId
 import com.normation.rudder.services.workflows.ChangeRequestService
@@ -47,6 +48,7 @@ import com.normation.rudder.services.workflows.RuleModAction
 import com.normation.rudder.services.workflows.WorkflowService
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.*
 import com.normation.zio.UnsafeRun
 import net.liftweb.common.*
@@ -248,7 +250,7 @@ class RuleModificationValidationPopup(
     }
   }
 
-  def onSubmit()(using qc: QueryContext): JsCmd = {
+  def onSubmit()(using qc: QueryContext): JsCmd = AuthorizedAjax.guard(AuthorizationType.Rule.Write) {
     if (formTracker.hasErrors) {
       onFailure
     } else {

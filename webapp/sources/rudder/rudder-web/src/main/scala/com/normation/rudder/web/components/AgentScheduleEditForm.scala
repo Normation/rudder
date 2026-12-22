@@ -39,7 +39,9 @@ package com.normation.rudder.web.components
 
 import com.normation.rudder.reports.AgentRunInterval
 import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.users.CurrentUser
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.snippet.WithNonce
 import io.scalaland.chimney.*
 import io.scalaland.chimney.syntax.*
@@ -48,6 +50,7 @@ import net.liftweb.http.S
 import net.liftweb.http.SecureDispatchSnippet
 import net.liftweb.http.SHtml
 import net.liftweb.http.js.JE.*
+import net.liftweb.http.js.JsCmd
 import net.liftweb.http.js.JsCmds.*
 import net.liftweb.util.Helpers.*
 import scala.xml.NodeSeq
@@ -60,7 +63,8 @@ class AgentScheduleEditForm(
     getConfigureCallback:     () => Box[AgentRunInterval],
     saveConfigureCallback:    AgentRunInterval => Box[Unit],
     startNewPolicyGeneration: () => Unit,
-    getGlobalConfiguration:   () => Option[Box[AgentRunInterval]] = () => None
+    getGlobalConfiguration:   () => Option[Box[AgentRunInterval]] = () => None,
+    writeRight:               AuthorizedAjax.WriteRight // Node.Write for a node, Administration.Write for the global schedule
 ) extends SecureDispatchSnippet with Loggable {
 
   // Html template
@@ -73,7 +77,7 @@ class AgentScheduleEditForm(
     case "cfagentSchedule" => (xml) => cfagentScheduleConfiguration
   }
 
-  def submit(jsonSchedule: String): JsRaw = {
+  private def submit(jsonSchedule: String)(using QueryContext): JsCmd = AuthorizedAjax.guard(writeRight) {
     parseJsonSchedule(jsonSchedule) match {
       case eb: EmptyBox =>
         val e = eb ?~! s"Error when trying to parse user data: '${jsonSchedule}'"
@@ -127,7 +131,7 @@ class AgentScheduleEditForm(
     }
   }
 
-  def cfagentScheduleConfiguration: NodeSeq = {
+  def cfagentScheduleConfiguration(using QueryContext): NodeSeq = {
 
     val transform = (for {
       schedule  <- getConfigureCallback().map(_.jsonWithSplay)
@@ -141,7 +145,7 @@ class AgentScheduleEditForm(
       var main = document.getElementById("agentschedule-app")
          |var initValues = {
          |    contextPath    : "${S.contextPath}"
-         |  , hasWriteRights : hasWriteRights
+         |  , hasWriteRights : ${CurrentUser.checkRights(writeRight)}
          |  , schedule       : ${schedule}
          |  , globalRun      : ${globalRun}
          |};

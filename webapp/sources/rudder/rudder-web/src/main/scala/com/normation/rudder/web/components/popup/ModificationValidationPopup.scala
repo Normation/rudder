@@ -43,6 +43,7 @@ import com.normation.cfclerk.domain.TechniqueName
 import com.normation.errors.Inconsistency
 import com.normation.errors.IOResult
 import com.normation.errors.PureResult
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.batch.AutomaticStartDeployment
 import com.normation.rudder.domain.eventlog.RudderEventActor
 import com.normation.rudder.domain.nodes.AddNodeGroupDiff
@@ -62,6 +63,7 @@ import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.ChooseTemplate
 import com.normation.rudder.web.components.DisplayColumn
 import com.normation.rudder.web.components.RuleGrid
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.*
 import com.normation.zio.UnsafeRun
 import net.liftweb.common.Full
@@ -229,6 +231,11 @@ class ModificationValidationPopup(
   private val disabled = item match {
     case Left(item)  => !item.newDirective.isEnabled
     case Right(item) => !item.newGroup.isEnabled
+  }
+
+  private val writeRight: AuthorizedAjax.WriteRight = item match {
+    case Left(_)  => AuthorizationType.Directive.Write
+    case Right(_) => AuthorizationType.Group.Write
   }
 
   private val validationRequired                               = workflowService.needExternalValidation()
@@ -613,7 +620,8 @@ class ModificationValidationPopup(
     }
   }
 
-  def onSubmit()(implicit qc: QueryContext): JsCmd = {
+  // Entry point of every write of this popup: its button, and the forms that call it directly when there is no warning.
+  def onSubmit()(implicit qc: QueryContext): JsCmd = AuthorizedAjax.guard(writeRight) {
     if (formTracker.hasErrors) {
       onFailure
     } else {

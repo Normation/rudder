@@ -22,7 +22,7 @@
           <i class="title-icon fa fa-file-text"></i>
           <span id="directiveTitle"></span>
         </h1>
-        <lift:authz role="directive_edit">
+        <lift:authz role="directive_write">
           <div class="header-buttons">
             <button id="removeAction"     ></button>
             <button id="desactivateAction"></button>
@@ -57,7 +57,7 @@
     <div id="notifications"></div>
     <div id="isDisabled"></div>
     <div class="main-details">
-      <lift:authz role="directive_edit">
+      <lift:authz role="directive_write">
         <div class="row">
           <div class="col">
             <div class="callout-fade callout-info callout-cr" id="pendingChangeRequestNotification">

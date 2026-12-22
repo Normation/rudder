@@ -4,14 +4,6 @@
       <h3 class="page-title" id="reporting-mode-title">Reporting mode</h3>
       <div id="reportingmode-app"></div>
       <script data-lift="with-cached-resource" src="/javascript/rudder/elm/rudder-reportingmode.js"></script>
-      <script data-lift="with-nonce">
-        var hasWriteRights = false;
-      </script>
-      <lift:authz role="node_write">
-        <script data-lift="with-nonce">
-          hasWriteRights = true;
-        </script>
-      </lift:authz>
     </div>
   </div>
 </property-compliancemode>
