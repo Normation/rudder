@@ -1,6 +1,6 @@
 module Onboarding.View exposing (view)
 
-import Html exposing (Html, a, br, button, div, h3, i, input, label, li, span, table, tbody, td, text, th, thead, tr, ul)
+import Html exposing (Html, a, br, button, div, em, h3, i, input, label, li, span, table, tbody, td, text, th, thead, tr, ul)
 import Html.Attributes exposing (attribute, class, href, name, type_)
 import Html.Events exposing (onClick, onInput)
 import Onboarding.DataTypes exposing (Model, Msg(..), Tab(..))
@@ -51,6 +51,9 @@ viewConfigureLicense =
     div
         []
         [ h3 [] [ text "License configuration" ]
+        , div [] [ text "Please enter your license id and password." ]
+        , div [] [ text "Your license id should have been sent to you by e-mail, and you need to have already chosen a password." ]
+        , br [] []
         , div []
             [ div [ class "form-group" ]
                 [ label []
@@ -180,10 +183,15 @@ pluginsTableUncategorized pluginList =
     let
         pluginListElement : Plugin -> Html Msg
         pluginListElement plugin =
-            li [ class "list-group-item" ] [ text plugin.description ]
+            li
+                [ class "list-group-item" ]
+                [ text plugin.description
+                , text " "
+                , em [] [ text <| "(" ++ plugin.id ++ ")" ]
+                ]
     in
     li []
-        [ div [ class "col-sm-5 mt-2 me-2" ]
+        [ div [ class "col-sm-6 mt-2 me-2" ]
             [ ul [ class "list-group" ]
                 (pluginList
                     |> List.filter
