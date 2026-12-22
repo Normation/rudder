@@ -39,20 +39,12 @@ package com.normation.rudder.ncf
 
 import better.files.File
 import com.normation.cfclerk.domain.ResourceName
-import com.normation.cfclerk.domain.RootTechniqueCategory
-import com.normation.cfclerk.domain.RootTechniqueCategoryId
-import com.normation.cfclerk.domain.SubTechniqueCategory
 import com.normation.cfclerk.domain.Technique
-import com.normation.cfclerk.domain.TechniqueCategory
 import com.normation.cfclerk.domain.TechniqueCategoryId
 import com.normation.cfclerk.domain.TechniqueCategoryMetadata
 import com.normation.cfclerk.domain.TechniqueId
 import com.normation.cfclerk.domain.TechniqueName
-import com.normation.cfclerk.domain.TechniqueResourceId
 import com.normation.cfclerk.domain.TechniqueResourceIdByName
-import com.normation.cfclerk.domain.TechniqueVersion
-import com.normation.cfclerk.services.TechniqueRepository
-import com.normation.cfclerk.services.TechniquesInfo
 import com.normation.errors.*
 import com.normation.eventlog.EventActor
 import com.normation.eventlog.ModificationId
@@ -62,12 +54,9 @@ import com.normation.rudder.hooks.CmdResult
 import com.normation.rudder.repository.xml.TechniqueArchiver
 import com.normation.rudder.tenants.ChangeContext
 import com.normation.utils.FileUtils.FileError.OutsideBaseDir
-import java.io.InputStream
 import java.nio.file.Files
 import org.junit.runner.RunWith
-import scala.collection.SortedSet
 import zio.*
-import zio.syntax.*
 import zio.test.*
 import zio.test.Assertion.*
 import zio.test.junit.ZTestJUnitRunner
@@ -149,7 +138,6 @@ class DeleteTechniqueResourceTest extends ZIOSpecDefault {
         }
       },
       test("deletes a resource inside the technique resources directory and archives the deletion") {
-        val id = resourceId(ResourceName("files/my_resource.txt"))
         for {
           setup      <- setUp("nominal")
           _          <- setup.delete(ResourceName("files/my_resource.txt"))
@@ -250,7 +238,6 @@ class DeleteTechniqueResourceTest extends ZIOSpecDefault {
         }
       },
       test("is idempotent: deleting a resource that does not exist succeeds") {
-        val id = resourceId(ResourceName("files/does_not_exist.txt"))
         for {
           setup    <- setUp("not-existing")
           _        <- setup.delete(ResourceName("files/does_not_exist.txt"))
