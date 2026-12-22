@@ -16,7 +16,6 @@ pub struct LegacyArgs {
 
 pub fn run(legacy_cli: &Path, args: &LegacyArgs) -> Result<ExitCode> {
     use std::os::unix::process::CommandExt;
-    println!("{:?}", args.args);
     let err = Command::new(legacy_cli).args(&args.args).exec();
     Err(err).with_context(|| format!("Could not run the legacy CLI '{}'", legacy_cli.display()))
 }
