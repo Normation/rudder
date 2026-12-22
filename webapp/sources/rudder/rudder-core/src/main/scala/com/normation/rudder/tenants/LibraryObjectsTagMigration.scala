@@ -52,8 +52,8 @@ import zio.*
 import zio.syntax.*
 
 /**
- * Give the library tag (`open-ro`) to the objects Rudder provides and everybody builds on. See the ADR on
- * the two open tags.
+ * Give the library tag (`open-ro`) to the objects Rudder provides and everybody builds on. See ADR 29807
+ * (library objects) and ADR 30448 (`open-ro` is the only open tag).
  *
  * Scope:
  *   - the three root categories (active techniques, groups, rules); seeing a container is what allows
@@ -120,7 +120,7 @@ class LibraryObjectsTagMigration(
                 s"able to use it"
               )
               .as(false)
-          case _                                  => // absent, unreadable, or `open-rw`
+          case _                                  => // absent or unreadable
             SecurityTag.LIBRARY_SECURITY_TAG.foreach(t => e.resetValuesTo(A_SECURITY_TAG, SecurityTag.toLdapValue(t)))
             con.save(e) *>
             MigrationLoggerPure

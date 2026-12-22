@@ -152,12 +152,9 @@ class RuleValServiceTenantTest extends Specification {
       Set(nA, nB, nAdmin)
     }
 
-    // both open tags say the same thing about visibility, they differ only on who may change the object
-    "let an open rule reach every node, whichever open tag it carries" in {
-      (ruleValService.getTargetedNodes(mkRule(Some(SecurityTag.OpenRo), openTgt), libOpen, nodeInfos) ===
-      Set(nA, nB, nAdmin)) and
-      (ruleValService.getTargetedNodes(mkRule(Some(SecurityTag.OpenRw), openTgt), libOpen, nodeInfos) ===
-      Set(nA, nB, nAdmin))
+    "let an open rule reach every node" in {
+      ruleValService.getTargetedNodes(mkRule(Some(SecurityTag.OpenRo), openTgt), libOpen, nodeInfos) ===
+      Set(nA, nB, nAdmin)
     }
 
     "restrict a single-tenant rule to its own tenant's nodes" in {

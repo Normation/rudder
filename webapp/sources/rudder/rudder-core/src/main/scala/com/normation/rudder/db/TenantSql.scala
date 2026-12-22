@@ -49,15 +49,15 @@ import doobie.*
 object TenantSql {
 
   /*
-   * The open tags as stored in a jsonb column. A SQL literal, so it is spelled out here rather than derived
-   * from `SecurityTag`, and it must keep matching rows already written, including the 9.1 `"open"`. All
-   * three are equally visible.
+   * The open tag as stored in a jsonb column. A SQL literal, so it is spelled out here rather than derived
+   * from `SecurityTag`, and it must keep matching rows already written with the legacy `"open"` (9.1) and
+   * `"open-rw"` (9.2.0 to 9.2.2), both read as `"open-ro"`.
    */
   private val OPEN_TAGS_SQL = List("open-ro", "open-rw", "open").map(t => s"""'"${t}"'::jsonb""").mkString(",")
 
   /*
    * Keep only rows the reader may see: rows whose `column` (a jsonb SecurityTag, stored with the standard
-   * serialization: `"open-ro"`, `"open-rw"` or `{"tenants":[...]}`) is within the reader's scope:
+   * serialization: `"open-ro"` or `{"tenants":[...]}`) is within the reader's scope:
    *   - `All`: no restriction (None);
    *   - `AnyOf(ids)`: the tag is open, or its tenants share one of the readable ids (an empty id set thus
    *     keeps only the open rows).

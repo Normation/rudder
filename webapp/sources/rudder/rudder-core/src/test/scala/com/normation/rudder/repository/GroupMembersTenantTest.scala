@@ -77,8 +77,13 @@ class GroupMembersTenantTest extends Specification {
     ChangeContext.newFor(EventActor("zoneA"), TenantAccessGrant.ByTenants(Chunk(TenantAccess(TenantId("zoneA")))))
   private val admin = ChangeContext.newForRudder()
 
-  // the mock nodes carry no tenant: a zoneA actor sees none of them, and an open group reaches all of them
-  private val members = Set(MockNodes.rootId, MockNodes.node1.id, MockNodes.node2.id)
+  private val zoneAB = Some(SecurityTag.ByTenants(Chunk(TenantId("zoneA"), TenantId("zoneB"))))
+
+  // members in zoneB: a zoneA actor writes the (zoneA, zoneB) group but sees none of them, the group reaches them
+  private val members = Set(MockNodes.node1.id, MockNodes.node2.id)
+  members.foreach(id =>
+    mockNodes.nodeFactRepo.setSecurityTag(id, Some(SecurityTag.ByTenants(Chunk(TenantId("zoneB")))))(using admin).runNow
+  )
 
   private def group(id: String): NodeGroup = mockGroups.g0
     .modify(_.id)
@@ -88,7 +93,7 @@ class GroupMembersTenantTest extends Specification {
     .modify(_.serverList)
     .setTo(members)
     .modify(_.security)
-    .setTo(Some(SecurityTag.OpenRw))
+    .setTo(zoneAB)
 
   private def stored(id: String): Set[NodeId] = {
     repo.getNodeGroup(NodeGroupId(NodeGroupUid(id)))(using QueryContext.systemQC).runNow._1.serverList

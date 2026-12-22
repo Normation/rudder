@@ -13,7 +13,7 @@ use rudder_commons::{Target, is_canonified, logs::ok_output, methods::Methods};
 use serde_json::Value;
 use tracing::{error, warn};
 
-use crate::ir::technique::{DeserItem, DeserTechnique, ForeachResolvedState};
+use crate::ir::technique::{DeserItem, DeserTechnique, ForeachResolvedState, OpenTag, SecurityTag};
 use crate::{
     RESOURCES_DIR,
     backends::{Backend, backend, metadata::Metadata},
@@ -69,6 +69,12 @@ pub fn read_technique(
     }
     check_ids_unicity(&policy)?;
     check_parameter_unicity(&policy)?;
+    if policy.security == Some(SecurityTag::Open(OpenTag::LegacyOpenRw)) {
+        warn!(
+            "'security: open-rw' was removed in Rudder 9.2.3 and is compiled as 'open-ro': every tenant sees the technique, only an administrator changes it. Replace it with 'open-ro' or a tenant list."
+        );
+        policy.security = Some(SecurityTag::Open(OpenTag::OpenRo));
+    }
 
     // JSON schema validity
     // We do it in the end as error messages are a bit cryptic

@@ -1,5 +1,5 @@
 ---
-description: A zoneA writer saving an 'open-rw' campaign gets the stored campaign back, tagged with its own tenant
+description: A zoneA writer saving a campaign with the removed 'open-rw' tag is not refused, and gets the stored campaign back tagged with its own tenant
 user: zoneA
 method: POST
 url: /api/latest/campaigns

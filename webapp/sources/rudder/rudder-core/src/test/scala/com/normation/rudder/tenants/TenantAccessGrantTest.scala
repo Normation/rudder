@@ -128,9 +128,8 @@ class TenantAccessGrantTest extends Specification {
     "pass through None for admin" in {
       TenantAccessGrant.All.visibleSecurityTag(scala.None: Option[SecurityTag]) must beNone
     }
-    "pass through both open tags for admin" in {
-      (TenantAccessGrant.All.visibleSecurityTag(Some(SecurityTag.OpenRo)) must beSome(SecurityTag.OpenRo: SecurityTag)) and
-      (TenantAccessGrant.All.visibleSecurityTag(Some(SecurityTag.OpenRw)) must beSome(SecurityTag.OpenRw: SecurityTag))
+    "pass through the open tag for admin" in {
+      TenantAccessGrant.All.visibleSecurityTag(Some(SecurityTag.OpenRo)) must beSome(SecurityTag.OpenRo: SecurityTag)
     }
     "pass through ByTenants unchanged for admin" in {
       TenantAccessGrant.All.visibleSecurityTag(Some(twoZones)) must beSome(twoZones: SecurityTag)
@@ -143,12 +142,9 @@ class TenantAccessGrantTest extends Specification {
     "return None for ByTenants user on untagged object" in {
       byTenants(access("zoneA", ReadWrite)).visibleSecurityTag(scala.None: Option[SecurityTag]) must beNone
     }
-    "pass through both open tags for any ByTenants user" in {
+    "pass through the open tag for any ByTenants user" in {
       (byTenants(access("zoneA", ReadWrite)).visibleSecurityTag(Some(SecurityTag.OpenRo)) must beSome(
         SecurityTag.OpenRo: SecurityTag
-      )) and
-      (byTenants(access("zoneA", ReadWrite)).visibleSecurityTag(Some(SecurityTag.OpenRw)) must beSome(
-        SecurityTag.OpenRw: SecurityTag
       ))
     }
     "return intersection of user tenants and object tenants" in {
@@ -166,13 +162,11 @@ class TenantAccessGrantTest extends Specification {
 
     "allow admin to see any tag" in {
       (TenantAccessGrant.All.canSee(SecurityTag.OpenRo) must beTrue) and
-      (TenantAccessGrant.All.canSee(SecurityTag.OpenRw) must beTrue) and
       (TenantAccessGrant.All.canSee(zoneATag) must beTrue)
     }
-    "deny TenantAccessGrant.None for ByTenants but allow the open tags" in {
+    "deny TenantAccessGrant.None for ByTenants but allow the open tag" in {
       (TenantAccessGrant.None.canSee(zoneATag) must beFalse) and
-      (TenantAccessGrant.None.canSee(SecurityTag.OpenRo) must beTrue) and
-      (TenantAccessGrant.None.canSee(SecurityTag.OpenRw) must beTrue)
+      (TenantAccessGrant.None.canSee(SecurityTag.OpenRo) must beTrue)
     }
     "allow ByTenants user to see a matching tenant tag" in {
       byTenants(access("zoneA", ReadWrite)).canSee(zoneATag) must beTrue
@@ -200,7 +194,7 @@ class TenantAccessGrantTest extends Specification {
     }
     "deny TenantAccessGrant.None" in {
       (TenantAccessGrant.None.canWrite(Some(zoneATag)) must beFalse) and
-      (TenantAccessGrant.None.canWrite(Some(SecurityTag.OpenRw)) must beFalse)
+      (TenantAccessGrant.None.canWrite(Some(SecurityTag.OpenRo)) must beFalse)
     }
     "allow ReadWrite user to modify a matching tenant object" in {
       byTenants(access("zoneA", ReadWrite)).canWrite(Some(zoneATag)) must beTrue
@@ -214,11 +208,9 @@ class TenantAccessGrantTest extends Specification {
       (byTenants(access("zoneA", ReadWrite)).canSee(SecurityTag.OpenRo) must beTrue) and
       (byTenants(access("zoneA", ReadWrite)).canWrite(Some(SecurityTag.OpenRo)) must beFalse)
     }
-    "allow a tenant user with write access to modify an `open-rw` object" in {
-      byTenants(access("zoneA", ReadWrite)).canWrite(Some(SecurityTag.OpenRw)) must beTrue
-    }
-    "deny a read-only tenant user from modifying an `open-rw` object" in {
-      byTenants(access("zoneA", Read)).canWrite(Some(SecurityTag.OpenRw)) must beFalse
+    // 9.2.0 to 9.2.2 let any tenant writer change it, and it runs on every tenant's nodes (ADR 30448)
+    "deny a tenant user with write access from modifying an object stored `open-rw`" in {
+      byTenants(access("zoneA", ReadWrite)).canWrite(SecurityTag.parseLdapValue(Some("open-rw"), "test")) must beFalse
     }
     "deny a tenant user from modifying an untagged (admin-only) object" in {
       byTenants(access("zoneA", ReadWrite)).canWrite(scala.None) must beFalse
