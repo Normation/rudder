@@ -57,6 +57,7 @@ import com.normation.rudder.users.CurrentUser
 import com.normation.rudder.web.ChooseTemplate
 import com.normation.rudder.web.components.popup.CreateCloneDirectivePopup
 import com.normation.rudder.web.components.popup.ModificationValidationPopup
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.*
 import com.normation.zio.UnsafeRun
 import net.liftweb.common.*
@@ -248,7 +249,11 @@ class DirectiveEditForm(
         (
           "This Directive and its Technique are disabled.",
           <span>
-            {SHtml.ajaxSubmit("Enable Directive", () => onSubmitDisable(DGModAction.Enable), ("class", "btn btn-sm btn-default"))}
+            {
+            AuthorizedAjax.ifAllowed(AuthorizationType.Directive.Write) {
+              SHtml.ajaxSubmit("Enable Directive", () => onSubmitDisable(DGModAction.Enable), ("class", "btn btn-sm btn-default"))
+            }
+          }
             {
             SHtml.ajaxSubmit(
               "Enable Technique",
@@ -270,7 +275,9 @@ class DirectiveEditForm(
       case (true, false)  =>
         (
           "This Directive is disabled.",
-          SHtml.ajaxSubmit("Enable", () => onSubmitDisable(DGModAction.Enable), ("class", "btn btn-sm btn-default"))
+          AuthorizedAjax.ifAllowed(AuthorizationType.Directive.Write) {
+            SHtml.ajaxSubmit("Enable", () => onSubmitDisable(DGModAction.Enable), ("class", "btn btn-sm btn-default"))
+          }
         )
       case (true, true)   =>
         ("", NodeSeq.Empty)
@@ -318,19 +325,21 @@ class DirectiveEditForm(
       "#disactivateButtonLabel" #> {
         if (directive.isEnabled) "Disable" else "Enable"
       } &
-      "#removeAction" #> {
+      "#removeAction" #> AuthorizedAjax.ifAllowed(AuthorizationType.Directive.Write) {
         SHtml.ajaxSubmit("Delete", () => onSubmitDelete(), ("class", "btn btn-danger"))
       } &
-      "#desactivateAction" #> {
+      "#desactivateAction" #> AuthorizedAjax.ifAllowed(AuthorizationType.Directive.Write) {
         val status = directive.isEnabled ? DGModAction.Disable | DGModAction.Enable
         SHtml.ajaxSubmit(status.name.capitalize, () => onSubmitDisable(status), ("class", "btn btn-default"))
       } &
-      "#clone" #> SHtml.ajaxButton(
-        Text("Clone"),
-        () => clonePopup(),
-        ("class", "btn btn-default"),
-        ("type", "button")
-      ) &
+      "#clone" #> AuthorizedAjax.ifAllowed(AuthorizationType.Directive.Write) {
+        SHtml.ajaxButton(
+          Text("Clone"),
+          () => clonePopup(),
+          ("class", "btn btn-default"),
+          ("type", "button")
+        )
+      } &
       // form and form fields
       "#techniqueName *" #> techniqueNameLink &
       "#techniqueID *" #> technique.id.name.value &
@@ -367,7 +376,9 @@ class DirectiveEditForm(
                           parameterEditor.toFormNodeSeq
                         }) &
       "#rulesNav *" #> updateRuleDisplayer() &
-      "#save" #> { SHtml.ajaxSubmit("Save", onSubmitSave) % ("id" -> htmlId_save) % ("class" -> "btn btn-success") } &
+      "#save" #> AuthorizedAjax.ifAllowed(AuthorizationType.Directive.Write) {
+        SHtml.ajaxSubmit("Save", onSubmitSave) % ("id" -> htmlId_save) % ("class" -> "btn btn-success")
+      } &
       "#notifications" #> displayNotifications() &
       "#showTechnical *" #> <button type="button" class="btn btn-technical-details btn-default" onclick="$('#technicalDetails').toggle(400);$(this).toggleClass('opened');">Technical details</button> &
       "#isSingle *" #> showIsSingle() &

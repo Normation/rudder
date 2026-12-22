@@ -39,8 +39,10 @@ package com.normation.rudder.web.components
 
 import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.rule.category.*
 import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.JsTreeNode
 import net.liftweb.common.*
 import net.liftweb.http.S
@@ -206,7 +208,10 @@ class RuleCategoryTree(
             if( destCatId ) {
               if( sourceCatId ) {
                 var arg = JSON.stringify({ 'sourceCatId' : sourceCatId, 'destCatId' : destCatId });
-                ${SHtml.ajaxCall(JsVar("arg"), moveCategory)._2.toJsCmd};
+                ${SHtml
+            .ajaxCall(JsVar("arg"), arg => AuthorizedAjax.guard(AuthorizationType.Rule.Write)(moveCategory(arg)))
+            ._2
+            .toJsCmd};
               } else {
                 alert("Can not move that kind of object");
                 $$.jstree.rollback(data.rlbk);

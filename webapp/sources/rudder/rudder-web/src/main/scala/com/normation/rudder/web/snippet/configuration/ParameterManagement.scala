@@ -112,7 +112,7 @@ class ParameterManagement extends SecureDispatchSnippet with Loggable {
         ".description [id]" #> ("description-" + lineHtmlId) &
         ".change *" #> <div>{
           if (param.provider.isEmpty || param.provider == Some(PropertyProvider.defaultPropertyProvider)) {
-            (if (CurrentUser.checkRights(AuthorizationType.Parameter.Edit)) {
+            (if (CurrentUser.checkRights(AuthorizationType.Parameter.Write)) {
                ajaxButton(
                  "Edit",
                  () => showPopup(GlobalParamModAction.Update, Some(param)),

@@ -39,8 +39,10 @@ package com.normation.rudder.web.components
 
 import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.policies.*
 import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.*
 import net.liftweb.common.*
 import net.liftweb.http.SecureDispatchSnippet
@@ -97,7 +99,12 @@ class TechniqueCategoryEditForm(
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-default" data-bs-dismiss="modal">Cancel</button>
-                {SHtml.ajaxButton(<span>Delete</span>, () => deleteCategory()) % ("class" -> "btn btn-danger")}
+                {
+      SHtml.ajaxButton(
+        <span>Delete</span>,
+        () => AuthorizedAjax.guard(AuthorizationType.Technique.Write)(deleteCategory())
+      ) % ("class" -> "btn btn-danger")
+    }
             </div>
         </div>
     </div>
@@ -190,7 +197,7 @@ class TechniqueCategoryEditForm(
       & "update-submit" #> SHtml.ajaxSubmit(
         "Update",
         { () =>
-          {
+          AuthorizedAjax.guard(AuthorizationType.Technique.Write) {
             if (categorFormTracker.hasErrors) {
               categorFormTracker.addFormError(error("Some errors prevented completing the form"))
             } else {

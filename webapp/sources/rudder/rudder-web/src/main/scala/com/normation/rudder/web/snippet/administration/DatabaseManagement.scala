@@ -39,7 +39,10 @@ package com.normation.rudder.web.snippet.administration
 
 import bootstrap.liftweb.RudderConfig
 import com.normation.inventory.domain.MemorySize
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.reports.*
+import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.snippet.WithNonce
 import com.normation.utils.DateFormaterService
 import net.liftweb.common.*
@@ -53,7 +56,7 @@ import org.joda.time.format.DateTimeFormat
 import org.joda.time.format.DateTimeFormatter
 import scala.xml.*
 
-class DatabaseManagement extends DispatchSnippet with Loggable {
+class DatabaseManagement extends SecureDispatchSnippet with Loggable {
 
   private val databaseManager = RudderConfig.databaseManager
   private val dbCleaner       = RudderConfig.automaticReportsCleaning
@@ -65,9 +68,9 @@ class DatabaseManagement extends DispatchSnippet with Loggable {
   val DATETIME_FORMAT = "yyyy-MM-dd"
   val DATETIME_PARSER: DateTimeFormatter = DateTimeFormat.forPattern(DATETIME_FORMAT)
 
-  def dispatch: PartialFunction[String, NodeSeq => NodeSeq] = { case "display" => display }
+  def secureDispatch: QueryContext ?=> PartialFunction[String, NodeSeq => NodeSeq] = { case "display" => display }
 
-  def display(xml: NodeSeq): NodeSeq = {
+  def display(xml: NodeSeq)(using QueryContext): NodeSeq = {
 
     ("#modeSelector" #> <ul>{
       SHtml
@@ -82,7 +85,7 @@ class DatabaseManagement extends DispatchSnippet with Loggable {
             </li>)
     }
         </ul> &
-    "#deleteReports" #> SHtml.ajaxSubmit("Clean reports", process, ("class", "btn btn-default")) &
+    "#deleteReports" #> SHtml.ajaxSubmit("Clean reports", () => process(), ("class", "btn btn-default")) &
     "#reportFromDate" #> SHtml.text(from, x => from = x))(xml) ++ WithNonce.scriptWithNonce(
       Script(
         OnLoad(JsRaw("""initReportDatepickler("#reportFromDate");""") & updateValue) // JsRaw ok, const
@@ -90,7 +93,7 @@ class DatabaseManagement extends DispatchSnippet with Loggable {
     )
   }
 
-  def process(): JsCmd = {
+  def process()(using QueryContext): JsCmd = {
     S.clearCurrentNotices
 
     (for {
@@ -158,7 +161,7 @@ class DatabaseManagement extends DispatchSnippet with Loggable {
     }
   }
 
-  private def showConfirmationDialog(date: DateTime, action: CleanReportAction): JsCmd = {
+  private def showConfirmationDialog(date: DateTime, action: CleanReportAction)(using QueryContext): JsCmd = {
     val cancel: JsCmd = {
       SetHtml("confirm", NodeSeq.Empty) &
       JsRaw(""" $('#deleteReports').show();
@@ -184,9 +187,11 @@ class DatabaseManagement extends DispatchSnippet with Loggable {
         SHtml.ajaxButton(
           "%s reports".format(action.name.capitalize),
           { () =>
-            val askResult = action.ask(date)
-            JsRaw(s"""$$('#cleanResultText').html('${askResult}, you can see more details in the webapp log file (<span class="text-bold">/var/log/rudder/webapp/webapp.log</span>)');
+            AuthorizedAjax.guard(AuthorizationType.Administration.Write) {
+              val askResult = action.ask(date)
+              JsRaw(s"""$$('#cleanResultText').html('${askResult}, you can see more details in the webapp log file (<span class="text-bold">/var/log/rudder/webapp/webapp.log</span>)');
                  $$('#cleanResult').show();""") & cancel & updateValue // JsRaw ok, const
+            }
           },
           ("class", ("btn " ++ btnClass))
         )

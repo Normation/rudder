@@ -39,10 +39,12 @@ package com.normation.rudder.web.components.popup
 
 import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.rule.category.RuleCategory
 import com.normation.rudder.rule.category.RuleCategoryId
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.FormTracker
 import com.normation.rudder.web.model.WBSelectField
 import com.normation.rudder.web.model.WBTextAreaField
@@ -122,7 +124,7 @@ class RuleCategoryPopup(
       }) &
       "#saveCategory" #> SHtml.ajaxSubmit(
         TextForButton,
-        () => onSubmit(),
+        () => AuthorizedAjax.guard(AuthorizationType.Rule.Write)(onSubmit()),
         ("id", "createRuleCategorySaveButton"),
         ("tabindex", "5"),
         ("style", "margin-left:5px;")
@@ -132,7 +134,7 @@ class RuleCategoryPopup(
   }
 
   def deletePopupContent(canBeDeleted: Boolean)(using qc: QueryContext): NodeSeq = {
-    val action   = () => if (canBeDeleted) onSubmitDelete() else closePopup()
+    val action   = () => if (canBeDeleted) AuthorizedAjax.guard(AuthorizationType.Rule.Write)(onSubmitDelete()) else closePopup()
     val disabled = if (canBeDeleted) ("", "") else ("disabled", "true")
     (
       "#dialogTitle *" #> s"Delete Rule category ${s"'${targetCategory.map(_.name).getOrElse("")}'"}" &

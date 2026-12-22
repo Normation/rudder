@@ -40,6 +40,7 @@ package com.normation.rudder.web.components.popup
 import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
 import com.normation.cfclerk.domain.TechniqueName
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.config.ReasonBehavior.*
 import com.normation.rudder.domain.policies.ActiveTechniqueCategoryId
 import com.normation.rudder.domain.policies.ActiveTechniqueId
@@ -47,6 +48,7 @@ import com.normation.rudder.domain.policies.PolicyTypes
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.tenants.SecurityTag.USER_LIB_TECHNIQUE_SECURITY_TAG
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.FormTracker
 import com.normation.rudder.web.model.WBTextAreaField
 import net.liftweb.common.*
@@ -92,7 +94,7 @@ class GiveReasonPopup(
           .ajaxButton("Cancel", () => closePopup() & refreshActiveTreeLibrary(), ("tabindex", "4"), ("class", "btn btn-default"))
         & "item-save" #> SHtml.ajaxSubmit(
           "Save",
-          onSubmit,
+          () => AuthorizedAjax.guard(AuthorizationType.Technique.Write)(onSubmit()),
           ("id", "createATCSaveButton"),
           ("tabindex", "3"),
           ("class", "btn btn-success")

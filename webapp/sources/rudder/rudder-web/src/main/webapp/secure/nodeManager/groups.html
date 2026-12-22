@@ -42,12 +42,6 @@
 <script data-lift="with-nonce">
   var groupCloseEvent = new Event("group-close-detail");
   var hasGroupToDisplay = false;
-  var hasWriteRights = false;
 </script>
-<lift:authz role="rule_write">
-  <script data-lift="with-nonce">
-    hasWriteRights = true;
-  </script>
-</lift:authz>
 </lift:surround>
 

@@ -38,6 +38,9 @@
 package com.normation.rudder.web.snippet.administration
 
 import bootstrap.liftweb.RudderConfig
+import com.normation.rudder.AuthorizationType
+import com.normation.rudder.tenants.QueryContext
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.snippet.WithNonce
 import net.liftweb.common.*
 import net.liftweb.http.*
@@ -47,14 +50,14 @@ import net.liftweb.http.js.JsCmds.*
 import net.liftweb.util.Helpers.*
 import scala.xml.NodeSeq
 
-class DyngroupReloading extends DispatchSnippet with Loggable {
+class DyngroupReloading extends SecureDispatchSnippet with Loggable {
 
   private val updateDynamicGroups         = RudderConfig.updateDynamicGroups
   private val updateDynamicGroupsInterval = RudderConfig.RUDDER_BATCH_DYNGROUP_UPDATEINTERVAL
 
-  def dispatch: PartialFunction[String, NodeSeq => NodeSeq] = { case "render" => reload }
+  def secureDispatch: QueryContext ?=> PartialFunction[String, NodeSeq => NodeSeq] = { case "render" => reload }
 
-  def reload: IdMemoizeTransform = SHtml.idMemoize { outerXml =>
+  def reload(using QueryContext): IdMemoizeTransform = SHtml.idMemoize { outerXml =>
     // our process method returns a
     // JsCmd which will be sent back to the browser
     // as part of the response
@@ -68,7 +71,11 @@ class DyngroupReloading extends DispatchSnippet with Loggable {
     val initJs = SetHtml("dynGroupUpdateInterval", <span>{updateDynamicGroupsInterval}</span>)
     // process the list of networks
     "#dyngroupReloadingButton" #> {
-      (SHtml.ajaxSubmit("Reload dynamic groups", process, ("class", "btn btn-primary dyngroupReloadingButton")) ++ WithNonce
+      (SHtml.ajaxSubmit(
+        "Reload dynamic groups",
+        () => AuthorizedAjax.guard(AuthorizationType.Administration.Write)(process()),
+        ("class", "btn btn-primary dyngroupReloadingButton")
+      ) ++ WithNonce
         .scriptWithNonce(
           Script(
             OnLoad(initJs)
