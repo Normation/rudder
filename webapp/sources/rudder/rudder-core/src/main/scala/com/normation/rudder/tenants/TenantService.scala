@@ -391,6 +391,15 @@ trait TenantCheckLogic {
   ): IOResult[R]
 
   /*
+   * The decision part of `manageDelete`, for a deletion with effects outside of the object's own storage (hooks,
+   * clean-up of what the object generated): the caller decides first and runs every effect from the `Authorized`.
+   * `None` when the object does not exist.
+   */
+  def decideDelete[A: HasSecurityTag](
+      existing: Lookup[A]
+  )(using cc: ChangeContext): IOResult[Option[Authorized[A]]]
+
+  /*
    * The effect-less version of `manageDelete`, for the object caches which decide under a `Ref.modify`
    * (see `CoreNodeFactRepository`). The object is already at hand, so there is no lookup to do.
    */
@@ -905,12 +914,21 @@ class DefaultTenantCheckLogic(tenantService: TenantService) extends TenantCheckL
   )(using cc: ChangeContext)(
       action:   ChangeContext ?=> A => IOResult[R]
   ): IOResult[R] = {
-    existing(using QueryContext.systemQC).flatMap {
+    decideDelete(existing).flatMap {
       case None    => ifAbsent.toIO
+      case Some(a) => a.run(action)
+    }
+  }
+
+  override def decideDelete[A: HasSecurityTag](
+      existing: Lookup[A]
+  )(using cc: ChangeContext): IOResult[Option[Authorized[A]]] = {
+    existing(using QueryContext.systemQC).flatMap {
+      case None    => None.succeed
       case Some(e) =>
         writeAllowed(e, e.isSystem, cantDelete) *>
         ZIO.unless(cc.accessGrant.canModify(e))(cantDelete(e).fail) *>
-        action(using cc)(e)
+        Some(Authorized(cc, e)).succeed
     }
   }
 
