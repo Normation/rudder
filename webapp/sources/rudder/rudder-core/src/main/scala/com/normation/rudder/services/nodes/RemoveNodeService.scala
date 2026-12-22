@@ -136,19 +136,11 @@ trait RemoveNodeBackend {
 
   // the abstract method that actually commit in backend repo the deletion from accepted nodes
   def commitDeleteAccepted(nodeInfo: CoreNodeFact)(implicit cc: ChangeContext): IOResult[Unit]
-
-  // the abstract method that actually commit in backend repo the deletion from accepted nodes
-  def commitPurgeRemoved(nodeId: NodeId)(implicit cc: ChangeContext): IOResult[Unit]
-
 }
 
 class FactRemoveNodeBackend(backend: NodeFactRepository) extends RemoveNodeBackend {
   override def commitDeleteAccepted(nodeInfo: CoreNodeFact)(implicit cc: ChangeContext): IOResult[Unit] = {
     backend.delete(nodeInfo.id).unit
-  }
-
-  override def commitPurgeRemoved(nodeId: NodeId)(implicit cc: ChangeContext): IOResult[Unit] = {
-    backend.delete(nodeId).unit
   }
 }
 
