@@ -889,7 +889,10 @@ class CoreNodeFactRepository(
     ZIO.scoped(
       for {
         _   <- lock.withLock
-        cnf <- get(nodeId)(using cc.toQC, SelectNodeStatus.Any)
+        // the tenant law is decided before the storage is touched: an invisible node is found, and refused
+        cnf <- tenantCheckLogic
+                 .decideDelete((qc: QueryContext) ?=> get(nodeId)(using qc, SelectNodeStatus.Any))
+                 .map(_.map(_.value))
         s   <- storage.delete(nodeId)
         e   <- cnf match {
                  case Some(n) =>

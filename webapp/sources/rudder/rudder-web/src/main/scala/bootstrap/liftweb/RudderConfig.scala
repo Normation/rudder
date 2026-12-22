@@ -3863,6 +3863,7 @@ object RudderConfigInit {
       nodeFactRepository,
       pathComputer,
       newNodeManagerImpl,
+      tenantCheckLogic,
       postNodeDeleteActions,
       HOOKS_D,
       HOOKS_IGNORE_SUFFIXES,

@@ -2750,6 +2750,7 @@ class MockNodes(mockTenant: MockTenants) {
     nodeFactRepo,
     null,
     newNodeManager,
+    mockTenant.checkTenant,
     Ref.make(List.empty[PostNodeDeleteAction]).runNow,
     "",
     List.empty,
