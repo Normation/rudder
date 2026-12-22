@@ -25,7 +25,7 @@ pub fn run(state: &AgentState, options: &ModifiedArgs) -> anyhow::Result<ExitCod
     let suffix = Regex::new(r"_cf[A-Za-z0-9_]+$").unwrap();
 
     let mut names = BTreeSet::new();
-    for entry in fs::read_dir(&state.paths.agent_modifed_files)? {
+    for entry in fs::read_dir(&state.paths.agent_modified_files)? {
         let name = entry?.file_name().to_string_lossy().into_owned();
         if name.starts_with('.') {
             continue;
