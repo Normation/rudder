@@ -3568,6 +3568,7 @@ object RudderConfigInit {
 
       val composedManager = new ComposedNewNodeManager[Unit](
         nodeFactRepository,
+        tenantCheckLogic,
         unitAcceptors,
         unitRefusors,
         hooksRunner
@@ -3847,6 +3848,7 @@ object RudderConfigInit {
       nodeFactRepository,
       pathComputer,
       newNodeManagerImpl,
+      tenantCheckLogic,
       postNodeDeleteActions,
       HOOKS_D,
       HOOKS_IGNORE_SUFFIXES,

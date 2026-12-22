@@ -533,6 +533,22 @@ class TestCoreNodeFactInventory extends Specification with BeforeAfterAll {
       res.event must beEqualTo(NodeFactChangeEvent.Noop(nodeId, SelectFacts.none))
     }
 
+    "a delete by an actor who can not delete the node is refused before the storage is touched" in {
+      // node2 is in zoneB: invisible to ccA, read-only for ccBr
+      val node2 = NodeId("node2")
+      val ccBr  = ChangeContext
+        .newForRudder()
+        .modify(_.accessGrant)
+        .setTo(TenantAccessGrant.ByTenants(Chunk(TenantAccess(TenantId("zoneB"), TenantPermission.Read))))
+      factStorage.clearCallStack
+
+      val invisible = factRepo.delete(node2)(using ccA).either.runNow
+      val readOnly  = factRepo.delete(node2)(using ccBr).either.runNow
+
+      (invisible must beLeft) and (readOnly must beLeft) and (factStorage.callStack.get.runNow must beEmpty) and
+      (factRepo.get(node2)(using QueryContext.testQC).runNow must beSome)
+    }
+
     "if we remove tenants, we don't get anything anymore" in {
 
       val nodes = (for {

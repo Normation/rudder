@@ -134,33 +134,13 @@ trait RemoveNodeService {
 
 trait RemoveNodeBackend {
 
-  // find the status of node to delete. It can have multiple result if inventories exists in several status (ex: pending and deleted)
-  def findNodeStatuses(nodeId: NodeId): IOResult[Set[InventoryStatus]]
-
   // the abstract method that actually commit in backend repo the deletion from accepted nodes
   def commitDeleteAccepted(nodeInfo: CoreNodeFact)(implicit cc: ChangeContext): IOResult[Unit]
-
-  // the abstract method that actually commit in backend repo the deletion from accepted nodes
-  def commitPurgeRemoved(nodeId: NodeId)(implicit cc: ChangeContext): IOResult[Unit]
-
 }
 
 class FactRemoveNodeBackend(backend: NodeFactRepository) extends RemoveNodeBackend {
-  override def findNodeStatuses(nodeId: NodeId): IOResult[Set[InventoryStatus]] = {
-    // here, we need to return "RemovedInventory" in case of missing node, so CoreNodeFactRepo #getStatus
-    // is not what we want;
-    backend.get(nodeId)(using QueryContext.systemQC, SelectNodeStatus.Any).map {
-      case None    => Set()
-      case Some(x) => Set(x.rudderSettings.status)
-    }
-  }
-
   override def commitDeleteAccepted(nodeInfo: CoreNodeFact)(implicit cc: ChangeContext): IOResult[Unit] = {
     backend.delete(nodeInfo.id).unit
-  }
-
-  override def commitPurgeRemoved(nodeId: NodeId)(implicit cc: ChangeContext): IOResult[Unit] = {
-    backend.delete(nodeId).unit
   }
 }
 
@@ -169,6 +149,7 @@ class RemoveNodeServiceImpl(
     nodeFactRepo:              NodeFactRepository,
     pathComputer:              PathComputer,
     newNodeManager:            NewNodeManager,
+    tenantCheckLogic:          TenantCheckLogic,
     val postNodeDeleteActions: Ref[List[PostNodeDeleteAction]],
     HOOKS_D:                   String,
     HOOKS_IGNORE_SUFFIXES:     List[String],
@@ -198,36 +179,27 @@ class RemoveNodeServiceImpl(
       case Constants.ROOT_POLICY_SERVER_ID => Inconsistency("The root node cannot be deleted.").fail
       case _                               => {
         for {
-          status  <- backend.findNodeStatuses(nodeId)
-          -       <- NodeLoggerPure.Delete.debug(s"  - node '${nodeId.value}' has status: [${status.map(_.name).mkString(",")}]")
-          info    <- Ref.make(Option.empty[CoreNodeFact]) // a place to store the maybe node info
-          // always delete in order pending, then accepted
-          res1    <- if (status.contains(PendingInventory)) {
-                       (for {
-                         i <- nodeFactRepo.get(nodeId)(using QueryContext.systemQC, SelectNodeStatus.Pending)
-                         r <- deletePendingNode(nodeId)
-                         _ <- info.set(i)
-                       } yield r).catchAll(err => Error(err).succeed)
-                     } else Success.succeed
-          res2    <- if (status.contains(AcceptedInventory)) {
-                       (for {
-                         i <- nodeFactRepo.get(nodeId)(using QueryContext.systemQC, SelectNodeStatus.Accepted)
-                         r <- i match {
-                                case None    => Success.succeed // perhaps deleted or something
-                                case Some(x) => info.set(Some(x)) *> deleteAcceptedNode(x)
-                              }
-                       } yield r).catchAll(err => Error(err).succeed)
-                     } else Success.succeed
-          // if any of the previous cases were in error, we want to stop here
-          res     <- DeletionResult.resolve(res1 :: res2 :: Nil)
+          // the tenant law is decided before any effect on the node: hooks, storage, clean-up actions.
+          // An absent node has no tenant: its clean-up actions run without decision.
+          decision <-
+            tenantCheckLogic.decideDelete((qc: QueryContext) ?=> nodeFactRepo.get(nodeId)(using qc, SelectNodeStatus.Any))
+          optInfo   = decision.map(_.value)
+          status    = optInfo.map(_.rudderSettings.status).toSet
+          _        <- NodeLoggerPure.Delete.debug(s"  - node '${nodeId.value}' has status: [${status.map(_.name).mkString(",")}]")
+          res      <- ZIO.foreach(decision)(_.run(node => {
+                        node.rudderSettings.status match {
+                          case PendingInventory  => deletePendingNode(node.id)
+                          case AcceptedInventory => deleteAcceptedNode(node)
+                        }
+                      }))
+          _        <- DeletionResult.resolve(res.toList)
           // in all cases, run postNodeDeletionAction
-          _       <- NodeLoggerPure.Delete.debug(s"-> execute clean-up actions for node '${nodeId.value}'")
-          actions <- postNodeDeleteActions.get
-          optInfo <- info.get
-          _       <- ZIO.foreachDiscard(actions)(_.run(nodeId, optInfo, status))
-          _       <- NodeLoggerPure.Delete.info(
-                       s"Node '${nodeId.value}' ${optInfo.map(_.fqdn).getOrElse("")} was successfully deleted"
-                     )
+          _        <- NodeLoggerPure.Delete.debug(s"-> execute clean-up actions for node '${nodeId.value}'")
+          actions  <- postNodeDeleteActions.get
+          _        <- ZIO.foreachDiscard(actions)(_.run(nodeId, optInfo, status))
+          _        <- NodeLoggerPure.Delete.info(
+                        s"Node '${nodeId.value}' ${optInfo.map(_.fqdn).getOrElse("")} was successfully deleted"
+                      )
         } yield {
           optInfo
         }
