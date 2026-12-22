@@ -78,10 +78,10 @@ fn search(dir: &Path, rest: &str, found: &mut Vec<PathBuf>) {
             if path.exists() {
                 found.push(path);
             }
-        } else if let Some(next) = tail.strip_prefix('_') {
-            if path.is_dir() {
-                search(&path, next, found);
-            }
+        } else if let Some(next) = tail.strip_prefix('_')
+            && path.is_dir()
+        {
+            search(&path, next, found);
         }
     }
 }
