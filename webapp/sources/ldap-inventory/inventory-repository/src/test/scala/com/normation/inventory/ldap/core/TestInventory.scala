@@ -39,6 +39,7 @@ package com.normation.inventory.ldap.core
 
 import com.normation.errors.*
 import com.normation.inventory.domain.*
+import com.normation.ldap.ldif.DefaultLDIFFileLogger
 import com.normation.ldap.listener.InMemoryDsConnectionProvider
 import com.normation.ldap.sdk.RoLDAPConnection
 import com.normation.ldap.sdk.RwLDAPConnection
@@ -47,6 +48,7 @@ import com.softwaremill.quicklens.*
 import com.unboundid.ldap.sdk.DN
 import com.unboundid.ldap.sdk.Modification
 import com.unboundid.ldap.sdk.ModificationType
+import java.net.URL
 import org.junit.runner.*
 import org.specs2.execute
 import org.specs2.mutable.*
@@ -93,40 +95,35 @@ class TestInventory extends Specification {
   // needed because the in memory LDAP server is not used with connection pool
   sequential
 
-  val schemaLDIFs: List[String] = (
+  val schemaLDIFs: List[URL] = (
     "00-core" ::
       "01-pwpolicy" ::
       "04-rfc2307bis" ::
       "05-rfc4876" ::
       "099-0-inventory" ::
       Nil
-  ) map { name =>
-    val n = "ldap-data/schema/" + name + ".ldif"
-    val r = this.getClass.getClassLoader.getResource(n)
-    if (null == r) {
-      throw new IllegalArgumentException("Can not find ressources to load: " + n)
-    }
-    // toURI is needed for https://issues.rudder.io/issues/19186
-    r.toURI.getPath()
-  }
+  ).map(name => InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)("ldap-data/schema/" + name + ".ldif"))
 
   val baseDN = "cn=rudder-configuration"
 
-  val bootstrapLDIFs: List[String] = ("ldap-data/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil) map { name =>
-    // toURI is needed for https://issues.rudder.io/issues/19186
-    this.getClass.getClassLoader.getResource(name).toURI.getPath
+  val bootstrapLDIFs: List[URL] = {
+    ("ldap-data/bootstrap.ldif" :: "ldap-data/inventory-sample-data.ldif" :: Nil).map(
+      InMemoryDsConnectionProvider.classpathResource(getClass.getClassLoader)
+    )
   }
 
   val ldap: InMemoryDsConnectionProvider[RwLDAPConnection] = InMemoryDsConnectionProvider[RwLDAPConnection](
     baseDNs = baseDN :: Nil,
-    schemaLDIFPaths = schemaLDIFs,
-    bootstrapLDIFPaths = bootstrapLDIFs
+    schemaLDIFs = schemaLDIFs,
+    bootstrapLDIFs = bootstrapLDIFs,
+    ldifFileLogger = new DefaultLDIFFileLogger()
   )
 
   val roLdap: InMemoryDsConnectionProvider[RoLDAPConnection] = InMemoryDsConnectionProvider[RoLDAPConnection](
     baseDNs = baseDN :: Nil,
-    schemaLDIFPaths = schemaLDIFs,
-    bootstrapLDIFPaths = bootstrapLDIFs
+    schemaLDIFs = schemaLDIFs,
+    bootstrapLDIFs = bootstrapLDIFs,
+    ldifFileLogger = new DefaultLDIFFileLogger()
   )
 
   val softwareDN = new DN("ou=Inventories, cn=rudder-configuration")
@@ -245,13 +242,7 @@ class TestInventory extends Specification {
 
     "correctly load and read back test-entries" in {
 
-      val numEntries = bootstrapLDIFs.foldLeft(0) {
-        case (x, path) =>
-          val reader = new com.unboundid.ldif.LDIFReader(path)
-          var i      = 0
-          while (reader.readEntry != null) i += 1
-          i + x
-      }
+      val numEntries = InMemoryDsConnectionProvider.countEntries(bootstrapLDIFs)
 
       ldap.server.countEntries === numEntries
     }
