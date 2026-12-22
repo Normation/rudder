@@ -1912,7 +1912,8 @@ object RudderConfigInit {
       TenantScopedRead(new RoTenantRuleCategoryRepo(tenantCheckLogic, storage), storage)
     }
 
-    lazy val ruleCategoryWrite: TenantScopedWrite[WoRuleCategoryRepository, WoLDAPRuleCategoryRepository] = {
+    lazy val ruleCategoryWrite
+        : TenantScopedWrite[WoRuleCategoryRepository & RuleCategoryWriteDecider, WoLDAPRuleCategoryRepository] = {
       val storage = new WoLDAPRuleCategoryRepository(
         ruleCategoryRead.storage,
         rwLdap,
@@ -2082,7 +2083,7 @@ object RudderConfigInit {
     /*
      * Tenant filtering proxy for techniques "repo".
      */
-    lazy val techniqueWrite: TenantScopedWrite[TechniqueWriter, TechniqueWriter] = {
+    lazy val techniqueWrite: TenantScopedWrite[TechniqueWriter & TechniqueFilesWriteDecider, TechniqueWriter] = {
       val ncfTechniqueWriter: TechniqueWriter = new TechniqueWriterImpl(
         techniqueArchiver,
         updateTechniqueLibrary,
@@ -2110,7 +2111,8 @@ object RudderConfigInit {
       )
     }
 
-    lazy val techniqueCategoryWrite: TenantScopedWrite[TechniqueCategoryWriter, TechniqueCategoryWriter] = {
+    lazy val techniqueCategoryWrite
+        : TenantScopedWrite[TechniqueCategoryWriter & TechniqueCategoryWriteDecider, TechniqueCategoryWriter] = {
       TenantScopedWrite(
         new TenantScopedTechniqueCategoryWriter(ncfTechniqueCategoryWriter, techniqueRepository, tenantCheckLogic),
         ncfTechniqueCategoryWriter
@@ -2493,7 +2495,9 @@ object RudderConfigInit {
             ruleRead.repository,
             ruleCategoryRead.repository,
             directiveRead.repository,
-            techniqueRepository
+            techniqueRepository,
+            nodeFactRepository,
+            tenantCheckLogic
           )
         }
         // fixe archive name to make it simple to test
@@ -2504,7 +2508,10 @@ object RudderConfigInit {
           new ZipArchiveReaderImpl(queryParser, techniqueParser),
           new SaveArchiveServicebyRepo(
             techniqueArchiver,
+            techniqueWrite.repository,
+            techniqueCategoryWrite.repository,
             techniqueReader,
+            techniqueRepository,
             directiveRead.repository,
             directiveWrite.repository,
             groupRead.repository,
@@ -2515,7 +2522,8 @@ object RudderConfigInit {
             ruleCategoryWrite.repository,
             updateTechniqueLibrary,
             asyncDeploymentAgent,
-            stringUuidGenerator
+            stringUuidGenerator,
+            tenantCheckLogic
           ),
           new CheckArchiveServiceImpl(techniqueRepository)
         )
@@ -3216,7 +3224,7 @@ object RudderConfigInit {
       TenantScopedRead(new RoTenantDirectiveRepo(tenantCheckLogic, storage), storage)
     }
 
-    lazy val directiveWrite: TenantScopedWrite[WoDirectiveRepository, WoLDAPDirectiveRepository] = {
+    lazy val directiveWrite: TenantScopedWrite[WoDirectiveRepository & DirectiveWriteDecider, WoLDAPDirectiveRepository] = {
       val storage = new WoLDAPDirectiveRepository(
         directiveRead.storage,
         rwLdap,
@@ -3258,7 +3266,7 @@ object RudderConfigInit {
       TenantScopedRead(new RoTenantRuleRepo(tenantCheckLogic, storage), storage)
     }
 
-    lazy val ruleWrite: TenantScopedWrite[WoRuleRepository, WoLDAPRuleRepository] = {
+    lazy val ruleWrite: TenantScopedWrite[WoRuleRepository & RuleWriteDecider, WoLDAPRuleRepository] = {
       val storage = new WoLDAPRuleRepository(
         ruleRead.storage,
         rwLdap,
@@ -3286,7 +3294,7 @@ object RudderConfigInit {
       TenantScopedRead(new RoTenantNodeGroupRepo(tenantCheckLogic, storage, nodeFactRepository.getNodeSecurityTags()), storage)
     }
 
-    lazy val groupWrite: TenantScopedWrite[WoNodeGroupRepository, WoLDAPNodeGroupRepository] = {
+    lazy val groupWrite: TenantScopedWrite[WoNodeGroupRepository & NodeGroupWriteDecider, WoLDAPNodeGroupRepository] = {
       val storage = new WoLDAPNodeGroupRepository(
         groupRead.storage,
         rwLdap,

@@ -64,6 +64,7 @@ import com.normation.rudder.facts.nodes.VisibleNodes
 import com.normation.rudder.git.ZipUtils
 import com.normation.rudder.ncf.ResourceFile
 import com.normation.rudder.ncf.ResourceFileState
+import com.normation.rudder.ncf.TechniqueWriterImpl
 import com.normation.rudder.repository.xml.TechniqueFiles
 import com.normation.rudder.rest.RudderJsonResponse.JsonRudderApiResponseError
 import com.normation.rudder.rest.RudderJsonResponse.LiftJsonResponse
@@ -72,7 +73,6 @@ import com.normation.rudder.rest.lift.GroupArchive
 import com.normation.rudder.rest.lift.JRuleCategories
 import com.normation.rudder.rest.lift.MergePolicy
 import com.normation.rudder.rest.lift.PolicyArchive
-import com.normation.rudder.rest.lift.SaveArchiveServicebyRepo
 import com.normation.rudder.rest.lift.TechniqueArchive
 import com.normation.rudder.rest.lift.TechniqueInfo
 import com.normation.rudder.rest.lift.TechniqueType
@@ -145,15 +145,16 @@ class ArchiveApiTest extends Specification with AfterAll with Loggable {
           TechniqueVersion.parse("3.0").getOrElse(throw new IllegalArgumentException("test"))
         ),
         "clock configuration",
-        TechniqueType.Metadata
+        TechniqueType.Metadata,
+        None
       ),
       Chunk("systemSettings", "misc"),
       Chunk(("clockConfiguration.st", a), ("metadata.xml", a), ("resources/something.txt", a))
     )
 
-    val res = SaveArchiveServicebyRepo
+    val res = TechniqueWriterImpl
       .buildDiff(
-        t,
+        t.toFiles,
         restTestSetUp.mockGitRepo.configurationRepositoryRoot / "techniques" / "systemSettings" / "misc" / "clockConfiguration" / "3.0"
       )
       .runNow
@@ -352,7 +353,7 @@ class ArchiveApiTest extends Specification with AfterAll with Loggable {
         .getOrElse(throw new IllegalArgumentException("test"))
 
       // during import, we are actually migrating to Yaml
-      val techInfo = TechniqueInfo(tech.id, tech.name, TechniqueType.Yaml)
+      val techInfo = TechniqueInfo(tech.id, tech.name, TechniqueType.Yaml, tech.security)
 
       val directive = restTestSetUp.mockDirectives.directiveRepo
         .getDirective(
@@ -816,7 +817,7 @@ class ArchiveApiTest extends Specification with AfterAll with Loggable {
         )
       )
       .getOrElse(throw new IllegalArgumentException("test"))
-    val techInfo = TechniqueInfo(tech.id, tech.name, TechniqueType.Metadata)
+    val techInfo = TechniqueInfo(tech.id, tech.name, TechniqueType.Metadata, tech.security)
 
     (p.techniques(0).technique must beEqualTo(techInfo))
     (p.directives(0).directive must beEqualTo(dir1))
@@ -856,7 +857,7 @@ class ArchiveApiTest extends Specification with AfterAll with Loggable {
       .getOrElse(throw new IllegalArgumentException("test"))
       .copy(name = "Time settings updated")
 
-    val techInfo = TechniqueInfo(tech.id, tech.name, TechniqueType.Metadata)
+    val techInfo = TechniqueInfo(tech.id, tech.name, TechniqueType.Metadata, tech.security)
 
     val dir1 = restTestSetUp.mockDirectives.directiveRepo
       .getDirective(DirectiveUid("directive1"))
@@ -962,7 +963,7 @@ class ArchiveApiTest extends Specification with AfterAll with Loggable {
         )
       )
       .getOrElse(throw new IllegalArgumentException("test"))
-    val techInfo = TechniqueInfo(tech.id, tech.name, TechniqueType.Metadata)
+    val techInfo = TechniqueInfo(tech.id, tech.name, TechniqueType.Metadata, tech.security)
 
     val dir1  = restTestSetUp.mockDirectives.directiveRepo
       .getDirective(DirectiveUid("directive1"))

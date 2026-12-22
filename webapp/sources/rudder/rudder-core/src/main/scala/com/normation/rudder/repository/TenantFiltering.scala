@@ -78,6 +78,9 @@ import zio.syntax.*
 
 // ----- Directives -----------------------------------
 
+// reason of the system reads of the write deciders
+private val storedReason = "the stored objects are the ground truth of the write law"
+
 class RoTenantDirectiveRepo(
     checkTenant: TenantCheckLogic,
     underlying:  RoDirectiveRepository
@@ -223,10 +226,27 @@ class WoTenantDirectiveRepo(
     checkTenant: TenantCheckLogic,
     underlying:  WoDirectiveRepository,
     roRepo:      RoDirectiveRepository
-) extends RoDirectiveRepository with WoDirectiveRepository {
+) extends RoDirectiveRepository with WoDirectiveRepository with DirectiveWriteDecider {
 
   // the read part is just delegated to the (tenant-filtering) `roRepo`
   export roRepo.*
+
+  private def stored(id: DirectiveUid): Lookup[Directive] =
+    roRepo.getActiveTechniqueAndDirective(DirectiveId(id)).map(_.map(_._2))
+
+  override def decideSaveDirective(
+      directive: Directive,
+      technique: TechniqueName,
+      pending:   TechniqueName => Option[DestinationContainer]
+  )(using cc: ChangeContext): IOResult[Authorized[Directive]] = {
+    DestinationContainer
+      .resolve(
+        roRepo.getActiveTechnique(technique),
+        pending(technique),
+        s"Technique '${technique.value}' of directive '${directive.name}'"
+      )
+      .flatMap(checkTenant.decideSave(directive, stored(directive.id.uid), _))
+  }
 
   private def saveInternal(inActiveTechniqueId: ActiveTechniqueId, directive: Directive, system: Boolean)(using
       cc: ChangeContext
@@ -234,7 +254,7 @@ class WoTenantDirectiveRepo(
     // a directive save is an upsert: the active technique it is created under is its container
     checkTenant.manageSave(
       directive,
-      roRepo.getActiveTechniqueAndDirective(DirectiveId(directive.id.uid)).map(_.map(_._2)),
+      stored(directive.id.uid),
       roRepo
         .getActiveTechniqueByActiveTechnique(inActiveTechniqueId)
         .notOptional(s"Can not find active technique with id '${inActiveTechniqueId.value}'")
@@ -574,7 +594,7 @@ class WoTenantNodeGroupRepo(
     visibleNodes: QueryContext ?=> IOResult[VisibleNodes],
     // the tenant tag of each accepted node the query context can see
     nodeTags:     QueryContext ?=> IOResult[MapView[NodeId, Option[SecurityTag]]]
-) extends WoNodeGroupRepository {
+) extends WoNodeGroupRepository with NodeGroupWriteDecider {
 
   import RoTenantNodeGroupRepo.members
   import WoTenantNodeGroupRepo.*
@@ -585,6 +605,55 @@ class WoTenantNodeGroupRepo(
   // `group` with its members only: every write of a group goes through it
   private def toWrite(group: NodeGroup): IOResult[NodeGroup] =
     allNodeTags.map(members(group, _))
+
+  private def categoryContainer(
+      id:      NodeGroupCategoryId,
+      pending: NodeGroupCategoryId => Option[DestinationContainer]
+  ): IOResult[Container[DestinationContainer]] = {
+    // a category the actor can not see does not exist for it, see `RoTenantNodeGroupRepo.categoryExists`
+    val stored: Lookup[NodeGroupCategory] = storage.categoryExists(id).flatMap {
+      case false => None.succeed
+      case true  => storage.getGroupCategory(id).map(Some(_))
+    }
+    DestinationContainer.resolve(
+      stored,
+      pending(id),
+      s"Group category '${id.value}'"
+    )
+  }
+
+  override def keepsStoredMembers(group: NodeGroup)(using cc: ChangeContext): IOResult[Boolean] = {
+    getStored(group.id).flatMap {
+      case None    => false.succeed
+      // only the member list of `group` counts: the reach of the members is the one of the stored tag
+      case Some(s) =>
+        for {
+          merged <- withHiddenMembers(s.modify(_.serverList).setTo(group.serverList), Some(s))
+          tags   <- allNodeTags
+        } yield members(merged, tags).serverList == members(s, tags).serverList
+    }
+  }
+
+  override def decideSaveGroup(
+      group:   NodeGroup,
+      into:    NodeGroupCategoryId,
+      pending: NodeGroupCategoryId => Option[DestinationContainer]
+  )(using cc: ChangeContext): IOResult[Authorized[NodeGroup]] = {
+    categoryContainer(into, pending).flatMap(checkTenant.decideSaveAndMove(group, storage.getNodeGroupOpt(group.id), into, _))
+  }
+
+  override def decideSaveGroupCategory(
+      category: NodeGroupCategory,
+      into:     NodeGroupCategoryId,
+      pending:  NodeGroupCategoryId => Option[DestinationContainer]
+  )(using cc: ChangeContext): IOResult[Authorized[NodeGroupCategory]] = {
+    // the stored category with the id of its parent
+    val stored: Lookup[(NodeGroupCategory, NodeGroupCategoryId)] = storage.categoryExists(category.id).flatMap {
+      case false => None.succeed
+      case true  => storage.getGroupCategory(category.id).zip(storage.getParentGroupCategory(category.id).map(_.id)).map(Some(_))
+    }
+    categoryContainer(into, pending).flatMap(checkTenant.decideSaveAndMove(category, stored, into, _))
+  }
 
   override def create(nodeGroup: NodeGroup, into: NodeGroupCategoryId)(implicit cc: ChangeContext): IOResult[AddNodeGroupDiff] = {
     visibleNodes(using cc.toQC).flatMap { visible =>
@@ -777,10 +846,23 @@ class WoTenantRuleRepo(
     underlying:     WoRuleRepository,
     roRepo:         RoRuleRepository,
     roRuleCategory: RoRuleCategoryRepository
-) extends RoRuleRepository with WoRuleRepository {
+) extends RoRuleRepository with WoRuleRepository with RuleWriteDecider {
 
   // the read part is just delegated to the (tenant-filtering) `roRepo`
   export roRepo.*
+
+  override def decideSaveRule(rule: Rule, pending: RuleCategoryId => Option[DestinationContainer])(using
+      cc: ChangeContext
+  ): IOResult[Authorized[Rule]] = {
+    val into = rule.categoryId
+    DestinationContainer
+      .resolve(
+        roRuleCategory.get(into),
+        pending(into),
+        s"Rule category '${into.value}'"
+      )
+      .flatMap(checkTenant.decideSaveAndMove(rule, roRepo.getOpt(rule.id).map(_.map(r => (r, r.categoryId))), into, _))
+  }
 
   override def create(rule: Rule)(using cc: ChangeContext): IOResult[AddRuleDiff] = {
     checkTenant.manageCreate(
@@ -943,10 +1025,26 @@ class WoTenantRuleCategoryRepo(
     checkTenant: TenantCheckLogic,
     underlying:  WoRuleCategoryRepository,
     roRepo:      RoRuleCategoryRepository
-) extends RoRuleCategoryRepository with WoRuleCategoryRepository {
+) extends RoRuleCategoryRepository with WoRuleCategoryRepository with RuleCategoryWriteDecider {
 
   // the read part is just delegated to the (tenant-filtering) `roRepo`
   export roRepo.*
+
+  override def decideSaveRuleCategory(
+      category: RuleCategory,
+      into:     RuleCategoryId,
+      pending:  RuleCategoryId => Option[DestinationContainer]
+  )(using cc: ChangeContext): IOResult[Authorized[RuleCategory]] = {
+    // a stored category is written with `updateAndMove`, which checks `into` even when it is the current parent
+    for {
+      container  <- DestinationContainer.resolve(roRepo.get(into), pending(into), s"Rule category '${into.value}'")
+      stored     <- QueryContext.asSystem(storedReason)(roRepo.get(category.id))
+      authorized <- stored match {
+                      case Some(e) => checkTenant.decideUpdateAndMove(e, category, container)
+                      case None    => checkTenant.decideSave(category, stored.succeed, container)
+                    }
+    } yield authorized
+  }
 
   override def create(that: RuleCategory, into: RuleCategoryId)(implicit cc: ChangeContext): IOResult[RuleCategory] = {
     checkTenant.manageCreate(that, roRepo.get(into).notOptional(s"Category with ID '${into.value}' was not found"))(cat =>

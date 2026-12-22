@@ -48,6 +48,8 @@ import com.normation.rudder.MockGitConfigRepo
 import com.normation.rudder.MockRules
 import com.normation.rudder.MockTechniques
 import com.normation.rudder.MockTenants
+import com.normation.rudder.ncf.TenantScopedTechniqueCategoryWriter
+import com.normation.rudder.ncf.TenantScopedTechniqueWriter
 import com.normation.rudder.rest.lift.JRuleCategories
 import com.normation.rudder.rest.lift.MergePolicy
 import com.normation.rudder.rest.lift.PolicyArchive
@@ -80,7 +82,8 @@ class SaveArchiveServiceTest extends ZIOSpecDefault {
 
   implicit val qc: QueryContext = QueryContext.testQC
 
-  val mockRules         = MockRules(new MockTenants)
+  val mockTenants       = new MockTenants
+  val mockRules         = MockRules(mockTenants)
   val mockGitConfigRepo = MockGitConfigRepo()
   val mockTechniques    = MockTechniques(mockGitConfigRepo)
 
@@ -153,6 +156,9 @@ class SaveArchiveServiceTest extends ZIOSpecDefault {
       mockGitConfigRepo.configurationRepositoryRoot / "techniques" / techniqueCategory.mkString("/") / techniqueId.serialize
     val files        = Chunk.fromIterable(
       techniqueDir.collectChildren(!_.isDirectory).map(f => (techniqueDir.relativize(f).toString, f.byteArray)).toList
+    ) :+ (
+      // a technique identical to the stored one is not written: the archive adds a file
+      ("resources/added-by-archive.txt", "added".getBytes(java.nio.charset.StandardCharsets.UTF_8))
     )
 
     PolicyArchive
@@ -166,7 +172,8 @@ class SaveArchiveServiceTest extends ZIOSpecDefault {
                 TechniqueVersion.parse("1.0").getOrElse(throw new IllegalArgumentException("test"))
               ),
               "technique with blocks",
-              TechniqueType.Yaml
+              TechniqueType.Yaml,
+              None
             ),
             techniqueCategory,
             files
@@ -206,7 +213,10 @@ class SaveArchiveServiceTest extends ZIOSpecDefault {
     val ruleCategoryRepo = mockRules.ruleCategoryRepo
     val archiveSaver     = new SaveArchiveServicebyRepo(
       null,
+      null,
+      null,
       dummyTechniqueReader,
+      null,
       null,
       null,
       null,
@@ -217,7 +227,8 @@ class SaveArchiveServiceTest extends ZIOSpecDefault {
       ruleCategoryRepo,
       null,
       mockActor,
-      stubUuidGen
+      stubUuidGen,
+      mockTenants.checkTenant
     )
     for {
       _    <- save(archiveSaver)
@@ -230,18 +241,26 @@ class SaveArchiveServiceTest extends ZIOSpecDefault {
   private def withTechniqueCtx[R](save: SaveArchiveService => R): R = {
     val archiveSaver = new SaveArchiveServicebyRepo(
       mockTechniques.techniqueArchiver,
+      new TenantScopedTechniqueWriter(mockTechniques.techniqueWriter, mockTechniques.techniqueRepo, mockTenants.checkTenant),
+      new TenantScopedTechniqueCategoryWriter(
+        mockTechniques.techniqueCategoryWriter,
+        mockTechniques.techniqueRepo,
+        mockTenants.checkTenant
+      ),
       mockTechniques.techniqueReader,
+      mockTechniques.techniqueRepo,
       null,
       null,
       null,
       null,
       null,
       null,
-      null,
-      null,
+      mockRules.ruleCategoryRepo,
+      mockRules.ruleCategoryRepo,
       dummyTechLibUpdate,
       mockActor,
-      stubUuidGen
+      stubUuidGen,
+      mockTenants.checkTenant
     )
     save(archiveSaver)
   }
