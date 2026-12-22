@@ -3,10 +3,12 @@ package com.normation.rudder.web.components.popup
 import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
 import com.normation.inventory.domain.NodeId
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.domain.nodes.*
 import com.normation.rudder.domain.policies.NonGroupRuleTarget
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.FormTracker
 import com.normation.rudder.web.model.WBRadioField
 import com.normation.rudder.web.model.WBSelectField
@@ -75,7 +77,7 @@ class CreateCloneGroupPopup(
         & "item-cancel" #> (SHtml.ajaxButton("Cancel", () => closePopup()) % ("tabindex" -> "6")                   % ("class"    -> "btn btn-default"))
         & "item-save" #> (SHtml.ajaxSubmit(
           "Clone",
-          onSubmit
+          () => AuthorizedAjax.guard(AuthorizationType.Group.Write)(onSubmit())
         )                                                                  % ("id"       -> "createCOGSaveButton") % ("tabindex" -> "5") % ("class" -> "btn btn-success"))
         andThen
         "item-notifications" #> updateAndDisplayNotifications(formTracker)

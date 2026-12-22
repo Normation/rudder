@@ -41,6 +41,7 @@ import bootstrap.liftweb.RudderConfig
 import com.normation.box.*
 import com.normation.cfclerk.domain.Technique
 import com.normation.cfclerk.domain.TechniqueCategory
+import com.normation.rudder.AuthorizationType
 import com.normation.rudder.batch.AutomaticStartDeployment
 import com.normation.rudder.domain.eventlog.RudderEventActor
 import com.normation.rudder.domain.policies.*
@@ -50,6 +51,7 @@ import com.normation.rudder.tenants.ChangeContext
 import com.normation.rudder.tenants.QueryContext
 import com.normation.rudder.tenants.SecurityTag.USER_LIB_TECHNIQUE_SECURITY_TAG
 import com.normation.rudder.web.ChooseTemplate
+import com.normation.rudder.web.lift.AuthorizedAjax
 import com.normation.rudder.web.model.*
 import net.liftweb.common.*
 import net.liftweb.http.*
@@ -399,7 +401,7 @@ class TechniqueEditForm(
       }
     }
 
-    SHtml.ajaxSubmit("Delete", deleteActiveTechnique)
+    SHtml.ajaxSubmit("Delete", () => AuthorizedAjax.guard(AuthorizationType.Technique.Write)(deleteActiveTechnique()))
   }
 
   private def dialogDeleteTree(htmlId: String, activeTechnique: ActiveTechnique)(using qc: QueryContext): NodeSeq = {
@@ -420,9 +422,9 @@ class TechniqueEditForm(
     }
 
     if (activeTechnique.isEnabled) {
-      SHtml.ajaxSubmit("Disable", switchActivation(false))
+      SHtml.ajaxSubmit("Disable", () => AuthorizedAjax.guard(AuthorizationType.Technique.Write)(switchActivation(false)()))
     } else {
-      SHtml.ajaxSubmit("Enable", switchActivation(true))
+      SHtml.ajaxSubmit("Enable", () => AuthorizedAjax.guard(AuthorizationType.Technique.Write)(switchActivation(true)()))
     }
   }
 
@@ -488,7 +490,7 @@ class TechniqueEditForm(
 
               SHtml.ajaxButton(
                 Text("Add this Technique to user library category ") ++ <b>{category.name}</b>,
-                () => onClickAddTechniqueToCategory()
+                () => AuthorizedAjax.guard(AuthorizationType.Technique.Write)(onClickAddTechniqueToCategory())
               )
             }
           }

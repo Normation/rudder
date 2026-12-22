@@ -109,13 +109,11 @@ class NodeGroupCategoryForm(
               <i class="title-icon fa fa-folder"></i>
               <category-name></category-name>
             </h1>
-            <lift:authz role="group_edit">
+            <lift:authz role="group_write">
               <div class="header-buttons">
                 <directive-close></directive-close>
-                <lift:authz role="node_write">
-                  <directive-delete></directive-delete>
-                  <directive-save></directive-save>
-                </lift:authz>
+                <directive-delete></directive-delete>
+                <directive-save></directive-save>
               </div>
             </lift:authz>
           </div>
@@ -161,7 +159,7 @@ class NodeGroupCategoryForm(
          } else {
            (
              "directive-save" #> (
-               if (checkRights(AuthorizationType.Group.Edit))
+               if (checkRights(AuthorizationType.Group.Write))
                  SHtml.ajaxSubmit("Update", onSubmit, ("class", "btn btn-success"))
                else NodeSeq.Empty
              )
