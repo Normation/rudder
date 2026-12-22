@@ -44,12 +44,17 @@ import com.normation.inventory.domain.LinuxType.*
 import com.normation.inventory.domain.WindowsType.*
 import com.normation.utils.StringUuidGeneratorImpl
 import com.normation.zio.ZioRuntime
-import java.io.File
+import java.nio.file.Files
+import java.nio.file.FileSystemNotFoundException
+import java.nio.file.FileSystems
+import java.nio.file.Paths
 import net.liftweb.common.*
 import org.junit.runner.*
 import org.specs2.mutable.*
 import org.specs2.runner.*
 import scala.annotation.nowarn
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
 import zio.*
 import zio.json.*
 import zio.json.ast.*
@@ -89,15 +94,22 @@ class TestInventoryParsing extends Specification with Loggable {
     .asInstanceOf[ch.qos.logback.classic.Logger]
     .setLevel(ch.qos.logback.classic.Level.ERROR)
 
+  // names of the files in a classpath directory, which is inside a jar when sbt runs the tests
+  def listClasspathDirectory(name: String): List[String] = {
+    val uri = this.getClass.getClassLoader.getResource(name).toURI
+    if (uri.getScheme == "jar") {
+      try { FileSystems.getFileSystem(uri) }
+      catch { case _: FileSystemNotFoundException => FileSystems.newFileSystem(uri, java.util.Map.of[String, Any]()) }
+    }
+    Using.resource(Files.list(Paths.get(uri)))(_.iterator().asScala.map(_.getFileName.toString).toList)
+  }
+
   sequential
 
   "All inventories in the fusion-inventories directory" should {
     "be correctly parsed and give a non generic OS type" in {
 
-      // toURI is needed for https://issues.rudder.io/issues/19186
-      val dir       = new File(this.getClass.getClassLoader.getResource("fusion-inventories").toURI.getPath)
-      val fileNames =
-        dir.listFiles().collect { case f if (f.getName.endsWith(".ocs") || f.getName.endsWith(".xml")) => f.getName }.toList
+      val fileNames = listClasspathDirectory("fusion-inventories").filter(n => n.endsWith(".ocs") || n.endsWith(".xml"))
 
       fileNames must contain { (f: String) =>
         val name      = "fusion-inventories/" + f
