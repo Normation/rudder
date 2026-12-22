@@ -23,6 +23,8 @@ pub struct Paths {
     pub cf_execd_data: Option<PathBuf>,
     pub last_update_flag: PathBuf,
     pub last_inventory_flag: PathBuf,
+    pub agent_modifed_files: PathBuf,
+    pub agent_modified_files: PathBuf,
     // Only used in testing
     pub root: PathBuf,
 }
@@ -50,6 +52,8 @@ impl Paths {
             cf_execd_data: Some(var.join("tmp/cf-execd.data")),
             last_update_flag: var.join("cfengine-community/last_successful_inputs_update"),
             last_inventory_flag: var.join("tmp/inventory_sent"),
+            agent_modifed_files: var.join("modified-files"),
+            agent_modified_files: var.join("modified-files"),
             root: var,
         }
     }
@@ -75,6 +79,8 @@ impl Paths {
             cf_execd_data: None,
             last_update_flag: root.join("tmp/last_successful_inputs_update"),
             last_inventory_flag: root.join("tmp/inventory_sent"),
+            agent_modifed_files: root.join("modified-files"),
+            agent_modified_files: root.join("modified-files"),
             root,
         }
     }
