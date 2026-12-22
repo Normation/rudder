@@ -40,10 +40,10 @@ pub fn run(state: &AgentState, options: &ModifiedArgs) -> anyhow::Result<ExitCod
             search(Path::new("/"), rest, &mut found);
         }
         if found.is_empty() {
-            out.msg(&format!("{}", name.replacen('_', "/", 1).replace('_', "?")));
+            out.msg(&name.replacen('_', "/", 1).replace('_', "?"));
         }
         for path in &found {
-            out.msg(&format!("{}", path.display()));
+            out.msg(&path.display().to_string());
         }
     }
     Ok(ExitCode::SUCCESS)
