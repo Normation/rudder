@@ -86,7 +86,7 @@ object ScheduleOccurrences {
    * and still get the on-demand occurrences.
    */
   def recurrentWindows(schedule: JsonDirectiveSchedule, t: Instant): PureResult[Option[ScheduleWindows.Windows]] = {
-    if (schedule.e) ScheduleWindows.findWindows(schedule.s, t, schedule.delay).map(Some(_))
+    if (schedule.e) ScheduleWindows.findWindows(schedule.s, t, schedule.dl).map(Some(_))
     else Right(None)
   }
 
@@ -137,7 +137,7 @@ object ScheduleOccurrences {
   def next(scheduleId: CampaignId, schedule: JsonDirectiveSchedule, t: Instant): PureResult[Option[ScheduleOccurrence]] = {
     val recurrent = {
       // the first window is the one containing `t` when there is one: the next one is then the second
-      if (schedule.e) DirectiveScheduleEvents.occurrencesFrom(schedule.s, t, 2).map(_.find(_.start.isAfter(t)))
+      if (schedule.e) DirectiveScheduleEvents.occurrencesFrom(schedule.s, t, 2, schedule.dl).map(_.find(_.start.isAfter(t)))
       else Right(None)
     }
     recurrent.map { r =>

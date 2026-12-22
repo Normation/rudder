@@ -643,12 +643,12 @@ class ScheduledDirectiveComplianceTest extends Specification {
 
       val s   = schedule()
       val old = s.toJson.fromJson[Json].map {
-        case Json.Obj(fields) => Json.Obj(fields.filterNot(_._1 == "delay"))
+        case Json.Obj(fields) => Json.Obj(fields.filterNot(_._1 == "dl"))
         case other            => other
       }
 
       (old.flatMap(_.toJson.fromJson[JsonDirectiveSchedule]) === Right(s)) and
-      (old.flatMap(_.toJson.fromJson[JsonDirectiveSchedule]).map(_.delay) === Right(None))
+      (old.flatMap(_.toJson.fromJson[JsonDirectiveSchedule]).map(_.dl) === Right(None))
     }
   }
 

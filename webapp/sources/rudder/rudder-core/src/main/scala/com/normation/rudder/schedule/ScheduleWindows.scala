@@ -71,7 +71,7 @@ object ScheduleWindows {
       current:    Option[ScheduleWindow]
   )
 
-  def findWindows(schedule: CampaignSchedule, t: Instant, delay: Option[DelayUnit] = None): PureResult[Windows] = {
+  def findWindows(schedule: CampaignSchedule, t: Instant, delay: Option[DelayUnit]): PureResult[Windows] = {
     schedule match {
       case OneShot(start, end) =>
         // a one shot is a single window: a delay just shifts it

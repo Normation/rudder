@@ -127,7 +127,7 @@ object CampaignDateScheduler {
   def nextCampaignDate(
       schedule: CampaignSchedule,
       date:     DateTime,
-      delay:    Option[DelayUnit] = None
+      delay:    Option[DelayUnit]
   ): PureResult[Option[(DateTime, DateTime)]] = {
     delay match {
       case None    => nextWindow(schedule, date)

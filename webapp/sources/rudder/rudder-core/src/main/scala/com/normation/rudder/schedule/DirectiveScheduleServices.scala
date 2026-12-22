@@ -156,7 +156,7 @@ object DirectiveScheduleEvents {
       schedule: CampaignSchedule,
       from:     Instant,
       maxCount: Int,
-      delay:    Option[DelayUnit] = None
+      delay:    Option[DelayUnit]
   ): PureResult[List[ScheduleWindow]] = {
     @tailrec
     def loop(cursor: Instant, acc: List[ScheduleWindow], remaining: Int): PureResult[List[ScheduleWindow]] = {
@@ -194,7 +194,7 @@ object DirectiveScheduleEvents {
       schedule: CampaignSchedule,
       now:      Instant,
       bounds:   ScheduleEventBounds,
-      delay:    Option[DelayUnit] = None
+      delay:    Option[DelayUnit]
   ): PureResult[List[ScheduleWindow]] = {
     occurrencesFrom(schedule, now, bounds.maxEvents, delay).map { occurrences =>
       val horizonEnd = now.plus(bounds.horizonDays.toLong, ChronoUnit.DAYS)
