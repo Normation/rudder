@@ -5,6 +5,7 @@ get:
   description: >-
     Get a ZIP archive or rules, directives, techniques and groups with optionally their dependencies.
     Requires the `archive_read` right, which only the administrator role has by default.
+    Only the objects the account can see are exported (see Multi-tenancy).
   operationId: export
   parameters:
     - in: query
