@@ -118,6 +118,10 @@ impl PolicyParams {
     pub fn policy_server_https_only(&self) -> Result<Option<bool>> {
         self.boolean("POLICY_SERVER_HTTPS_ONLY")
     }
+
+    pub fn node_config_id(&self) -> Result<Option<&str>> {
+        self.string("RUDDER_NODE_CONFIG_ID")
+    }
 }
 
 impl FromStr for PolicyParams {
