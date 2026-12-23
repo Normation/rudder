@@ -40,8 +40,6 @@ package com.normation.cfclerk.domain
 import com.normation.GitVersion.Revision
 import zio.json.JsonCodec
 import zio.json.JsonEncoder
-import zio.json.JsonCodec
-import zio.json.JsonEncoder
 
 /**
  * Representation of a technique resource id.
