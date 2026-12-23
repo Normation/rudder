@@ -115,6 +115,13 @@ $doughnut-size : 160px;
     width : $doughnut-size;
   }
 }
+.node-chart h4,
+h4.card-subtitle{
+  color: rudder.$txt-light;
+  margin-bottom: 15px;
+  font-size: 1.2em;
+}
+
 /* Statistics */
 .stats li {
   &:hover{
@@ -324,12 +331,25 @@ $doughnut-size : 160px;
     display: none;
   }
 }
-.homePage:has(.plugin-extension #plugin-system-updates-container:not(:empty)) .no-patch-plugin{
+#plugins-patch-vuln{
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  grid-template-rows: max-content max-content;
+  grid-template-areas:
+    "a c"
+    "b c"
+    "d d";
+  align-items: start;
+}
+.homePage:has(.system-updates-score) .no-patch-plugin{
   //Hide the ‘system-updates’ default graph if the plugin is enabled
   display: none;
 }
 
-// -- DEDICATED DASHBOARD PAGE
-.dashboard{
-  background-color: #fff;
+$areas: a, b, c, d;
+// Used to place container on a specific grid area, just by using a css class.
+@each $area in $areas {
+  .grid-area-#{$area} {
+    grid-area: #{$area};
+  }
 }
