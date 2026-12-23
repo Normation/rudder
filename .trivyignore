@@ -1,7 +1,9 @@
 # Scala
 
 # XSS, OK because we don't use spring-webflux and spring-mvc
- CVE-2026-59281
+CVE-2026-59281
+# CSRF, OK because we don't use spring-webflux and reactive jetty adapter
+CVE-2026-47889
 
 
 # npm
@@ -16,9 +18,14 @@ CVE-2026-59711
 CVE-2025-9910
 # prototype pollution in change logs with jsondiffpatch.patch(), OK because jsondiffpatch.patch() is unused
 CVE-2026-8657
-# medium cve that affects css-what which is a dev dependency; cannot be exploited on the user side
+# DoS in domutils css-what (via gulp-svgmin > svgo > css-select), a build-only dev dependency: cannot be exploited on the user side
 CVE-2026-141399
-# medium cve that affects css-what which is a dev dependency; cannot be exploited on the user side
 CVE-2026-141400
-# medium cve that affects css-what which is a dev dependency; cannot be exploited on the user side
 CVE-2026-141401
+# DoS in domutils (via gulp-svgmin > svgo > css-select), a build-only dev dependency (pulled but unused): cannot be exploited on the user side
+CVE-2026-145158
+CVE-2026-145164
+CVE-2026-145165
+CVE-2026-145166
+CVE-2026-145167
+CVE-2026-145168
