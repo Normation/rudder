@@ -85,7 +85,7 @@ class DeleteTechniqueResourceTest extends ZIOSpecDefault {
       test("rejects a resource name going up into the technique directory, as a security error") {
         for {
           setup    <- setUp("inside-technique")
-          result   <- setup.underTest.delete(ResourceName("../technique.yml")).exit
+          result   <- setup.delete(ResourceName("../technique.yml")).exit
           kept     <- IOResult.attempt((setup.techniqueDir / "technique.yml").exists)
           archived <- setup.archived.get
         } yield {

@@ -78,9 +78,8 @@ trait TechniqueWriter {
       resource: SanitizedTechniqueResource
   )(implicit cc: ChangeContext): IOResult[Unit]
 
-  def deleteResource(
-      resource: SanitizedTechniqueResource
-  )(implicit cc: ChangeContext): IOResult[Unit]
+  // the resource file is written and committed
+  def createResource(resource: SanitizedTechniqueResource, content: Array[Byte])(implicit cc: ChangeContext): IOResult[Unit]
 
   def writeTechniqueAndUpdateLib(
       technique: EditorTechnique
