@@ -103,26 +103,28 @@ class TechniquePathSanitizerImpl(
   ): IOResult[SanitizedTechniqueResource] = {
     val name = resourceName.value
     for {
-      version      <- ZIO.fromEither(TechniqueVersion.parse(techniqueVersion)).mapError(s => Unexpected(s))
-      techniqueId   = TechniqueId(TechniqueName(techniqueName), version)
+      version     <- ZIO.fromEither(TechniqueVersion.parse(techniqueVersion)).mapError(s => Unexpected(s))
+      techniqueId  = TechniqueId(TechniqueName(techniqueName), version)
       // fail before touching any file if the technique is not known by the technique editor
-      technique    <- techniqueReader
-                        .getTechnique(BundleName(techniqueName), version.version.toVersionString)
-                        .notOptional(s"Could not find technique '${techniqueId.serialize}' in the technique editor")
-      dir          <- FileUtils.sanitizePath(File(baseConfigRepoPath), technique.path.toString)
-      resourcesDir <- FileUtils.sanitizePath(dir, RESOURCESDIR)
+      technique   <- techniqueReader
+                       .getTechnique(BundleName(techniqueName), version.version.toVersionString)
+                       .notOptional(s"Could not find technique '${techniqueId.serialize}' in the technique editor")
+      dir         <- FileUtils.sanitizePath(File(baseConfigRepoPath), technique.path.toString)
+      // not resolved: if `resources` were a symlink to the technique directory, its real path would accept
+      // every file of the technique (e.g. "technique.yml")
+      resourcesDir = dir / RESOURCESDIR
       // 1. inside the technique directory
-      resource     <- IOResult.attemptZIO(s"Resource name '${name}' is not a valid path")(
-                        FileUtils.sanitizePath(dir, List(RESOURCESDIR, name))
-                      )
+      resource    <- IOResult.attemptZIO(s"Resource name '${name}' is not a valid path")(
+                       FileUtils.sanitizePath(dir, List(RESOURCESDIR, name))
+                     )
       // 2. inside the `resources` directory
-      _            <- ZIO.unless(resource.path.startsWith(resourcesDir.path))(
-                        ZIO.fail(OutsideBaseDir(resource.nameOption, resource))
-                      )
+      _           <- ZIO.unless(resource.path.startsWith(resourcesDir.path))(
+                       ZIO.fail(OutsideBaseDir(resource.nameOption, resource))
+                     )
       // and not the `resources` directory itself (e.g. "" or "files/..")
-      _            <- ZIO.when(resource.path == resourcesDir.path)(
-                        ZIO.fail(Inconsistency(s"Resource name '${name}' does not designate a file of the technique"))
-                      )
+      _           <- ZIO.when(resource.path == resourcesDir.path)(
+                       ZIO.fail(Inconsistency(s"Resource name '${name}' does not designate a file of the technique"))
+                     )
     } yield {
       SanitizedTechniqueResource(
         technique,

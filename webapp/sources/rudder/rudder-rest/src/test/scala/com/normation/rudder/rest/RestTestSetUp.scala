@@ -890,7 +890,14 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
     override def deleteResource(resource: SanitizedTechniqueResource)(implicit
         cc: ChangeContext
     ): IOResult[Unit] = ZIO.succeed(())
+
+    override def createResource(resource: SanitizedTechniqueResource, content: Array[Byte])(implicit
+        cc: ChangeContext
+    ): IOResult[Unit] = ZIO.unit
   }
+
+  // small, so that the YAML tests can send a resource which is too large
+  val maxResourceSize: Long = 64
 
   val resourceFileService: ResourceFileService = new ResourceFileService {
     // the mock techniques already carry their resources (resource0, resource1...)
@@ -1042,6 +1049,7 @@ class RestTestSetUp(val apiVersions: List[ApiVersion] = SupportedApiVersion.apiV
       userPropertyService,
       resourceFileService,
       new TechniquePathSanitizerImpl(ncfTechniqueReader, mockGitRepo.configurationRepositoryRoot.pathAsString),
+      maxResourceSize,
       mockGitRepo.configurationRepositoryRoot.pathAsString
     ),
     new DirectiveApi(

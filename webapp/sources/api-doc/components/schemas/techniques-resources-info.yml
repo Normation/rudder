@@ -7,12 +7,12 @@ items:
     techniqueName:
       type: string
       description: Technique's name
-      example: "userManagement"
+      example: "plip"
     techniqueVersion:
       type: string
       description: Technique's version
-      example: "6.0"
+      example: "1.0"
     resourceName:
       type: string
       description: Resource's name
-      example: "readme"
+      example: "a/b/c/plop.txt"

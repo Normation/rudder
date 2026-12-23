@@ -394,6 +394,13 @@ class DeleteTechniqueResourceTest extends ZIOSpecDefault {
         committer:  EventActor,
         msg:        String
     ): IOResult[Unit] = ???
+    override def saveResource(
+        resourceId: TechniqueResourceIdByName,
+        categories: Seq[String],
+        modId:      ModificationId,
+        committer:  EventActor,
+        msg:        String
+    ): IOResult[Unit] = ???
     override def updateTechniqueCategoryRecursively(
         category:  TechniqueCategoryId,
         modId:     ModificationId,

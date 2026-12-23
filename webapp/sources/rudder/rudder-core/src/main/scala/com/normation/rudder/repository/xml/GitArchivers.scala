@@ -276,6 +276,15 @@ trait TechniqueArchiver {
       msg:         String
   ): IOResult[Unit]
 
+  // Add a resource file of a technique, new or modified, and commit it
+  def saveResource(
+      resourceId: TechniqueResourceIdByName,
+      categories: Seq[String],
+      modId:      ModificationId,
+      committer:  EventActor,
+      msg:        String
+  ): IOResult[Unit]
+
   /*
    * Delete a category with all files and techniques it contains.
    * WARNING: you should probably not do that.
@@ -425,6 +434,21 @@ class TechniqueArchiverImpl(
 
   }
 
+  override def saveResource(
+      resourceId: TechniqueResourceIdByName,
+      categories: Seq[String],
+      modId:      ModificationId,
+      committer:  EventActor,
+      msg:        String
+  ): IOResult[Unit] = {
+    // root category is "/", so we filter out all / to be sure
+    val categoryPath = categories.filter(_ != "/").mkString("/")
+    (for {
+      ident <- personIdentservice.getPersonIdentOrDefault(committer.name)
+      _     <- commitAddFileWithModId(modId, ident, s"${relativePath}/${categoryPath}/${resourceId.fileSystemPath}", msg)
+    } yield ()).chainError(s"error when adding and committing '${resourceId.fileSystemPath}'")
+  }
+
   private def delete(
       path:       String,
       committer:  EventActor,
@@ -436,15 +460,14 @@ class TechniqueArchiverImpl(
       ident        <- personIdentservice.getPersonIdentOrDefault(committer.name)
       // construct the path to the technique. Root category is "/", so we filter out all / to be sure
       categoryPath <- categories.filter(_ != "/").mkString("/").succeed
-
-      commit <-
+      commit       <-
         gitRepo.semaphore.withPermit(for {
           rm     <-
             IOResult.attempt(gitRepo.git.rm.addFilepattern(s"${relativePath}/${categoryPath}/${path}").call())
           rev    <- IOResult.attempt(gitRepo.git.commit.setCommitter(ident).setMessage(msg).call())
           commit <- IOResult.attempt(GitCommitId(rev.getName))
         } yield commit)
-      _      <- gitModificationRepository.addCommit(commit, modId)
+      _            <- gitModificationRepository.addCommit(commit, modId)
     } yield {
       s"${relativePath}/${categoryPath}/${path}"
     }).chainError(s"error when deleting and committing '${path}").unit

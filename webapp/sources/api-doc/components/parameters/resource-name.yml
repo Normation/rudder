@@ -6,4 +6,4 @@ description: Path of the resource file, relative to the technique's resources di
 required: true
 schema:
   type: string
-  example: "readme"
+  example: "a/b/c/plop.txt"

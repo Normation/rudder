@@ -876,6 +876,173 @@ response:
       }
     }
 ---
+description: Create a resource of a technique (api version from 23 - rudder 9.1)
+method: PUT
+url: /api/latest/techniques/plip/1.0/resources?resourceName=a/b/c/plop.txt
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop
+response:
+  code: 200
+  content: >-
+    {
+      "action":"createResource",
+      "id" : "plip/1.0/a/b/c/plop.txt",
+      "result":"success",
+      "data" : {
+        "resources" : [
+          {
+            "techniqueName" : "plip",
+            "techniqueVersion" : "1.0",
+            "resourceName" : "a/b/c/plop.txt"
+          }
+        ]
+      }
+    }
+---
+description: Create a resource of a technique with a content which is not sent as application/octet-stream
+method: PUT
+url: /api/latest/techniques/plip/1.0/resources?resourceName=a/b/c/plop.txt
+headers:
+  - "Content-Type: application/json"
+body: >-
+  plop
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"The content of the resource must be sent as 'application/octet-stream', not 'application/json'"
+    }
+---
+description: Create a resource of a technique with an empty body
+method: PUT
+url: /api/latest/techniques/plip/1.0/resources?resourceName=a/b/c/plop.txt
+headers:
+  - "Content-Type: application/octet-stream"
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"The request body is empty: it must be the content of the resource"
+    }
+---
+description: Create a resource of a technique without the resourceName parameter
+method: PUT
+url: /api/latest/techniques/plip/1.0/resources
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"Missing 'resourceName' parameter"
+    }
+---
+description: Create a resource of a technique unknown by the technique editor
+method: PUT
+url: /api/latest/techniques/not_a_technique/1.0/resources?resourceName=a/b/c/plop.txt
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"Could not find technique 'not_a_technique/1.0' in the technique editor"
+    }
+---
+description: Create a resource of a technique version unknown by the technique editor
+method: PUT
+url: /api/latest/techniques/plip/2.0/resources?resourceName=a/b/c/plop.txt
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"Could not find technique 'plip/2.0' in the technique editor"
+    }
+---
+description: Create a resource of a technique with an invalid technique version
+method: PUT
+url: /api/latest/techniques/plip/1.0-SNAPSHOT/resources?resourceName=a/b/c/plop.txt
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"Technique version must be composed of digits"
+    }
+---
+description: Create a resource of a technique with a resource name which is not a file of the technique
+method: PUT
+url: /api/latest/techniques/plip/1.0/resources?resourceName=a/..
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"Resource name 'a/..' does not designate a file of the technique"
+    }
+---
+description: Create a resource of a technique with a resource name outside of the configuration repository
+method: PUT
+url: /api/latest/techniques/plip/1.0/resources?resourceName=../../../../../../../../../../../../tmp/plop.txt
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"Unauthorized access to file plop.txt (real path: /tmp/plop.txt)"
+    }
+---
+description: Create a resource of a technique with a content larger than the maximum size (64 bytes in tests)
+method: PUT
+url: /api/latest/techniques/plip/1.0/resources?resourceName=a/b/c/plop.txt
+headers:
+  - "Content-Type: application/octet-stream"
+body: >-
+  plop plop plop plop plop plop plop plop plop plop plop plop plop plop
+response:
+  code: 500
+  content: >-
+    {
+      "action":"createResource",
+      "result":"error",
+      "errorDetails":"The resource is too large: 69 bytes, the maximum is 64 bytes"
+    }
+---
 description: Get resources of a technique (api version from 23 - rudder 9.1)
 method: GET
 url: /api/latest/techniques/not_a_technique/1.0/resources

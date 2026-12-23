@@ -128,6 +128,32 @@ class TechniquePathSanitizerTest extends ZIOSpecDefault {
           assert(inTechnique)(fails(isSubtype[OutsideBaseDir](anything)))
         }
       },
+      test("rejects a resource in a symlinked directory pointing outside of the resources directory") {
+        // resources/dir -> <root>/outside: "dir/plop.txt" would be a file of <root>/outside, which does not exist yet
+        for {
+          setup  <- setUp
+          _      <- IOResult.attempt {
+                      val outside = (setup.root / "outside").createDirectories()
+                      Files.createSymbolicLink(setup.resource("dir").path, outside.path)
+                    }
+          result <- setup.resourceFile("dir/plop.txt").exit
+        } yield {
+          assert(result)(fails(isSubtype[OutsideBaseDir](anything)))
+        }
+      },
+      test("rejects a file of the technique when the resources directory is a symlink to the technique directory") {
+        // resources -> <technique>: "technique.yml" would be <technique>/technique.yml
+        for {
+          setup  <- setUp
+          _      <- IOResult.attempt {
+                      setup.resourcesDir.delete()
+                      Files.createSymbolicLink(setup.resourcesDir.path, setup.techniqueDir.path)
+                    }
+          result <- setup.resourceFile("technique.yml").exit
+        } yield {
+          assert(result)(fails(isSubtype[OutsideBaseDir](anything)))
+        }
+      },
       test("a symlink to a resource designates that resource") {
         for {
           setup    <- setUp

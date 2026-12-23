@@ -1967,6 +1967,7 @@ object RudderConfigInit {
         RUDDER_GIT_ROOT_CONFIG_REPO
       ),
       new DeleteTechniqueResourceImpl(techniqueArchiver),
+      new CreateTechniqueResourceImpl(techniqueArchiver),
       techniqueCompiler,
       techniqueCompilationCache,
       ncfTechniqueReader,
@@ -2398,6 +2399,7 @@ object RudderConfigInit {
             resourceFileService,
             // built here and not as a `lazy val` of `init`: `apiModules` would exceed the JVM limit of 254 parameters
             new TechniquePathSanitizerImpl(ncfTechniqueReader, RUDDER_GIT_ROOT_CONFIG_REPO),
+            RUDDER_SERVER_UPLOAD_MAX_SIZE,
             RUDDER_GIT_ROOT_CONFIG_REPO
           ),
           new RuleApi(

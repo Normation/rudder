@@ -70,6 +70,11 @@ final case class TechniqueResourceIdByName(techniqueId: TechniqueId, name: Resou
     derives JsonEncoder {
   def displayPath: String = techniqueId.serialize + "/" + name
 
+  /*
+   * Only for a resource of a technique of the technique editor, whose name is relative to the `resources` directory
+   * of the technique (not to the technique directory): its path relative to the category, e.g.
+   * "plip/1.0/resources/a/b/c/plop.txt".
+   */
   def fileSystemPath: String = techniqueId.serialize + "/resources/" + name
 }
 opaque type ResourceName = String

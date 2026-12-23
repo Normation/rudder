@@ -161,6 +161,14 @@ class TestEditorTechniqueWriter extends Specification with ContentMatchers with 
         msg:        String
     ): IOResult[Unit] = ZIO.unit
 
+    override def saveResource(
+        resourceId: TechniqueResourceIdByName,
+        categories: Seq[String],
+        modId:      ModificationId,
+        committer:  EventActor,
+        msg:        String
+    ): IOResult[Unit] = ZIO.unit
+
     override def updateTechniqueCategoryRecursively(
         category:  TechniqueCategoryId,
         modId:     ModificationId,
