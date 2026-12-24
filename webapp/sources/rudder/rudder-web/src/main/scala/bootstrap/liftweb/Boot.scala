@@ -823,6 +823,7 @@ class Boot extends Loggable {
       Menu("010-login") / "index" >> Hidden,
       Menu("020-login-otp") / "secure" / "otp" >> Hidden,
       Menu("030-templates") / "templates" / ** >> Hidden, // allows access to html files used by js
+      Menu("040-onboarding") / "secure" / "welcome" >> Hidden,
       nodeManagerMenu,
       policyMenu,
       administrationMenu,

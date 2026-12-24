@@ -1,31 +1,22 @@
 module Onboarding.DataTypes exposing (..)
 
-import Http exposing (Error)
-import List exposing (..)
+import Http
+import Onboarding.PluginData exposing (LicenseGlobal, Plugin, PluginMetadata)
 
 
-type Section
-    = Welcome
-    | Account SectionState AccountSettings {- | Metrics SectionState MetricsState -}
-    | GettingStarted SectionState
+type alias Model =
+    { contextPath : String
+    , currentTab : Tab
+    }
 
 
-type SectionState
-    = Default
-    | Visited
-    | Completed
-    | Warning
-
-
-type MetricsState
-    = NotDefined
-
-
-
-{- | NoMetrics
-   | Minimal
-   | Complete
--}
+type Tab
+    = Loading
+    | Welcome
+    | ConfigureLicense AccountSettings
+    | NoLicense
+    | Offline
+    | Success LicenseGlobal (List Plugin)
 
 
 type alias AccountSettings =
@@ -34,22 +25,16 @@ type alias AccountSettings =
     }
 
 
-type alias Model =
-    { contextPath : String
-    , sections : List Section
-    , activeSection : Int
-    , animation : Bool
-    , saveAccountFlag : Bool
-    , saveMetricsFlag : Bool
-    }
-
-
 type Msg
-    = ChangeActiveSection Int
-    | GoToLast
-    | UpdateSection Int Section
-    | GetAccountSettings (Result Error AccountSettings) {- | GetMetricsSettings  (Result Error MetricsState   ) -}
-    | PostAccountSettings (Result Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
-    | SetupDone (Result Error Bool)
-    | SaveAction
-    | Redirect
+    = ApiCall (Cmd Msg)
+    | GetSetupDone (Result Http.Error Bool)
+    | GetPluginsInit (Result Http.Error PluginMetadata)
+    | SkipLicenseConfiguration
+    | SetupDoneNoLicense (Result Http.Error Bool)
+    | ChooseOnlineConfiguration
+    | CheckAccessToRepository (Result Http.Error String)
+    | UpdateAccountSettingsLicenseId String
+    | UpdateAccountSettingsPassword String
+    | SubmitLicenseCredentials
+    | PostAccountSettings (Result Http.Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
+    | GetPlugins (Result Http.Error PluginMetadata)
