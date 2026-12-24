@@ -304,18 +304,21 @@ along with Rudder.  If not, see <http://www.gnu.org/licenses/>.
       <version>${spring-security-version}</version>
     </dependency>
 
-    <!-- specific version for security patches, pulled by spring-security-ldap -->
+    <!-- specific version for security patches, pulled by spring-security-ldap;
+         9.0/9.1 use 3.3.x with spring-security 6
+         Later versions for spring-security 7 need 4.1.x
+         So beware of upmerging from older branches with older spring version -->
     <dependency>
       <groupId>org.springframework.ldap</groupId>
       <artifactId>spring-ldap-core</artifactId>
-      <version>4.1.2</version>
+      <version>4.1.4</version>
     </dependency>
 
     <!-- specific version for security patches, pulled by spring-ldap-core -->
     <dependency>
       <groupId>io.micrometer</groupId>
       <artifactId>micrometer-core</artifactId>
-      <version>1.17.2</version>
+      <version>1.17.4</version>
     </dependency>
 
     <!-- this is needed for doobie/cats/zio compat in scala 3 - it must be at compile level else rudder breaks -->
