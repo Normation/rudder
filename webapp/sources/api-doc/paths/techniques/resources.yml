@@ -44,3 +44,126 @@ get:
     - lang: curl
       source:
         $ref: ../../code_samples/curl/techniques/resources.sh
+put:
+  summary: Create technique's resource
+  description: >-
+    Create a resource of a technique with the content of the request body. If the resource already exists, its
+    content is replaced. Missing parent directories are created.
+    The technique must exist in the technique editor, the content must be sent as `application/octet-stream` and
+    must not be empty, and the resource name must be the path of a file relative to the `resources` directory of
+    the technique. For example, for the technique `plip` version `1.0` in the category `cat1/cat2` of the technique
+    editor, `resourceName=a/b/c/plop.txt` creates the file
+    `techniques/ncf_techniques/cat1/cat2/plip/1.0/resources/a/b/c/plop.txt` of the configuration repository
+    (`/var/rudder/configuration-repository`).
+  operationId: createTechniqueResource
+  parameters:
+    - $ref: ../../components/parameters/technique-id.yml
+    - $ref: ../../components/parameters/technique-version.yml
+    - $ref: ../../components/parameters/resource-name.yml
+  requestBody:
+    required: true
+    content:
+      application/octet-stream:
+        schema:
+          type: string
+          format: binary
+  responses:
+    "200":
+      description: Resources information
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - result
+              - action
+              - id
+              - data
+            properties:
+              result:
+                type: string
+                description: Result of the request
+                enum:
+                  - success
+                  - error
+              action:
+                type: string
+                description: The id of the action
+                enum:
+                  - createResource
+              id:
+                type: string
+                description: Id of the created resource
+                enum:
+                  - plip/1.0/a/b/c/plop.txt
+              data:
+                type: object
+                required:
+                    - resources
+                properties:
+                  resources:
+                    $ref: ../../components/schemas/techniques-resources-info.yml
+  tags:
+    - Techniques
+    - Resource
+  x-codeSamples:
+    - lang: curl
+      source:
+        $ref: ../../code_samples/curl/techniques/create-resource.sh
+delete:
+  summary: Delete technique's resource
+  description: >-
+    Delete a resource of a technique. If the resource is a directory, it is deleted with all its content
+    (files and sub-directories, recursively).
+    For example, for the technique `plip` version `1.0` in the category `cat1/cat2` of the technique editor,
+    `resourceName=a/b/c/plop.txt` deletes the file
+    `techniques/ncf_techniques/cat1/cat2/plip/1.0/resources/a/b/c/plop.txt` of the configuration repository
+    (`/var/rudder/configuration-repository`), and `resourceName=a` deletes the directory `a` with all its content.
+  operationId: deleteTechniqueResource
+  parameters:
+    - $ref: ../../components/parameters/technique-id.yml
+    - $ref: ../../components/parameters/technique-version.yml
+    - $ref: ../../components/parameters/resource-name.yml
+  responses:
+    "200":
+      description: Resources information
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - result
+              - action
+              - id
+              - data
+            properties:
+              result:
+                type: string
+                description: Result of the request
+                enum:
+                  - success
+                  - error
+              action:
+                type: string
+                description: The id of the action
+                enum:
+                  - deleteResource
+              id:
+                type: string
+                description: Id of the resource to delete
+                enum:
+                  - plip/1.0/a/b/c/plop.txt
+              data:
+                type: object
+                required:
+                    - resources
+                properties:
+                  resources:
+                    $ref: ../../components/schemas/techniques-resources-info.yml
+  tags:
+    - Techniques
+    - Resource
+  x-codeSamples:
+    - lang: curl
+      source:
+        $ref: ../../code_samples/curl/techniques/delete-resource.sh

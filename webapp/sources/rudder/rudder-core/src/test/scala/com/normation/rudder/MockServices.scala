@@ -88,7 +88,9 @@ import com.normation.rudder.git.GitRevisionProvider
 import com.normation.rudder.git.SimpleGitRevisionProvider
 import com.normation.rudder.hooks.CmdResult
 import com.normation.rudder.hooks.HookEnvPairs
+import com.normation.rudder.ncf.CreateTechniqueResource
 import com.normation.rudder.ncf.DeleteEditorTechnique
+import com.normation.rudder.ncf.DeleteTechniqueResource
 import com.normation.rudder.ncf.EditorTechniqueCompilationResult
 import com.normation.rudder.ncf.EditorTechniqueReader
 import com.normation.rudder.ncf.EditorTechniqueReaderImpl
@@ -105,6 +107,7 @@ import com.normation.rudder.ncf.RuddercOptions
 import com.normation.rudder.ncf.RuddercResult
 import com.normation.rudder.ncf.RuddercService
 import com.normation.rudder.ncf.RuddercTechniqueCompiler
+import com.normation.rudder.ncf.SanitizedTechniqueResource
 import com.normation.rudder.ncf.TechniqueActiveStatus
 import com.normation.rudder.ncf.TechniqueCategoryWriter
 import com.normation.rudder.ncf.TechniqueCategoryWriterImpl
@@ -472,6 +475,18 @@ class MockTechniques(configurationRepositoryRoot: File, mockGit: MockGitConfigRe
     )(implicit cc: ChangeContext): IOResult[Unit] = ZIO.unit
   }
 
+  val deleteTechniqueResource: DeleteTechniqueResource = new DeleteTechniqueResource {
+    override def deleteResource(
+        resource: SanitizedTechniqueResource
+    )(implicit cc: ChangeContext): IOResult[Unit] = ZIO.unit
+  }
+
+  val createTechniqueResource: CreateTechniqueResource = new CreateTechniqueResource {
+    override def createResource(resource: SanitizedTechniqueResource, content: Array[Byte])(implicit
+        cc: ChangeContext
+    ): IOResult[Unit] = ZIO.unit
+  }
+
   val techniqueActiveStatusService: ReadEditorTechniqueActiveStatus = new ReadEditorTechniqueActiveStatus {
     import com.normation.rudder.ncf.BundleName as BN
     override def getActiveStatus(id: BN): IOResult[Option[TechniqueActiveStatus]] = None.succeed
@@ -557,6 +572,8 @@ class MockTechniques(configurationRepositoryRoot: File, mockGit: MockGitConfigRe
     techniqueArchiver,
     techniqueRepo,
     deleteEditorTechnique,
+    deleteTechniqueResource,
+    createTechniqueResource,
     techniqueCompiler,
     techniqueCompilationCache,
     editorTechniqueReader,

@@ -38,6 +38,8 @@
 package com.normation.cfclerk.domain
 
 import com.normation.GitVersion.Revision
+import zio.json.JsonCodec
+import zio.json.JsonEncoder
 
 /**
  * Representation of a technique resource id.
@@ -53,7 +55,7 @@ import com.normation.GitVersion.Revision
  *   different.
  */
 sealed trait TechniqueResourceId {
-  def name:        String
+  def name:        ResourceName
   def displayPath: String
 }
 
@@ -62,8 +64,30 @@ sealed trait TechniqueResourceId {
  * It can be a path like "subdirectory/myTemplate"
  * The name must not contain the extension.
  */
-final case class TechniqueResourceIdByName(techniqueId: TechniqueId, name: String) extends TechniqueResourceId {
+final case class TechniqueResourceIdByName(techniqueId: TechniqueId, name: ResourceName) extends TechniqueResourceId
+    derives JsonEncoder {
   def displayPath: String = techniqueId.serialize + "/" + name
+
+  /*
+   * Only for a resource of a technique of the technique editor, whose name is relative to the `resources` directory
+   * of the technique (not to the technique directory): its path relative to the category, e.g.
+   * "plip/1.0/resources/a/b/c/plop.txt".
+   */
+  def fileSystemPath: String = techniqueId.serialize + "/resources/" + name
+}
+opaque type ResourceName = String
+object ResourceName     {
+
+  given jsonCodec: JsonCodec[ResourceName] = JsonCodec.string
+
+  extension (self: ResourceName) {
+    def value: String = self
+  }
+
+  /*
+   * No check: a name coming from a user must go through `TechniquePathSanitizer` before the file is accessed.
+   */
+  def apply(name: String): ResourceName = name
 }
 
 /**
@@ -73,7 +97,7 @@ final case class TechniqueResourceIdByName(techniqueId: TechniqueId, name: Strin
  * For example, an empty list means that the template is in configuration-repository directory.
  * Name is an unix compliant file name, without the ".st" extension.
  */
-final case class TechniqueResourceIdByPath(parentDirectories: List[String], rev: Revision, name: String)
+final case class TechniqueResourceIdByPath(parentDirectories: List[String], rev: Revision, name: ResourceName)
     extends TechniqueResourceId {
   def displayPath: String = parentDirectories.mkString("", "/", "/") + name
 }
