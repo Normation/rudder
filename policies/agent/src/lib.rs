@@ -55,6 +55,12 @@ pub enum AgentAction {
 
     /// Display a summary of agent information
     Info(agent_info::InfoArgs),
+
+    /// List modified files
+    Modified(agent_modified::ModifiedArgs),
+
+    /// Restore a file as it was before Rudder modification
+    Restore(agent_restore::RestoreArgs),
 }
 
 // List of actions that require the agent to be enabled
@@ -97,6 +103,8 @@ pub fn run() -> Result<ExitCode> {
             AgentAction::Disable(x) => agent_disable::run(&state, &x),
             AgentAction::Enable(x) => agent_enable::run(&state, &x),
             AgentAction::Info(x) => agent_info::run(&state, &x),
+            AgentAction::Modified(x) => agent_modified::run(&state, &x),
+            AgentAction::Restore(x) => agent_restore::run(&state, &x),
         },
     }
 }

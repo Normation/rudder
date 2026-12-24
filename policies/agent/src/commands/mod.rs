@@ -3,5 +3,7 @@
 pub mod agent_disable;
 pub mod agent_enable;
 pub mod agent_info;
+pub mod agent_modified;
+pub mod agent_restore;
 pub mod agent_start;
 pub mod rudder_client;
