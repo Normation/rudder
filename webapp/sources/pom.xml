@@ -386,8 +386,8 @@ limitations under the License.
     <commons-fileupload>2.0.0-M5</commons-fileupload>
     <commons-csv-version>1.14.1</commons-csv-version>
     <jgit-version>7.7.0.202606012155-r</jgit-version>
-    <spring-version>7.0.8</spring-version>
-    <spring-security-version>7.1.0</spring-security-version>
+    <spring-version>7.0.12</spring-version>
+    <spring-security-version>7.1.4</spring-security-version>
     <asm-version>9.10.1</asm-version>
     <!-- Level of Java compatibility, here 1.8+ -->
     <bouncycastle-compat>jdk18on</bouncycastle-compat>
