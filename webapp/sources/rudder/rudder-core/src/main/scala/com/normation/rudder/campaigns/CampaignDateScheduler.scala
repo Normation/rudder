@@ -126,6 +126,35 @@ object CampaignDateScheduler {
 
   def nextCampaignDate(
       schedule: CampaignSchedule,
+      date:     DateTime,
+      delay:    Option[DelayUnit]
+  ): PureResult[Option[(DateTime, DateTime)]] = {
+    delay match {
+      case None    => nextWindow(schedule, date)
+      case Some(d) =>
+        // a delay moves the whole schedule later
+        val shifted = shiftDelay(date, d, backwards = true)
+        nextWindow(schedule, shifted).map(_.map {
+          case (start, end) =>
+            (shiftDelay(start, d, backwards = false), shiftDelay(end, d, backwards = false))
+        })
+    }
+  }
+
+  /*
+   * Add or remove a delay to a date. Days are added to the local date/time, so the local time
+   * is preserved across DST. HourMinutes is an absolute duration.
+   */
+  def shiftDelay(date: DateTime, delay: DelayUnit, backwards: Boolean): DateTime = {
+    val sign = if (backwards) -1 else 1
+    delay match {
+      case DelayUnit.Days(value)                 => date.plusDays(sign * value)
+      case DelayUnit.HourMinutes(hours, minutes) => date.plusMinutes(sign * (hours * 60 + minutes))
+    }
+  }
+
+  private def nextWindow(
+      schedule: CampaignSchedule,
       date:     DateTime
   ): PureResult[Option[(DateTime, DateTime)]] = {
     // Schedule needs to be adjusted to current server timezone, not to the one from the base schedule date
