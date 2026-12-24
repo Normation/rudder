@@ -209,10 +209,31 @@ class MockCompliance(mockDirectives: MockDirectives) {
       ).succeed
     }
 
+    override def getAll(): IOResult[Seq[NodeGroup]] = nodeGroups.succeed
+
+    override def getAllByIds(ids: Seq[NodeGroupId]): IOResult[Seq[NodeGroup]] = {
+      nodeGroups.filter(g => ids.contains(g.id)).succeed
+    }
+
+    override def getGroupCategory(id: NodeGroupCategoryId): IOResult[NodeGroupCategory] = {
+      NodeGroupCategory(
+        id,
+        name = id.value,
+        description = "",
+        children = Nil,
+        items = List(
+          RuleTargetInfo(PolicyServerTarget(NodeId("root")), "special:policyServer_root", "", isEnabled = true, isSystem = true),
+          RuleTargetInfo(AllTargetExceptPolicyServers, "special:all_exceptPolicyServers", "", isEnabled = true, isSystem = true),
+          RuleTargetInfo(AllPolicyServers, "special:all_policyServers", "", isEnabled = true, isSystem = true),
+          RuleTargetInfo(AllTarget, "special:all", "", isEnabled = true, isSystem = true)
+        ),
+        isSystem = true,
+        security = None
+      ).succeed
+    }
+
     def categoryExists(id:       NodeGroupCategoryId): IOResult[Boolean]           = ???
     def getNodeGroupCategory(id: NodeGroupId):         IOResult[NodeGroupCategory] = ???
-    def getAll(): IOResult[Seq[NodeGroup]] = ???
-    def getAllByIds(ids: Seq[NodeGroupId]): IOResult[Seq[NodeGroup]] = ???
     def getAllNodeIds(): IOResult[Map[NodeGroupId, Set[NodeId]]] = ???
     def getGroupsByCategory(includeSystem: Boolean)(implicit
         qc: QueryContext
@@ -223,7 +244,6 @@ class MockCompliance(mockDirectives: MockDirectives) {
     def getRootCategoryPure(): IOResult[NodeGroupCategory]                                       = ???
     def getCategoryHierarchy:  IOResult[SortedMap[List[NodeGroupCategoryId], NodeGroupCategory]] = ???
     def getAllGroupCategories(includeSystem: Boolean):             IOResult[Seq[NodeGroupCategory]]  = ???
-    def getGroupCategory(id:                 NodeGroupCategoryId): IOResult[NodeGroupCategory]       = ???
     def getParentGroupCategory(id:           NodeGroupCategoryId): IOResult[NodeGroupCategory]       = ???
     def getParents_NodeGroupCategory(id:     NodeGroupCategoryId): IOResult[List[NodeGroupCategory]] = ???
     def getAllNonSystemCategories(): IOResult[Seq[NodeGroupCategory]] = ???

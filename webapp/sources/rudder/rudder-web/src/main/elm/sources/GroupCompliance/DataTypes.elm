@@ -88,6 +88,7 @@ type alias UI =
     , viewMode : ViewMode
     , loading : Bool
     , loaded : Bool
+    , noRights : Bool
     }
 
 
