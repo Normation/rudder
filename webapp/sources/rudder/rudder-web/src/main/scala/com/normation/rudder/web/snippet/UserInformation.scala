@@ -42,6 +42,7 @@ import bootstrap.liftweb.UserLogout
 import com.normation.plugins.DefaultExtendableSnippet
 import com.normation.rudder.Role
 import com.normation.rudder.domain.logger.ApplicationLogger
+import com.normation.rudder.tenants.TenantAccessGrant
 import com.normation.rudder.users.CurrentUser
 import com.normation.utils.DateFormaterService
 import com.normation.zio.*
@@ -70,14 +71,29 @@ class UserInformation extends DispatchSnippet with DefaultExtendableSnippet[User
           case Some(info) => info.name.filter(_.strip.nonEmpty).getOrElse(info.id)
         }
 
-        val roles       = s"User roles : ${Role.toDisplayNames(u.roles).mkString(", ")}"
+        val roles = s"User roles: ${Role.toDisplayNames(u.roles).mkString(", ")}"
+
+        /*
+         * Tenants are listed when multi-tenants is enabled, or else it's not meaningful...
+         * See https://issues.rudder.io/issues/29492
+         */
+        val tenants = if (RudderConfig.tenantService.tenantsEnabled) {
+          val grant = u.accessGrant match {
+            case TenantAccessGrant.All  => "all"
+            case TenantAccessGrant.None => "none"
+            case l: TenantAccessGrant.ByTenants => l.serialize
+          }
+          Some(s"User tenants: ${grant}")
+        } else None
+
         val lastSession = userRepo.getLastPreviousLogin(u.getUsername).runNow match {
           case None    => ""
           case Some(s) =>
             s"Last login on '${DateFormaterService.getDisplayDate(s.creationDate)}' with '${s.authMethod}' authentication"
         }
 
-        "#openerAccount" #> <span id="openerAccount" title={List(roles, lastSession).mkString("\n")}>{displayName}</span>
+        val infos = List(roles) ++ tenants.toList ++ List(lastSession)
+        "#openerAccount" #> <span id="openerAccount" title={infos.mkString("\n")}>{displayName}</span>
 
       case None =>
         S.session.foreach { session =>
