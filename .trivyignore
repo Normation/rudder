@@ -1,9 +1,15 @@
 # Scala
 
-# XSS, OK because we don't use spring-webflux and spring-mvc
+# XSS in spring, OK because we don't use spring-webflux and spring-mvc
 CVE-2026-59281
-# CSRF, OK because we don't use spring-webflux and reactive jetty adapter
+# CSRF in spring, OK because we don't use spring-webflux and reactive jetty adapter
 CVE-2026-47889
+# DoS in spring-beans, OK because we don't use DataBinder
+CVE-2026-59282
+# Timing attack in spring-security, OK because we don't use these
+CVE-2026-59276
+# RCE in ELRequestMatcher in spring-security, OK because Rudder does not use it
+CVE-2026-59273
 
 
 # npm
