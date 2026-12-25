@@ -94,6 +94,20 @@ update msg model =
         UpdateFilters filters ->
             ( processFilters filters model, Cmd.none )
 
+        OpenSidePanePluginInfo plugin ->
+            let
+                ui =
+                    model.ui
+            in
+            ( { model | ui = { ui | sidePaneView = SidePanePluginInfo plugin } }, Cmd.none )
+
+        CloseSidePane ->
+            let
+                ui =
+                    model.ui
+            in
+            ( { model | ui = { ui | sidePaneView = SidePaneEmpty } }, Cmd.none )
+
 
 processSpecificApiError : String -> Detailed.Error String -> Model -> Maybe ( Model, Cmd Msg )
 processSpecificApiError msg err model =

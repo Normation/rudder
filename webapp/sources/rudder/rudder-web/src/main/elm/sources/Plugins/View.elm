@@ -1,7 +1,7 @@
 module Plugins.View exposing (..)
 
 import Dict exposing (Dict)
-import Html exposing (Html, a, button, div, em, h1, h2, h3, i, input, label, li, p, pre, span, strong, text, ul)
+import Html exposing (Html, a, b, button, code, dd, div, dl, dt, em, h1, h2, h3, i, input, label, li, p, pre, span, strong, text, ul)
 import Html.Attributes exposing (attribute, autocomplete, checked, class, disabled, for, href, id, name, placeholder, style, target, title, type_, value)
 import Html.Attributes.Extra exposing (role)
 import Html.Events exposing (onCheck, onClick, onInput)
@@ -27,7 +27,7 @@ view model =
         [ div [ class "one-col w-100" ]
             [ div [ class "main-header" ]
                 [ div [ class "header-title d-flex justify-content-baseline" ]
-                    (displayMainHeader model.ui.view model.license model.zone model.now model.ui.loading model.contextPath)
+                    (displayMainHeader model.ui.view model.license model.zone model.now model.ui.loading)
                 ]
             , div [ class "one-col-main" ]
                 [ div [ class "template-main" ]
@@ -36,6 +36,7 @@ view model =
                             (loadWithSpinner "spinner-border" model.ui.loading [ displayPluginsView (Dict.size model.plugins) model.ui.view.viewModel ])
                         ]
                     ]
+                , displaySidePane model.ui.sidePaneView
                 ]
             , displayModal model.ui model.plugins
             ]
@@ -68,8 +69,8 @@ checkAll plugins =
 
 {-| PluginView is needed to display the error setting in the header, where it seems to be the most visible
 -}
-displayMainHeader : PluginsView -> Maybe LicenseGlobal -> Zone -> Posix -> Bool -> ContextPath -> List (Html Msg)
-displayMainHeader v license zone now loading contextPath =
+displayMainHeader : PluginsView -> Maybe LicenseGlobal -> Zone -> Posix -> Bool -> List (Html Msg)
+displayMainHeader v license zone now loading =
     let
         onSettingError c =
             case c of
@@ -86,7 +87,11 @@ displayMainHeader v license zone now loading contextPath =
     in
     div [ class "d-flex flex-column" ]
         [ h1 []
-            [ span [] [ text "Plugins management" ]
+            [ span [] [ text "Plugins and license" ]
+            ]
+        , div [ class "header-description" ]
+            [ div [] [ text "Plugins can extend Rudder's base functionalities to add extra features. Click on a plugin to view its information, and learn how it can be used." ]
+            , div [] [ text "Select plugins or entire categories with their dedicated checkbox in order to install, enable, disable, upgrade or uninstall them." ]
             ]
         , div [ class "text-danger" ] [ settingError ]
         ]
@@ -94,8 +99,51 @@ displayMainHeader v license zone now loading contextPath =
                 []
 
             else
-                [ displayMainLicense license zone now contextPath ]
+                [ displayMainLicense license zone now ]
            )
+
+
+displaySidePane : SidePaneView -> Html Msg
+displaySidePane sidePaneView =
+    case sidePaneView of
+        SidePaneEmpty ->
+            text ""
+
+        SidePanePluginInfo plugin ->
+            div [ class "template-sidebar sidebar-right col-methods" ]
+                [ div
+                    [ class "pane" ]
+                    [ div
+                        [ class "phead" ]
+                        [ h2 [] [ text "Human-readable plugin name" ] -- todo
+                        , button [ class "btn btn-default", onClick CloseSidePane ] [ span [ class "fa fa-times" ] [] ]
+                        ]
+                    , div [ class "sub" ] [] -- todo : plugin install status badge, plugin type, category. must be CIS > Benchmarks for cis benchmark implementations
+                    , div [ class "actions" ] [] -- todo : available actions for this plugin ; up to 3 buttons (install/upgrade, enable/disable, uninstall)
+                    , p [] [ text plugin.description ]
+                    , p []
+                        [ span [ class "ms-0 me-1 fa fa-info-circle icon-info" ] [] ]
+
+                    -- todo : plugin dependencies if applicable (e.g. Installation of this plugin requires that security benchmarks also be installed.)
+                    -- todo when click on the name of the dependencies, open the side pane for this plugin
+                    , dl
+                        [ class "id-card" ]
+                        [ dt [] [ text "ID" ]
+                        , dd []
+                            [ code [] [ text plugin.id ]
+                            , span [ class "ms-1 copy ion ion-clipboard clipboard-icon" ] [] --todo onClick copy plugin name to clipboard
+                            ]
+                        , dt [] [ text "Version" ]
+                        , dd [] [ text plugin.version ]
+                        , dt [] [ text "Type" ]
+                        , dd [] [ text <| pluginTypeText plugin.pluginType ]
+                        , dt [] [ text "License" ]
+                        , dd [] [] -- todo "valid until..."
+                        , dt [] [ text "Documentation" ]
+                        , dd [] [] -- todo documentation link
+                        ]
+                    ]
+                ]
 
 
 actionInstallUpgradeButton : PluginsActionExplanation -> Html Msg
@@ -231,8 +279,7 @@ radioButton groupName selected toMsg index ( labelText, value ) =
 
 displayActionButtons : PluginsViewModel -> List (Html Msg)
 displayActionButtons { selected, installAction, uninstallAction, enableAction, disableAction } =
-    [ button [ class "btn btn-primary", onClick (CallApi updateIndex) ] [ i [ class "fa fa-refresh me-1" ] [], text "Refresh plugins" ]
-    , actionInstallUpgradeButton ((\(PluginsAction { explanation }) -> explanation) installAction)
+    [ actionInstallUpgradeButton ((\(PluginsAction { explanation }) -> explanation) installAction)
     , div [ class "dropdown header-buttons" ]
         [ button [ class "btn btn-default dropdown-toggle", attribute "data-bs-toggle" "dropdown", attribute "aria-expanded" "false" ]
             [ text "More actions"
@@ -382,10 +429,46 @@ displayPluginsSection totalCount pluginsModel =
                     ]
 
                  else
-                    List.map (displayPlugin pluginsModel) plugins
+                    categorizedPluginList pluginsModel plugins
                 )
             ]
         ]
+
+
+categorizedPluginList : PluginsViewModel -> List Plugin -> List (Html Msg)
+categorizedPluginList pluginsModel plugins =
+    [ div
+        [ class "group" ]
+        [ div
+            [ class "ghead" ]
+            [ span [ class "chev" ] [ text "▾" ]
+            , input [ class "gcb", type_ "checkbox" ] [] -- todo functional checkbox
+            , span [ class "gname" ]
+                [ i [ class "fa fa-shield me-2" ] [] -- todo category icon
+                , text "Category name" -- todo category name
+                ]
+            , span [ class "count" ] [ text "8" ] -- todo plugin count
+            , span [ class "gsum" ] [ text "5 installed · 1 update available" ] --todo plugin status indication
+            ]
+        , div
+            [ class "items" ]
+            (List.map (displayPlugin pluginsModel) plugins)
+        ]
+    ]
+
+
+refreshLicenseBtn : Html Msg
+refreshLicenseBtn =
+    button
+        [ class "btn btn-primary me-2", onClick (CallApi updateIndex) ]
+        [ i [ class "fa fa-refresh me-1" ] []
+        , text "Refresh plugins"
+        ]
+
+
+manageLicenseBtn : Html Msg
+manageLicenseBtn =
+    button [ class "btn btn-default" ] [ text "Manage license..." ]
 
 
 displayGlobalLicense : Zone -> Posix -> LicenseGlobal -> Html Msg
@@ -437,15 +520,22 @@ displayGlobalLicense zone now license =
         nbNodes =
             license.maxNodes |> Maybe.map String.fromInt |> Maybe.withDefault "Unlimited"
     in
-    ul []
-        [ li [ class "d-inline-block" ] [ span [ class "fw-normal" ] [ text "Licensee: " ], text licensees ]
-        , li [ class "d-inline-block" ] [ span [ class "fw-normal" ] [ text "Allowed number of nodes: " ], text nbNodes ]
-        , li [ class "d-inline-block" ] (span [ class "fw-normal" ] [ text "Validity period: " ] :: validityPeriod)
+    div []
+        [ ul []
+            [ li [ class "d-inline-block" ] [ span [ class "fw-normal" ] [ text "Licensee: " ], text licensees ]
+            , li [ class "d-inline-block" ] [ span [ class "fw-normal" ] [ text "Allowed number of nodes: " ], text nbNodes ]
+            ]
+        , ul [ class "mt-2" ]
+            [ li []
+                [ refreshLicenseBtn
+                , manageLicenseBtn
+                ]
+            ]
         ]
 
 
-displaySettingError : ContextPath -> String -> Maybe String -> Html Msg
-displaySettingError contextPath message details =
+displaySettingError : String -> Maybe String -> Html Msg
+displaySettingError message details =
     let
         seeDetailsBtnHtml =
             if Maybe.Extra.isJust details then
@@ -465,31 +555,85 @@ displaySettingError contextPath message details =
     in
     div [ class "callout-fade callout-warning overflow-scroll" ]
         [ p [] [ i [ class "fa fa-warning" ] [], text message ]
-        , p [] [ a [ target "_blank", href (contextPath ++ "/secure/administration/settings#welcomeSetupTab") ] [ text "Open Rudder license settings", i [ class "fa fa-external-link ms-1" ] [] ] ]
         , p []
-            [ button [ class "btn btn-primary me-1", onClick (CallApi updateIndex) ] [ i [ class "fa fa-refresh me-1" ] [], text "Refresh plugins" ]
+            [ refreshLicenseBtn
+            , manageLicenseBtn
             , seeDetailsBtnHtml
             ]
         , detailsCollapseHtml
         ]
 
 
-displayMainLicense : Maybe LicenseGlobal -> Zone -> Posix -> ContextPath -> Html Msg
-displayMainLicense license zone now contextPath =
+displayMainLicense : Maybe LicenseGlobal -> Zone -> Posix -> Html Msg
+displayMainLicense license zone now =
+    let
+        noLicense =
+            displaySettingError "No license found. Please contact Rudder to obtain a license or configure your access" Nothing
+    in
     case license of
         Nothing ->
-            displaySettingError contextPath "No license found. Please contact Rudder to get license or configure your access" Nothing
+            noLicense
 
         Just l ->
             if l == noGlobalLicense then
-                displaySettingError contextPath "Empty license found. Please contact Rudder to get license or configure your access" Nothing
+                noLicense
 
             else
                 displayGlobalLicense zone now l
 
 
-pluginBadge : Plugin -> List (Html msg)
-pluginBadge p =
+displayPlugin : PluginsViewModel -> Plugin -> Html Msg
+displayPlugin pluginsModel p =
+    let
+        pluginCardBgClass =
+            case ( p.installStatus, p.noLicense ) of
+                ( Installed Disabled, _ ) ->
+                    Just "disabled-row"
+
+                ( _, True ) ->
+                    Just "no-license-row"
+
+                _ ->
+                    Nothing
+
+        checkbox =
+            case getSelection p.id pluginsModel.selected of
+                NotSelectable ->
+                    [ input [ id p.id, type_ "checkbox", class "d-none", disabled True ] [], i [ class "fa fa-info-circle text-muted fs-5 mx-3" ] [] ]
+
+                Selection b ->
+                    [ input [ id p.id, type_ "checkbox", class "cb", checked b, onCheck (checkOne p.id) ] [] ]
+
+        statusBadge =
+            case ( p.installStatus, p.noLicense ) of
+                ( Installed Disabled, _ ) ->
+                    span [ class "st disabled" ] [ text "Disabled" ]
+
+                ( _, True ) ->
+                    span [ class "st unavail" ] [ text "No license" ]
+
+                ( Installed Enabled, _ ) ->
+                    span [ class "st installed" ] [ text "Installed" ]
+
+                ( Uninstalled, _ ) ->
+                    text ""
+    in
+    div
+        [ class <| "plugin-row " ++ Maybe.withDefault "" pluginCardBgClass
+        , onClick (OpenSidePanePluginInfo p)
+        ]
+        (checkbox
+            ++ [ div [ class "name" ]
+                    [ b [] [ text p.description ]
+                    , statusBadge
+                    ]
+               , div [ class "meta" ] [ text <| "v" ++ p.version ]
+               ]
+        )
+
+
+pluginBadgeOld : Plugin -> List (Html msg)
+pluginBadgeOld p =
     case ( p.installStatus, p.noLicense ) of
         ( Installed Disabled, _ ) ->
             [ div [ class "position-absolute top-0 start-0" ] [ span [ class "badge float-start" ] [ text "Disabled" ] ] ]
@@ -504,8 +648,8 @@ pluginBadge p =
             []
 
 
-pluginCardBgClass : Plugin -> Maybe String
-pluginCardBgClass p =
+pluginCardBgClassOld : Plugin -> Maybe String
+pluginCardBgClassOld p =
     case ( p.installStatus, p.noLicense ) of
         ( _, True ) ->
             Just "plugin-card-missing-license"
@@ -531,8 +675,8 @@ pluginErrorCallouts { errors } =
             )
 
 
-pluginInputCheck : { a | id : PluginId } -> Selected -> List (Html Msg)
-pluginInputCheck p selected =
+pluginInputCheckOld : { a | id : PluginId } -> Selected -> List (Html Msg)
+pluginInputCheckOld p selected =
     case getSelection p.id selected of
         NotSelectable ->
             [ input [ id p.id, type_ "checkbox", class "d-none", disabled True ] [], i [ class "fa fa-info-circle text-muted fs-5 mx-3" ] [] ]
@@ -541,13 +685,13 @@ pluginInputCheck p selected =
             [ input [ id p.id, type_ "checkbox", class "mx-3", checked b, onCheck (checkOne p.id) ] [] ]
 
 
-displayPlugin : PluginsViewModel -> Plugin -> Html Msg
-displayPlugin pluginsModel p =
-    div [ class <| "plugin-card card " ++ Maybe.withDefault "" (pluginCardBgClass p) ]
+displayPluginOld : PluginsViewModel -> Plugin -> Html Msg
+displayPluginOld pluginsModel p =
+    div [ class <| "plugin-card card " ++ Maybe.withDefault "" (pluginCardBgClassOld p) ]
         [ div [ class "card-body" ]
             [ div [ class "form-check p-0 d-flex align-items-center" ]
-                (pluginBadge p
-                    ++ pluginInputCheck p pluginsModel.selected
+                (pluginBadgeOld p
+                    ++ pluginInputCheckOld p pluginsModel.selected
                     ++ [ label [ class "d-flex flex-column mx-4", for p.id ]
                             [ div [ class "d-flex align-items-baseline" ]
                                 [ h3 [ class "plugin-title card-title" ]
