@@ -149,26 +149,51 @@ pub fn run_inner(args: Args) -> Result<()> {
                 bail!("No plugin name provided");
             }
 
-            for full_p in &to_install {
-                if full_p.ends_with("-license.tar.gz") {
-                    if let Err(e) =
-                        Licenses::update_from_archive(Path::new(full_p), Path::new(LICENSES_FOLDER))
-                    {
-                        errors = true;
-                        error!("Installation of licenses from {} failed: {e:?}", full_p);
-                    }
-                } else {
-                    // Extract version numbers
-                    let (p, v) = match full_p.split_once(':') {
-                        None => (full_p.as_str(), None),
-                        Some((p, v)) => (p, Some(v)),
-                    };
-
-                    if let Err(e) = db.install(force, p, v, &repo, index.as_ref(), &mut webapp) {
-                        errors = true;
-                        error!("Installation of {} failed: {e:?}", short_name(p));
-                    }
+            let (licenses, raw_plugins): (Vec<String>, Vec<String>) = to_install
+                .into_iter()
+                .partition(|p| p.ends_with("-license.tar.gz"));
+            // Install licenses first
+            for l in licenses {
+                if let Err(e) =
+                    Licenses::update_from_archive(Path::new(&l), Path::new(LICENSES_FOLDER))
+                {
+                    errors = true;
+                    error!("Installation of licenses from {} failed: {e:?}", l);
                 }
+            }
+
+            // Resolve the plugins to install
+            let resolution = db.resolve_cli_targets(&raw_plugins, force, index.as_ref(), &webapp);
+            for e in &resolution.errors {
+                errors = true;
+                error!("Could not install some plugins: {e:?}");
+            }
+            let resolved_plugins = resolution.packages;
+            info!(
+                "The following plugins will be installed:\n{}",
+                resolved_plugins
+                    .iter()
+                    .map(|x| x.get_metadata().name.to_string())
+                    .collect::<Vec<String>>()
+                    .join(",")
+            );
+            for p in resolved_plugins {
+                let short_name = p.get_metadata().short_name();
+                match p.fetch(&repo) {
+                    Err(e) => {
+                        errors = true;
+                        error!("Download of {} failed: {e:?}", short_name);
+                    }
+                    Ok(r) => {
+                        if let Err(e) = db.install(force, &r, &mut webapp) {
+                            errors = true;
+                            error!(
+                                "Installation of {} failed: {e:?}",
+                                p.get_metadata().short_name()
+                            );
+                        }
+                    }
+                };
             }
             if errors {
                 error!("Some plugin installation failed");
@@ -226,7 +251,7 @@ pub fn run_inner(args: Args) -> Result<()> {
                 }
             } else {
                 // Normal upgrades
-                let to_upgrade: Vec<String> = if all {
+                let names_to_upgrade: Vec<String> = if all {
                     db.plugins.keys().cloned().collect()
                 } else {
                     let packages = long_names(package);
@@ -243,11 +268,41 @@ pub fn run_inner(args: Args) -> Result<()> {
                     }
                     packages
                 };
-                for p in &to_upgrade {
-                    if let Err(e) = db.install(false, p, None, &repo, index.as_ref(), &mut webapp) {
-                        errors = true;
-                        error!("Could not upgrade {}: {e:?}", short_name(p))
-                    }
+                // Resolve the plugins to install
+                let resolution =
+                    db.resolve_cli_targets(&names_to_upgrade, false, index.as_ref(), &webapp);
+                for e in &resolution.errors {
+                    errors = true;
+                    error!("Could not upgrade: {e:?}");
+                }
+                let resolved_plugins = resolution.packages;
+                info!(
+                    "The following plugins will be installed:\n{}",
+                    resolved_plugins
+                        .iter()
+                        .map(|x| x.get_metadata().name.to_string())
+                        .collect::<Vec<String>>()
+                        .join(",")
+                );
+                for p in &resolved_plugins {
+                    match p.fetch(&repo) {
+                        Err(e) => {
+                            errors = true;
+                            error!(
+                                "Download of {} failed: {e:?}",
+                                p.get_metadata().short_name()
+                            );
+                        }
+                        Ok(r) => {
+                            if let Err(e) = db.install(false, &r, &mut webapp) {
+                                errors = true;
+                                error!(
+                                    "Upgrade of {} failed: {e:?}",
+                                    p.get_metadata().short_name()
+                                );
+                            }
+                        }
+                    };
                 }
                 if errors {
                     error!("Some plugins were not upgraded correctly");
