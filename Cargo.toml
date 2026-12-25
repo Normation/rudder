@@ -8,6 +8,7 @@ members = [
            "policies/rudder-cli",
            "policies/rudder-commons",
            "policies/rudder-commons-test",
+           "policies/crypto",
            "policies/rudder-report",
            "policies/module-types/augeas",
            "policies/module-types/chocolatey",
