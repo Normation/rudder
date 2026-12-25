@@ -24,6 +24,18 @@ CARGO_TARGET_DIR ?= ../target
 
 build: cargo-release
 
+# Install into DESTDIR, called by the rudder-server package
+install: build
+	mkdir -p $(DESTDIR)/opt/rudder/bin
+	mkdir -p $(DESTDIR)/usr/lib/systemd/system
+	# World-readable: the service runs as a throwaway user (DynamicUser)
+	install -d -m 755 $(DESTDIR)/opt/rudder/etc/rudder-mcp
+	install -m 755 $(CARGO_TARGET_DIR)/release/rudder-mcp $(DESTDIR)/opt/rudder/bin/rudder-mcp
+	install -m 644 config/main.conf $(DESTDIR)/opt/rudder/etc/rudder-mcp/main.conf
+	install -m 644 config/logging.conf $(DESTDIR)/opt/rudder/etc/rudder-mcp/logging.conf
+	install -m 644 systemd/rudder-mcp.service $(DESTDIR)/usr/lib/systemd/system/rudder-mcp.service
+	install -m 644 apache/rudder-apache-mcp.conf $(DESTDIR)/opt/rudder/etc/rudder-apache-mcp.conf
+
 # target/rudder-mcp-<version>-<os>.tar.xz, installed with its INSTALL.sh
 archive: build
 	rm -rf target/$(ARCHIVE)
@@ -36,6 +48,6 @@ archive: build
 check: lint
 	$(MAKE) cargo-test
 
-.PHONY: build archive check
+.PHONY: build install archive check
 
 

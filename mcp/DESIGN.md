@@ -252,6 +252,9 @@ not ask for it unprompted anyway.
 
 ## Operations
 
+- **Packaged in `rudder-server`**, not `rudder-relay`, as it only runs next to the webapp. The
+  package calls `make install`. The service is opt-in: the package never enables it, and
+  Apache only exposes it when its configuration is generated with `enable_mcp`.
 - **Configuration directory**, as `relayd` (`-c`, default `/opt/rudder/etc/rudder-mcp/`):
   `main.conf` (listen address, default `127.0.0.1:3031`; Rudder URL, default
   `http://127.0.0.1:8080`) and `logging.conf` (level and filters). TOML, every setting optional,
