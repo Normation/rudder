@@ -11,7 +11,7 @@ pub struct Paths {
     pub rudder_json: PathBuf,
     pub disable_agent: PathBuf,
     pub build_info: PathBuf,
-    pub force_audit: PathBuf,
+    pub force_audit: Option<PathBuf>,
     pub policy_server_hash: PathBuf,
     pub policy_server_ca: PathBuf,
     pub bin_folder: PathBuf,
@@ -19,6 +19,10 @@ pub struct Paths {
     pub http_key: PathBuf,
     pub agent_cert: PathBuf,
     pub agent_key: PathBuf,
+    pub legacy_cli: PathBuf,
+    pub cf_execd_data: Option<PathBuf>,
+    pub last_update_flag: PathBuf,
+    pub last_inventory_flag: PathBuf,
     // Only used in testing
     pub root: PathBuf,
 }
@@ -29,7 +33,7 @@ impl Paths {
         let opt = PathBuf::from("/opt/rudder/");
         Self {
             node_id: opt.join("etc/uuid.hive"),
-            force_audit: opt.join("etc/force-audit-agent"),
+            force_audit: Some(opt.join("etc/force-audit-agent")),
             policy_server_hash: var.join("lib/ssl/policy_server_hash"),
             disable_agent: opt.join("etc/disable-agent"),
             agent_conf: opt.join("etc/agent.conf"),
@@ -42,6 +46,10 @@ impl Paths {
             http_key: opt.join("etc/ssl/agent-http.key"),
             agent_cert: opt.join("etc/ssl/agent.cert"),
             agent_key: var.join("cfengine-community/ppkeys/localhost.priv"),
+            legacy_cli: opt.join("bin/rudder"),
+            cf_execd_data: Some(var.join("tmp/cf-execd.data")),
+            last_update_flag: var.join("cfengine-community/last_successful_inputs_update"),
+            last_inventory_flag: var.join("tmp/inventory_sent"),
             root: var,
         }
     }
@@ -50,7 +58,7 @@ impl Paths {
         let root = PathBuf::from(r"C:\Program Files\Rudder");
         Self {
             node_id: root.join("etc/uuid.hive"),
-            force_audit: root.join("etc/force-audit-agent"),
+            force_audit: None,
             policy_server_hash: root.join("lib/ssl/policy_server_hash"),
             policy_server_ca: root.join("lib/ssl/policy_server_ca.pem"),
             disable_agent: root.join("etc/disable-agent"),
@@ -63,6 +71,10 @@ impl Paths {
             http_key: root.join("etc/ssl/agent-http.key"),
             agent_cert: root.join("etc/ssl/localhost.cert"),
             agent_key: root.join("etc/ssl/localhost.priv"),
+            legacy_cli: root.join("bin/rudder.ps1"),
+            cf_execd_data: None,
+            last_update_flag: root.join("tmp/last_successful_inputs_update"),
+            last_inventory_flag: root.join("tmp/inventory_sent"),
             root,
         }
     }

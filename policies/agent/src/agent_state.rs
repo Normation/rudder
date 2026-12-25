@@ -148,6 +148,10 @@ impl AgentState {
     pub fn disable(&self) -> FlagFile {
         FlagFile(self.paths.disable_agent.clone())
     }
+
+    pub fn force_audit(&self) -> Option<FlagFile> {
+        self.paths.force_audit.clone().map(FlagFile)
+    }
 }
 
 /// A serializable snapshot of the agent state
