@@ -27,16 +27,16 @@ A *tenant* is an arbitrary segmentation identifier (ascii-alnum + `-`/`_`). Two 
   migration state of every pre-existing object.
 * `ByTenants(tenants)`: visible to an actor sharing at least one of the listed tenants. An empty list means
   admin-only.
-* `Open`: visible to everyone whatever their grant - used for library/shared roots that all tenants must see.
-  (Superseded: `Open` was split in `open-ro` and `open-rw`, see
-  [library objects and the two open tags](29807-library-objects-and-the-two-open-tags.md), then `open-rw`
-  was removed, see [remove the `open-rw` tag](30448-remove-the-open-rw-tag.md).)
+* `OpenRo`, the only `Open` tag: visible to everyone whatever their grant, changed by administrators only. Used
+  for library/shared roots that all tenants must see. History of the open tags:
+  [library objects and the two open tags](29807-library-objects-and-the-two-open-tags.md), then
+  [remove the `open-rw` tag](30448-remove-the-open-rw-tag.md).
 
 **Actor side - `TenantAccessGrant`**:
 
 * `All`: sees everything (admin); this is what a user with no tenant restriction gets, so non-tenant
   deployments behave exactly as before.
-* `None`: sees nothing.
+* `None`: sees `Open` objects only, changes nothing.
 * `ByTenants(accesses)`: a list of `tenantId:permission` where permission is `r` (read) or `rw` (read+write);
   a bare `tenantId` means `rw` for backward compatibility.
 
@@ -44,8 +44,9 @@ A *tenant* is an arbitrary segmentation identifier (ascii-alnum + `-`/`_`). Two 
 
 * Read: an actor sees an object iff its grant is `All`, or the object is `Open`, or they share a tenant
   (whose access allows read) with a `ByTenants` object.
-* Write: same, but only `rw` tenants are considered (`restrictToWrite` drops the `r`-only accesses, so the
-  actor behaves as if it did not have the grant for a read-only tenant).
+* Write: an actor changes an object iff its grant is `All`, or they share a tenant with `rw` permission
+  (`restrictToWrite` drops the `r`-only accesses, so the actor behaves as if it did not have the grant for a
+  read-only tenant). An `Open` object is never writable by a `ByTenants` actor.
 * Visibility is monotone: `None` (admin only) ⊂ `ByTenants(S)` ⊆ `ByTenants(S')` for `S ⊆ S'` ⊂ `Open`.
 
 ## Consequences
@@ -53,6 +54,6 @@ A *tenant* is an arbitrary segmentation identifier (ascii-alnum + `-`/`_`). Two 
 * Non-tenant deployments are unchanged: pre-existing objects are `None` (admin-only) and users default to
   the `All` grant, so everyone sees everything.
 * Nodes are unified under the same `SecurityTag`/grant model as configuration objects.
-* The JSON serialization of `SecurityTag` (`{"tenants":[...]}` for `ByTenants`, `"open"` for `Open`, absent
+* The JSON serialization of `SecurityTag` (`{"tenants":[...]}` for `ByTenants`, `"open-ro"` for `OpenRo`, absent
   for `None`) is an external API contract and must be evolved carefully.
 * The lifecycle of the tag (who assigns/changes it, how it may evolve) is defined in a dedicated ADR.

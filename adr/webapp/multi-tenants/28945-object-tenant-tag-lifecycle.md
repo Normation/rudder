@@ -1,6 +1,6 @@
 # Object tenant tag lifecycle: creation, change, and monotonic growth
 
-* Status: accepted (monotonic-growth part: implementation pending)
+* Status: accepted
 * Deciders: FAR
 * Date: 2026-07-03
 
@@ -26,12 +26,25 @@ drop the tenants it could not see.
 tag at all keeps the existing one; it never means "remove the tenants". 
 Reassignable objects (nodes) are unaffected: for them, clearing the tag is explicit and legitimate.
 
-**Monotonic growth (accepted; implementation pending).** An object may only *gain* visibility, never lose it
+**Monotonic growth.** An object may only *gain* visibility, never lose it
 (`None ⊂ ByTenants(S ⊆ S') ⊂ Open`). To narrow an object's tenants, one duplicates it into a fresh object and
 chooses the narrower list at creation time. This law makes event-log filtering sound: record the object's
 *pre-change* tag alongside each event and filter event reads by `grant.canSee(T_event)`. Because tags only
 grow, `T_event ⊆ T_now`, so anyone who can see an event can currently see the object (no leak), while a
 tenant added *after* a change never sees that change's pre-membership values (no historical-value leak).
+
+Three operations may narrow a security tag:
+
+* rolling back one object from an event log puts back the security tag it had
+  (`TenantCheckLogic.manageRestore`), provided that the tenants of that tag still exist. The narrowing is logged;
+* restoring a git backup replaces a whole library with the security tags stored in the backup. It is reserved
+  to administrators, and neither checks that the tenants exist nor logs the narrowing;
+* the technique library copies the security tag the file system declares onto the active library, see
+  [library objects and the two open tags](29807-library-objects-and-the-two-open-tags.md).
+
+After such a narrowing, an event recorded with the wider security tag stays visible to the tenants that lost
+the object.
+
 **Tenant deletion is not cascading, and reusing a tenant id is an intended recovery path.** Deleting a tenant
 only removes it from the set of *declared* tenants; objects and nodes already tagged with that id keep their
 tag. While the id is undeclared those tags grant no access — `TenantService.refineTenantAccessGrant` strips
@@ -45,7 +58,8 @@ the previous tenant's still-tagged objects and nodes; a fresh id must be used in
 ## Consequences
 
 * Predictable, leak-free creation and admin-only re-scoping.
-* The monotonic-growth law reverses the earlier "an admin can drop a tenant from an object" behavior and its
-  test; those must be rewritten when the law is implemented.
-* Event-log soundness additionally requires persisting the per-event tenant tag (an event-log schema change +
-  migration of existing rows to admin-only). This is deferred to its own change.
+* An administrator can not drop a tenant from an object: the request is refused, whereas a tenant user's
+  attempt to change a security tag is ignored.
+* Each event log stores the pre-change security tag of its object. The rows written before 9.2 have none, so
+  only an administrator sees them.
+* The tenant-deletion dialog of the plugin does not warn about id reuse yet.
