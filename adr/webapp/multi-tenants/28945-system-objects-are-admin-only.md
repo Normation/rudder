@@ -6,15 +6,14 @@
 
 ## Context
 
-With tenants, an `Open` object is (by decision) visible - and writable/deletable - by anyone: the protection
-of shared/library objects is the pre-existing `system` flag, not the security tag. But a system object now
-carries a cross-tenant *scope*: it is shared/global, so a change to one - even one that looks tenant-local -
-can have effects on several tenants' nodes. Deciding what a system object is and how it behaves is therefore
-not something a tenant-scoped actor should be able to do.
+A system object carries a cross-tenant *scope*: it is shared/global, so a change to one - even one that looks
+tenant-local - can have effects on several tenants' nodes. Deciding what a system object is and how it
+behaves is therefore not something a tenant-scoped actor should be able to do.
 
 Note also that `None`-tagged objects (the default) are already admin-only through the normal
-visibility/`canModify` rules; the gap is a system object tagged `Open` or `ByTenants`, which `canSee`/
-`canModify` would otherwise let a tenant actor change.
+visibility/`canModify` rules; and an `Open` object is changed by administrators only since
+[ADR 30448](30448-remove-the-open-rw-tag.md). The gap is a system object tagged `ByTenants`, which `canModify`
+would otherwise let a tenant actor change.
 
 ## Decision
 
@@ -37,9 +36,9 @@ system-gated: creating a tenant object under a system root category is normal an
 
 ## Consequences
 
-* No-op for legitimate flows: system objects are `None`-tagged by default (already admin-restricted) and all
-  internal system maintenance runs with an all-tenants context, so the guard never blocks it. Its value is
-  closing the `Open`/`ByTenants` system-object case.
+* No-op for legitimate flows: system objects are untagged or `open-ro` by default (already admin-restricted)
+  and all internal system maintenance runs with an all-tenants context, so the guard never blocks it. Its
+  value is closing the `ByTenants` system-object case.
 * `system` becomes a load-bearing, cross-tenant protection: an object's "system" meaning and behavior are an
   administrator responsibility.
 * The distinction between "modify this object" (system-gated) and "create under this container" (not

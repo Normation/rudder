@@ -43,12 +43,16 @@ import com.normation.rudder.domain.nodes.NodeGroupCategoryId
 import com.normation.rudder.domain.nodes.NodeGroupId
 import com.normation.rudder.domain.nodes.NodeGroupUid
 import com.normation.rudder.domain.policies.ActiveTechniqueCategoryId
+import com.normation.rudder.domain.policies.AllTarget
+import com.normation.rudder.domain.policies.AllTargetExceptPolicyServers
 import com.normation.rudder.domain.policies.AppliedStatus
 import com.normation.rudder.domain.policies.DirectiveId
 import com.normation.rudder.domain.policies.DirectiveUid
 import com.normation.rudder.domain.policies.FullGroupTarget
+import com.normation.rudder.domain.policies.FullOtherTarget
 import com.normation.rudder.domain.policies.FullRuleTargetInfo
 import com.normation.rudder.domain.policies.GroupTarget
+import com.normation.rudder.domain.policies.NonGroupRuleTarget
 import com.normation.rudder.domain.policies.NotAppliedNoTarget
 import com.normation.rudder.domain.policies.Rule
 import com.normation.rudder.domain.policies.RuleId
@@ -189,6 +193,44 @@ class RuleValServiceTenantTest extends Specification {
       // zoneB rule sees the zoneB group; among its members only the zoneB node survives the node filter
       ruleValService.getTargetedNodes(mkRule(tenants("zoneB"), bTgt), libB, nodeInfos) ===
       Set(nB)
+    }
+  }
+
+  "special targets" should {
+
+    // `special:all` and its siblings, with the given tag
+    def mkSpecialLib(security: Option[SecurityTag]): FullNodeGroupCategory = {
+      mkGroupLib(Nil).copy(targetInfos = {
+        List[NonGroupRuleTarget](AllTarget, AllTargetExceptPolicyServers).map(t => {
+          FullRuleTargetInfo(
+            FullOtherTarget(t),
+            name = "",
+            description = "",
+            isEnabled = true,
+            isSystem = true,
+            security = security
+          )
+        })
+      })
+    }
+
+    // Rudder provides them with the library tag, see `LibraryObjectsTagMigration`
+    val provided = mkSpecialLib(SecurityTag.LIBRARY_SECURITY_TAG)
+    val targets: List[RuleTarget] = List(AllTarget, AllTargetExceptPolicyServers)
+
+    "select all the nodes of the tenants of a rule, and only them" in {
+      targets.map(t => ruleValService.getTargetedNodes(mkRule(tenants("zoneA"), Set(t)), provided, nodeInfos)) ===
+      List(Set(nA), Set(nA))
+    }
+
+    "select every node for an untagged (admin) rule" in {
+      targets.map(t => ruleValService.getTargetedNodes(mkRule(None, Set(t)), provided, nodeInfos)) ===
+      List(Set(nA, nB, nAdmin), Set(nA, nB, nAdmin))
+    }
+
+    "be dropped from a tenant rule when an administrator left them untagged" in {
+      targets.map(t => ruleValService.getTargetedNodes(mkRule(tenants("zoneA"), Set(t)), mkSpecialLib(None), nodeInfos)) ===
+      List(Set(), Set())
     }
   }
 
