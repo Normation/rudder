@@ -71,6 +71,8 @@ pipeline {
                     catchError(buildResult: 'SUCCESS', stageResult: 'FAILURE') {
                         sh script: 'mkdir -p target', label: 'create target directory'
                         sh script: 'cargo deny check licenses sources bans', label: 'check rust dependencies'        
+                        // Other advisories are covered by trivy, only check for yanked crates here
+                        sh script: 'cargo deny check -A vulnerability -A unmaintained -A unsound -A notice advisories', label: 'check yanked rust dependencies'
                     }
                 }
             }
