@@ -59,7 +59,6 @@ viewConfigureLicense accountForm =
             [ li [] [ text "Please enter your license id and password." ]
             , li [] [ em [] [ text "Your license id should have been sent to you by e-mail, and you need to have already chosen a password." ] ]
             ]
-        , br [] []
         , div []
             [ div [ class "form-group" ]
                 [ label []
