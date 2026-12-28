@@ -3,7 +3,7 @@ use chrono::{DateTime, Local, NaiveTime, TimeDelta};
 use std::num::NonZeroU64;
 use std::str::FromStr;
 
-/// jenkins hash https://en.wikipedia.org/wiki/Jenkins_hash_function#one-at-a-time
+/// jenkins hash <https://en.wikipedia.org/wiki/Jenkins_hash_function#one-at-a-time>
 fn hash(s: &[u8]) -> u32 {
     let mut h: u32 = 0;
     for &c in s {
