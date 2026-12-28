@@ -3231,7 +3231,12 @@ object RudderConfigInit {
     lazy val psMngtService: PolicyServerManagementService = new PolicyServerManagementServiceImpl(
       rwLdap,
       rudderDit,
-      eventLogRepository
+      eventLogRepository,
+      roNodeGroupRepository,
+      woNodeGroupRepository,
+      woDirectiveRepository,
+      roRuleRepository,
+      woRuleRepository
     )
     lazy val policyServerManagementService  = psMngtService
     lazy val ruleValGeneratedHookService    = new RuleValGeneratedHookService()

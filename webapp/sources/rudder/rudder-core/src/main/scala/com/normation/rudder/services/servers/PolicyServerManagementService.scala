@@ -52,9 +52,7 @@ import com.normation.rudder.domain.RudderDit
 import com.normation.rudder.domain.RudderLDAPConstants
 import com.normation.rudder.domain.appconfig.RudderWebPropertyName
 import com.normation.rudder.domain.eventlog.AuthorizedNetworkModification
-import com.normation.rudder.domain.eventlog.RudderEventActor
 import com.normation.rudder.domain.eventlog.UpdatePolicyServer
-import com.normation.rudder.domain.logger.ApplicationLogger
 import com.normation.rudder.domain.logger.ApplicationLoggerPure
 import com.normation.rudder.domain.nodes.NodeGroup
 import com.normation.rudder.domain.nodes.NodeGroupId
@@ -80,13 +78,18 @@ import com.normation.rudder.domain.queries.QueryReturnType.NodeAndRootServerRetu
 import com.normation.rudder.domain.queries.ResultTransformation
 import com.normation.rudder.domain.queries.StringComparator
 import com.normation.rudder.repository.EventLogRepository
+import com.normation.rudder.repository.RoNodeGroupRepository
+import com.normation.rudder.repository.RoRuleRepository
+import com.normation.rudder.repository.WoDirectiveRepository
+import com.normation.rudder.repository.WoNodeGroupRepository
+import com.normation.rudder.repository.WoRuleRepository
 import com.normation.rudder.rule.category.RuleCategoryId
 import com.normation.rudder.services.servers.json.*
+import com.normation.rudder.tenants.ChangeContext
+import com.normation.rudder.tenants.QueryContext
 import com.normation.zio.*
 import com.softwaremill.quicklens.*
-import com.unboundid.ldap.sdk.DN
 import enumeratum.*
-import net.liftweb.common.Loggable
 import scala.util.matching.Regex
 import zio.*
 import zio.json.*
@@ -104,12 +107,6 @@ trait PolicyServerManagementService {
    * Get policy servers
    */
   def getPolicyServers(): IOResult[PolicyServers]
-
-  /**
-   * Save the policy servers , used by the plugin to create the entry
-   * for the new policy server
-   */
-  def savePolicyServers(policyServers: PolicyServers): IOResult[PolicyServers]
 
   /**
    * Get the list of allowed networks, i.e the list of networks such that
@@ -190,9 +187,12 @@ trait PolicyServerManagementService {
   }
 
   /**
-   * Delete things related to a relay (groups, rules, directives)
+   * Delete everything that Rudder creates when a node becomes a relay: system rules, directives, groups and targets (see
+   * PolicyServerConfigurationObjects), and its entry with allowed networks in the list of policy servers.
+   * What is already deleted is ignored, so it can be called again after an error. What a rule uses is kept as long as the
+   * rule can't be deleted.
    */
-  def deleteRelaySystemObjects(policyServerId: NodeId): IOResult[Unit]
+  def deleteRelaySystemObjects(policyServerId: NodeId)(implicit cc: ChangeContext): IOResult[Unit]
 
   // utility to "zoom" on the allowed network of one node
   protected[servers] def zoomAllowedNetworks(policyServerId: NodeId)(policyServers: PolicyServers): List[AllowedNetwork] = {
@@ -226,6 +226,8 @@ object PolicyServerManagementService {
       case PolicyServersUpdateCommand.Add(policyServer)      =>
         if (policyServer.id == Constants.ROOT_POLICY_SERVER_ID) {
           Inconsistency(s"Root policy server can not be added again").fail
+        } else if (servers.relays.exists(_.id == policyServer.id)) { // keep its allowed networks
+          servers.succeed
         } else {
           servers.modify(_.relays).using(s => (policyServer :: s).sortBy(_.id.value)).succeed
         }
@@ -326,10 +328,15 @@ object PolicyServerManagementService {
  * Setting name: rudder_policy_servers
  */
 class PolicyServerManagementServiceImpl(
-    ldap:         LDAPConnectionProvider[RwLDAPConnection],
-    dit:          RudderDit,
-    eventLogRepo: EventLogRepository
-) extends PolicyServerManagementService with Loggable {
+    ldap:            LDAPConnectionProvider[RwLDAPConnection],
+    dit:             RudderDit,
+    eventLogRepo:    EventLogRepository,
+    roGroupRepo:     RoNodeGroupRepository,
+    woGroupRepo:     WoNodeGroupRepository,
+    woDirectiveRepo: WoDirectiveRepository,
+    roRuleRepo:      RoRuleRepository,
+    woRuleRepo:      WoRuleRepository
+) extends PolicyServerManagementService {
   val PROP_NAME = "rudder_policy_servers"
 
   /*
@@ -372,19 +379,6 @@ class PolicyServerManagementServiceImpl(
     } yield {
       servers._2
     }
-  }
-
-  override def savePolicyServers(policyServers: PolicyServers): IOResult[PolicyServers] = {
-    lock.withPermit(for {
-      con      <- ldap
-      pair     <- getLdap(con)
-      (e, orig) = pair
-      value     = JPolicyServers.from(policyServers).toJson
-      _         = e.resetValuesTo(RudderLDAPConstants.A_PROPERTY_VALUE, value)
-      _        <- con.save(e)
-    } yield {
-      policyServers
-    })
   }
 
   /*
@@ -454,52 +448,48 @@ class PolicyServerManagementServiceImpl(
     })
   }
 
-  /**
-   * Delete things related to a relay:
-   * - group: nodeGroupId=hasPolicyServer-${uuid},groupCategoryId=SystemGroups,groupCategoryId=GroupRoot,ou=Rudder,cn=rudder-configuration
-   * - rule target:  ruleTarget=policyServer:${RELAY_UUID},groupCategoryId=SystemGroups,groupCategoryId=GroupRoot,ou=Rudder,cn=rudder-configuration
-   * - directive:  directiveId=${RELAY_UUID}-distributePolicy,activeTechniqueId=distributePolicy,techniqueCategoryId=Rudder Internal,techniqueCategoryId=Active Techniques,ou=Rudder,cn=rudder-configuration
-   * - directive: directiveId=common-${RELAY_UUID},activeTechniqueId=common,techniqueCategoryId=Rudder Internal,techniqueCategoryId=Active Techniques,ou=Rudder,cn=rudder-configuratio
-   * - rule: ruleId=${RELAY_UUID}-DP,ou=Rules,ou=Rudder,cn=rudder-configuration
-   * - rule: ruleId=hasPolicyServer-${RELAY_UUID},ou=Rules,ou=Rudder,cn=rudder-configuration
-   * - allowed networks
-   */
-  override def deleteRelaySystemObjects(policyServerId: NodeId): IOResult[Unit] = {
-    lock.withPermit {
-      if (policyServerId == Constants.ROOT_POLICY_SERVER_ID) {
-        Inconsistency("Root server configuration elements can't be deleted").fail
-      } else { // we don't have specific validation to do: if the node is not a policy server, nothing will be done
-        def DN(child: String, parentDN: DN) = new DN(child + "," + parentDN.toString)
-        val id = policyServerId.value
+  override def deleteRelaySystemObjects(policyServerId: NodeId)(implicit cc: ChangeContext): IOResult[Unit] = {
+    if (policyServerId == Constants.ROOT_POLICY_SERVER_ID) {
+      Inconsistency("Root server configuration elements can't be deleted").fail
+    } else { // we don't have specific validation to do: if the node is not a policy server, nothing will be done
+      val objects = PolicyServerConfigurationObjects.getConfigurationObject(policyServerId)
 
-        for {
-          con <- ldap
-          _   <- con.delete(DN(s"nodeGroupId=hasPolicyServer-${id}", dit.GROUP.SYSTEM.dn))
-          _   <- con.delete(DN(s"ruleTarget=policyServer:${id}", dit.GROUP.SYSTEM.dn))
-          _   <- con.delete(
-                   DN(
-                     s"directiveId=${id}-distributePolicy,activeTechniqueId=distributePolicy,techniqueCategoryId=Rudder Internal",
-                     dit.ACTIVE_TECHNIQUES_LIB.dn
-                   )
-                 )
-          _   <- con.delete(
-                   DN(
-                     s"directiveId=common-${id},activeTechniqueId=common,techniqueCategoryId=Rudder Internal",
-                     dit.ACTIVE_TECHNIQUES_LIB.dn
-                   )
-                 )
-          _   <- con.delete(DN(s"ruleId=${id}-DP", dit.RULES.dn))
-          _   <- con.delete(DN(s"ruleId=hasPolicyServer-${id}", dit.RULES.dn))
-          _    = ApplicationLogger.info(
-                   s"System configuration object (rules, directives, groups) related to relay '${id}' were successfully deleted."
-                 )
-        } yield ()
-      }
-    } *> updatePolicyServers(
-      PolicyServersUpdateCommand.Delete(policyServerId) :: Nil,
-      ModificationId(s"clean-${policyServerId.value}"),
-      RudderEventActor
-    ).unit
+      // repositories don't agree on the deletion of a missing object: it is an error for rules and groups
+      val rules      = objects.rules.map(r => {
+        roRuleRepo
+          .getOpt(r.id)
+          .flatMap(ZIO.foreachDiscard(_)(_ => woRuleRepo.deleteSystemRule(r.id, cc.modId, cc.actor, cc.message)))
+          .chainError(s"Error when deleting system rule '${r.id.serialize}'")
+      })
+      val directives = objects.directives.values.toList.map(d => {
+        woDirectiveRepo
+          .deleteSystemDirective(d.id.uid, cc.modId, cc.actor, cc.message)
+          .unit
+          .chainError(s"Error when deleting system directive '${d.id.debugString}'")
+      })
+      val groups     = objects.groups.map(g => {
+        roGroupRepo
+          // we want to know if it exists for real, whatever the actor can see
+          .getNodeGroupOpt(g.id)(using QueryContext.systemQC)
+          .flatMap(ZIO.foreachDiscard(_)(_ => woGroupRepo.delete(g.id)))
+          .chainError(s"Error when deleting system group '${g.id.serialize}'")
+      })
+      val targets    = objects.targets.map(t => {
+        woGroupRepo.deletePolicyServerTarget(t).unit.chainError(s"Error when deleting system target '${t.target}'")
+      })
+      val server     = updatePolicyServers(PolicyServersUpdateCommand.Delete(policyServerId) :: Nil, cc.modId, cc.actor).unit
+        .chainError(s"Error when deleting '${policyServerId.value}' from the list of policy servers")
+
+      // a rule that uses a missing directive makes policy generation fail for all nodes: other objects are deleted only once
+      // all the rules are
+      val configuration: IOResult[Unit] =
+        rules.accumulate(identity) *> (directives ::: groups ::: targets).accumulate(identity).unit
+
+      List(configuration, server).accumulate(identity) *>
+      ApplicationLoggerPure.debug(
+        s"No system configuration object (rules, directives, groups) related to a relay remains for node '${policyServerId.value}'"
+      )
+    }
   }
 }
 

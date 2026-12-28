@@ -788,13 +788,14 @@ class TestNodeConfiguration(
       ).succeed
     }
 
-    override def savePolicyServers(policyServers:         PolicyServers): IOResult[PolicyServers] = ???
     override def updatePolicyServers(
         commands: List[PolicyServersUpdateCommand],
         modId:    ModificationId,
         actor:    EventActor
     ): IOResult[PolicyServers] = ???
-    override def deleteRelaySystemObjects(policyServerId: NodeId):        IOResult[Unit]          = ???
+    override def deleteRelaySystemObjects(policyServerId: NodeId)(implicit
+        cc: com.normation.rudder.tenants.ChangeContext
+    ): IOResult[Unit] = ???
   }
   val t7:                     Long                          = System.currentTimeMillis()
   NodeConfigData.logger.trace(s"Policy Server Management: ${t7 - t6} ms")

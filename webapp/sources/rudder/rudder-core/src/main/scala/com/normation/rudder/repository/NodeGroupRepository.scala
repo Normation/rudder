@@ -455,7 +455,7 @@ trait WoNodeGroupRepository {
 
   /**
    * Delete the given nodeGroup.
-   * If no nodegroup has such id in the directory, return a success.
+   * If no nodegroup has such id in the directory, it is an error.
    * @param id
    * @return
    */

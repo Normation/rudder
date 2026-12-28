@@ -57,6 +57,7 @@ import com.normation.inventory.ldap.core.InventoryDit
 import com.normation.inventory.ldap.core.InventoryDitService
 import com.normation.inventory.ldap.core.InventoryDitServiceImpl
 import com.normation.inventory.services.core.ReadOnlySoftwareDAO
+import com.normation.ldap.ldif.LDIFNoopChangeRecord
 import com.normation.rudder.MockNodes.allNodeFacts
 import com.normation.rudder.batch.NodePropertiesSyncServiceImpl
 import com.normation.rudder.campaigns.*
@@ -320,7 +321,6 @@ class MockTechniques(configurationRepositoryRoot: File, mockGit: MockGitConfigRe
     ).succeed
     override def getPolicyServers():                         IOResult[PolicyServers]        = ???
 
-    override def savePolicyServers(policyServers: PolicyServers): IOResult[PolicyServers] = ???
     override def getAllAllowedNetworks(): IOResult[Map[NodeId, List[AllowedNetwork]]] = ???
     override def updatePolicyServers(
         commands: List[PolicyServersUpdateCommand],
@@ -340,7 +340,9 @@ class MockTechniques(configurationRepositoryRoot: File, mockGit: MockGitConfigRe
         modId:          ModificationId,
         actor:          EventActor
     ): IOResult[List[AllowedNetwork]] = ???
-    override def deleteRelaySystemObjects(policyServerId: NodeId): IOResult[Unit] = ???
+    override def deleteRelaySystemObjects(policyServerId: NodeId)(implicit
+        cc: com.normation.rudder.tenants.ChangeContext
+    ): IOResult[Unit] = ???
   }
 
   val instanceIdService     = new InstanceIdService(InstanceId("test-instance-id"))
@@ -2898,9 +2900,15 @@ class MockNodeGroups(mockNodes: MockNodes, mockGlobalParam: MockGlobalParam) {
       }
     }
 
-    // only used in relay plugin
-    override def createPolicyServerTarget(target: PolicyServerTarget)(implicit cc: ChangeContext): IOResult[LDIFChangeRecord] =
-      ???
+    // targets of policy servers are directly in the root category
+    override def createPolicyServerTarget(target: PolicyServerTarget)(implicit cc: ChangeContext): IOResult[LDIFChangeRecord] = {
+      import com.softwaremill.quicklens.*
+      val info =
+        FullRuleTargetInfo(FullOtherTarget(target), target.target, "", isEnabled = true, isSystem = true, security = None)
+      categories
+        .update(_.modify(_.targetInfos).using(info :: _.filterNot(_.target.target == target)))
+        .as(LDIFNoopChangeRecord(DN.NULL_DN))
+    }
 
     // create group into Some(cat) (group must not exists) or update group (into=None, group must exists)
     def createOrUpdate(group: NodeGroup, into: Option[NodeGroupCategoryId]): IOResult[Option[NodeGroup]] = {
@@ -3019,7 +3027,10 @@ class MockNodeGroups(mockNodes: MockNodes, mockGlobalParam: MockGlobalParam) {
 
     override def deletePolicyServerTarget(policyServer: PolicyServerTarget)(implicit
         cc: ChangeContext
-    ): IOResult[PolicyServerTarget] = ???
+    ): IOResult[PolicyServerTarget] = {
+      import com.softwaremill.quicklens.*
+      categories.update(_.modify(_.targetInfos).using(_.filterNot(_.target.target == policyServer))).as(policyServer)
+    }
 
     def updateCategory(
         t:    FullNodeGroupCategory,
