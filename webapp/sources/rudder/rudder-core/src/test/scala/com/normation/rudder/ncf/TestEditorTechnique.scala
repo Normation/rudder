@@ -212,5 +212,42 @@ class TestEditorTechnique extends Specification {
       )
       EditorTechnique.checkTechniqueIdConsistency(base, technique) must beLeft
     }
+
+    "reject path traversal in id, version, category or internalId" in {
+      def mk(id: String, version: String, cat: String, internalId: Option[String]): EditorTechnique = {
+        EditorTechnique(
+          BundleName(id),
+          Version(version),
+          "name",
+          cat,
+          List.empty,
+          "",
+          "",
+          List.empty,
+          List.empty,
+          Map.empty,
+          internalId
+        )
+      }
+
+      // legitimate values pass, including a nested category
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, category, Some("draft-123"))) must beRight(())
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "ncf_techniques/sub", None)) must beRight(())
+
+      // the root category and extra separators are rejected
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "", None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "/", None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "/ncf_techniques", None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "ncf_techniques/", None)) must beLeft
+
+      // traversal on each path component is rejected
+      EditorTechnique.checkPathSafety(mk("../../shared-files/test", techniqueVersion, category, None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, "../../x", category, None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, "1.0/../../x", category, None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "../shared-files", None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "ncf/../../shared-files", None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, category, Some("../escape"))) must beLeft
+      EditorTechnique.checkPathSafety(mk("", techniqueVersion, category, None)) must beLeft
+    }
   }
 }

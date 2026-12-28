@@ -61,6 +61,13 @@ object FileUtils {
       override def msg: String = s"Unauthorized access to file ${filename.getOrElse("without name")} (real path: ${realPath})"
     }
 
+    /**
+      * A value used as the name of one file or directory is not one.
+      */
+    case class InvalidPathElement(value: String) extends FileError with SecurityError {
+      override def msg: String = s"'${value}' is not a valid file or directory name"
+    }
+
   }
 
   import FileError.*
@@ -115,25 +122,22 @@ object FileUtils {
    * Returned a normalized-path file and also check that it's in given `baseFolder` after path normalization
    */
   def sanitizePath(baseFolder: File, subpath: String): IOResult[File] = {
-    sanitizePath(baseFolder, List(subpath))
+    checkSanitizedIsIn(baseFolder, baseFolder / subpath.dropWhile(_.equals('/')))
   }
 
   /**
-   * Returned a normalized-path file and also check that it's in given `baseFolder` after path normalization
+   * Check that a value is the name of one file or directory: not empty, not `.` or `..`, no separator nor NUL
+   */
+  def isPathElement(s: String): Boolean = {
+    s.nonEmpty && s != "." && s != ".." && !s.exists(c => c == '/' || c == '\\' || c == '\u0000')
+  }
+
+  /**
+   * Same as `sanitizePath(baseFolder, subpath)`, but each element of `path` must also be the name of one file or directory.
+   * Without that, `List("a", "../b")` would be accepted: it is in `baseFolder`, even if it is not in `a`.
    */
   def sanitizePath(baseFolder: File, path: List[String]): IOResult[File] = {
-
-    @tailrec def recPath(file: File, children: List[String]): File = {
-      // Actually canonifies the path
-      children match {
-        case Nil           =>
-          file
-        case child :: next =>
-          recPath(file / child.dropWhile(_.equals('/')), next)
-      }
-    }
-
-    val filePath = recPath(baseFolder, path)
-    checkSanitizedIsIn(baseFolder, filePath)
+    ZIO.foreachDiscard(path)(e => ZIO.unless(isPathElement(e))(InvalidPathElement(e).fail)) *>
+    checkSanitizedIsIn(baseFolder, path.foldLeft(baseFolder)(_ / _))
   }
 }

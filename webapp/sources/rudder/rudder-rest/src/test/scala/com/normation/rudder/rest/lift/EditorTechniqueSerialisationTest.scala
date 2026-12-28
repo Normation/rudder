@@ -66,7 +66,7 @@ class EditorTechniqueSerialisationTest extends Specification with JsonSpecMatche
     }
 
     override def getResourcesFromDir(
-        resourcesPath:    String,
+        resourcesPath:    List[String],
         techniqueName:    String,
         techniqueVersion: String
     ): IOResult[List[ResourceFile]] = ???

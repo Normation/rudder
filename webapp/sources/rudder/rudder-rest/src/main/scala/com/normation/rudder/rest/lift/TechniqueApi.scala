@@ -235,7 +235,7 @@ class TechniqueApi(
       val resources = {
         (if (newTechnique) {
            resourceFileService.getResourcesFromDir(
-             s"workspace/${techniqueInfo._1}/${techniqueInfo._2}/resources",
+             List("workspace", techniqueInfo._1, techniqueInfo._2, "resources"),
              techniqueInfo._1,
              techniqueInfo._2
            )
@@ -519,11 +519,11 @@ class TechniqueApi(
       val base = File(configRepoPath)
 
       for {
-        workspaceDir <-
-          FileUtils.checkSanitizedIsIn(base, base / "workspace" / internalId / technique.version.value / "resources")
-        finalDir     <- FileUtils.checkSanitizedIsIn(
+        workspaceDir <- FileUtils.sanitizePath(base, List("workspace", internalId, technique.version.value, "resources"))
+        finalDir     <- FileUtils.sanitizePath(
                           base,
-                          base / "techniques" / technique.category / technique.id.value / technique.version.value / "resources"
+                          "techniques" :: EditorTechnique.categoryElements(technique.category) :::
+                          List(technique.id.value, technique.version.value, "resources")
                         )
         _            <- ZIO
                           .whenZIO(IOResult.attempt(workspaceDir.exists)) {
