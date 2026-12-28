@@ -30,14 +30,13 @@
                                                                 <div id="onboarding"></div>
                                                                 <script data-lift="with-nonce">
                                                                     $(document).ready(function () {
-                                                                        var main = document.getElementById("onboarding")
-                                                                        var initValues = {
-                                                                            contextPath : "/rudder"
+                                                                        const main = document.getElementById("onboarding")
+                                                                        const initValues = {
+                                                                            contextPath : "/rudder",
+                                                                            timeZone: localStorage.getItem('timeZone') ?? 'UTC'
                                                                         };
-                                                                        var app  = Elm.Onboarding.init({node: main, flags: initValues});
-                                                                        app.ports.errorNotification.subscribe(function (str) {
-                                                                            createErrorNotification(str)
-                                                                        });
+                                                                        const app  = Elm.Onboarding.init({node: main, flags: initValues});
+                                                                        app.ports.errorNotification.subscribe(createErrorNotification);
                                                                     })
                                                                 </script>
                                                             </div>

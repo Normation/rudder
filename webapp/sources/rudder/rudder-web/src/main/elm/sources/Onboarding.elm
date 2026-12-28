@@ -1,11 +1,14 @@
 port module Onboarding exposing (..)
 
 import Browser
+import Dict
 import Http exposing (Error(..))
 import Onboarding.ApiCalls exposing (getPluginInfos, getSetupDone, postAccountSettings, postSetupDone)
-import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..), Tab(..))
-import Onboarding.PluginData exposing (LicenseGlobal)
+import Onboarding.DataTypes exposing (AccountForm(..), AccountSettings, LicenseInfo(..), Model, Msg(..), PluginWithLicense, PluginsWithLicense(..), Tab(..))
 import Onboarding.View exposing (view)
+import Plugins.PluginData exposing (LicenseGlobal, LicenseStatus(..), Plugin)
+import Time
+import TimeZone
 
 
 port errorNotification : String -> Cmd msg
@@ -34,9 +37,49 @@ noGlobalLicense =
     }
 
 
-emptyLicenseCredentials : AccountSettings -> Bool
-emptyLicenseCredentials { username, password } =
-    ((username == Nothing) || (username == Just "")) && ((password == Nothing) || (password == Just ""))
+pluginsRequiringLicense : List Plugin -> List PluginWithLicense
+pluginsRequiringLicense fullPluginsList =
+    fullPluginsList
+        |> List.filterMap
+            (\p ->
+                case p.licenseStatus of
+                    ValidLicense license ->
+                        Just { plugin = p, licenseInfo = PluginLicense license }
+
+                    NearExpirationLicense msg ->
+                        Just { plugin = p, licenseInfo = NearExpiration msg }
+
+                    _ ->
+                        Nothing
+            )
+
+
+updateAccountFormUsername : String -> AccountForm -> AccountForm
+updateAccountFormUsername username accountForm =
+    case accountForm of
+        AccountFormEmpty ->
+            if username == "" then
+                AccountFormEmpty
+
+            else
+                AccountFormValid { username = username, password = "" }
+
+        AccountFormValid accountSettings ->
+            AccountFormValid { accountSettings | username = username }
+
+
+updateAccountFormPassword : String -> AccountForm -> AccountForm
+updateAccountFormPassword password accountForm =
+    case accountForm of
+        AccountFormEmpty ->
+            if password == "" then
+                AccountFormEmpty
+
+            else
+                AccountFormValid { username = "", password = password }
+
+        AccountFormValid accountSettings ->
+            AccountFormValid { accountSettings | password = password }
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -53,17 +96,13 @@ update msg model =
                 _ ->
                     ( { model | currentTab = Welcome }, Cmd.none )
 
-        GetPluginsInit (Ok pluginMetadata) ->
-            case pluginMetadata.license of
-                Nothing ->
+        GetPluginsInit (Ok pluginsWithLicense) ->
+            case pluginsWithLicense of
+                NoGlobalLicense ->
                     ( { model | currentTab = NoLicense }, Cmd.none )
 
-                Just license ->
-                    if license == noGlobalLicense then
-                        ( { model | currentTab = NoLicense }, Cmd.none )
-
-                    else
-                        ( { model | currentTab = Success license pluginMetadata.plugins }, Cmd.none )
+                PluginList licenseGlobal plugins ->
+                    ( { model | currentTab = Success licenseGlobal (plugins |> pluginsRequiringLicense) }, Cmd.none )
 
         GetPluginsInit (Err _) ->
             ( { model | currentTab = Welcome }, Cmd.none )
@@ -78,43 +117,33 @@ update msg model =
             processApiError "updating rudder_setup_done setting" err model
 
         ChooseOnlineConfiguration ->
-            {- fixme
-               make getRepository api call work so that we can test connection to repository with
-               (model, (getRepository model |> ApiCall)) instead of going directly to the ConfigureLicense screen
-            -}
-            ( { model | currentTab = ConfigureLicense (AccountSettings Nothing Nothing) }, Cmd.none )
-
-        CheckAccessToRepository (Ok _) ->
-            ( { model | currentTab = ConfigureLicense (AccountSettings Nothing Nothing) }, Cmd.none )
-
-        CheckAccessToRepository (Err err) ->
-            processApiError "checking access to repository.rudder.io" err model
+            ( { model | currentTab = ConfigureLicense AccountFormEmpty }, Cmd.none )
 
         UpdateAccountSettingsLicenseId username ->
             case model.currentTab of
-                ConfigureLicense accountSettings ->
-                    ( { model | currentTab = ConfigureLicense { accountSettings | username = Just username } }, Cmd.none )
+                ConfigureLicense accountForm ->
+                    ( { model | currentTab = ConfigureLicense (accountForm |> updateAccountFormUsername username) }, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
 
         UpdateAccountSettingsPassword password ->
             case model.currentTab of
-                ConfigureLicense accountSettings ->
-                    ( { model | currentTab = ConfigureLicense { accountSettings | password = Just password } }, Cmd.none )
+                ConfigureLicense accountForm ->
+                    ( { model | currentTab = ConfigureLicense (accountForm |> updateAccountFormPassword password) }, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
 
         SubmitLicenseCredentials ->
             case model.currentTab of
-                ConfigureLicense accountSettings ->
-                    if accountSettings |> emptyLicenseCredentials then
-                        --fixme error section under the form instead of an error notification?
-                        ( model, errorNotification "License credentials cannot be empty" )
+                ConfigureLicense accountForm ->
+                    case accountForm of
+                        AccountFormEmpty ->
+                            ( model, Cmd.none )
 
-                    else
-                        ( model, postAccountSettings model accountSettings )
+                        AccountFormValid accountSettings ->
+                            ( model, postAccountSettings model accountSettings )
 
                 _ ->
                     ( model, Cmd.none )
@@ -125,19 +154,13 @@ update msg model =
         PostAccountSettings (Err err) ->
             processApiError "posting account settings" err model
 
-        GetPlugins (Ok pluginMetadata) ->
-            case pluginMetadata.license of
-                Nothing ->
-                    --todo add more details in the error?
+        GetPlugins (Ok pluginsWithLicense) ->
+            case pluginsWithLicense of
+                NoGlobalLicense ->
                     ( model, errorNotification "Incorrect license credentials" )
 
-                Just license ->
-                    if license == noGlobalLicense then
-                        --todo add more details in the error?
-                        ( model, errorNotification "Incorrect license credentials" )
-
-                    else
-                        ( { model | currentTab = Success license pluginMetadata.plugins }, Cmd.none )
+                PluginList licenseGlobal plugins ->
+                    ( { model | currentTab = Success licenseGlobal (plugins |> pluginsRequiringLicense) }, Cmd.none )
 
         GetPlugins (Err err) ->
             processApiError "fetching license and plugin settings" err model
@@ -172,10 +195,14 @@ processApiError apiName err model =
     ( model, errorNotification ("Error when " ++ apiName ++ ", details: \n" ++ message) )
 
 
-init : { contextPath : String } -> ( Model, Cmd Msg )
+init : { contextPath : String, timeZone : String } -> ( Model, Cmd Msg )
 init flags =
     let
+        initTimeZone =
+            Dict.get flags.timeZone TimeZone.zones
+                |> Maybe.withDefault (\() -> Time.utc)
+
         model =
-            Model flags.contextPath Loading
+            Model flags.contextPath Loading (initTimeZone ())
     in
     ( model, getSetupDone model )

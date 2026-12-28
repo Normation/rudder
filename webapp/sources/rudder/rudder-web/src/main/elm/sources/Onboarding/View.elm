@@ -1,32 +1,35 @@
 module Onboarding.View exposing (view)
 
-import Html exposing (Html, a, br, button, div, em, h3, i, input, label, li, span, table, tbody, td, text, th, thead, tr, ul)
-import Html.Attributes exposing (attribute, class, href, name, type_)
+import Html exposing (Html, a, br, button, div, em, h3, i, input, label, li, p, span, strong, table, tbody, td, text, th, thead, tr, ul)
+import Html.Attributes exposing (attribute, class, disabled, href, name, style, type_)
 import Html.Events exposing (onClick, onInput)
-import Onboarding.DataTypes exposing (Model, Msg(..), Tab(..))
-import Onboarding.PluginData exposing (LicenseGlobal, LicenseStatus(..), Plugin, PluginMetadata)
+import Onboarding.DataTypes exposing (AccountForm(..), LicenseInfo(..), Model, Msg(..), PluginWithLicense, Tab(..))
+import Plugins.PluginData exposing (LicenseGlobal, LicenseStatus(..), Plugin, PluginMetadata)
+import Time exposing (Zone)
+import Utils.DateUtils exposing (posixToDateString)
 
 
 view : Model -> Html Msg
 view model =
     case model.currentTab of
         Loading ->
-            text ""
+            div
+                [ class "spinner-border", Html.Attributes.attribute "role" "status" ]
+                [ span [ class "sr-only", style "display" "none" ] [ text "Loading..." ]
+                ]
 
         Welcome ->
             viewWelcome
 
-        ConfigureLicense _ ->
-            viewConfigureLicense
+        ConfigureLicense accountForm ->
+            viewConfigureLicense accountForm
 
         NoLicense ->
             viewSkipLicenseConfiguration model
 
-        Offline ->
-            viewOffline
-
         Success license plugins ->
-            viewSuccess model license plugins
+            -- viewSuccess model license plugins
+            viewConfigureLicense AccountFormEmpty
 
 
 viewWelcome : Html Msg
@@ -34,25 +37,28 @@ viewWelcome =
     div
         []
         [ h3 [] [ text "Welcome!" ]
-        , br [] []
-        , div [] [ text "The installation of Rudder is complete." ]
-        , br [] []
-        , div [] [ text "Some Rudder plugins are only available with a Rudder license;" ]
-        , div [] [ text "if you have a license, configure it now in order to access the plugins included therein." ]
-        , div [] [ text "If you do not have a license, this step can be skipped altogether." ]
-        , br [] []
+        , p [] [ text "The installation of Rudder is complete." ]
+        , ul []
+            [ text "Some Rudder plugins are only available with a "
+            , strong [] [ text "Rudder license" ]
+            , text ";"
+            , li [] [ text "if you have a license, configure it now in order to access the plugins included therein." ]
+            , li [] [ text "If not, this step can be skipped altogether." ]
+            ]
         , button [ class "btn btn-success me-2", onClick ChooseOnlineConfiguration ] [ text "I have a license" ]
         , skipLicenseConfigurationButton "Skip license configuration"
         ]
 
 
-viewConfigureLicense : Html Msg
-viewConfigureLicense =
+viewConfigureLicense : AccountForm -> Html Msg
+viewConfigureLicense accountForm =
     div
         []
         [ h3 [] [ text "License configuration" ]
-        , div [] [ text "Please enter your license id and password." ]
-        , div [] [ text "Your license id should have been sent to you by e-mail, and you need to have already chosen a password." ]
+        , ul []
+            [ li [] [ text "Please enter your license id and password." ]
+            , li [] [ em [] [ text "Your license id should have been sent to you by e-mail, and you need to have already chosen a password." ] ]
+            ]
         , br [] []
         , div []
             [ div [ class "form-group" ]
@@ -83,7 +89,12 @@ viewConfigureLicense =
                 ]
             ]
         , div []
-            [ button [ class "btn btn-success mb-2", onClick SubmitLicenseCredentials ] [ text "Configure license" ]
+            [ button
+                [ class "btn btn-success mb-2"
+                , onClick SubmitLicenseCredentials
+                , disabled (accountForm == AccountFormEmpty)
+                ]
+                [ text "Configure license" ]
             , br [] []
             , skipLicenseConfigurationButton "Skip license configuration"
             ]
@@ -117,24 +128,65 @@ viewSkipLicenseConfiguration model =
         ]
 
 
-viewOffline : Html Msg
-viewOffline =
-    div
-        []
-        [ h3 [] [ text "Offline license configuration" ]
-        , br [] []
-        , div [] [ text "Your browser seems unable to reach the Rudder repository server." ]
-        , div []
-            [ text "In order to download and use plugins while offline, please follow "
-            , a [ href "/reference/9.2/plugins/index.html#_manual_or_offline_plugins_installation" ] [ text "this documentation." ]
-            ]
-        , br [] []
-        , skipLicenseConfigurationButton "Close"
-        ]
-
-
-viewSuccess : Model -> LicenseGlobal -> List Plugin -> Html Msg
+viewSuccess : Model -> LicenseGlobal -> List PluginWithLicense -> Html Msg
 viewSuccess model license pluginList =
+    let
+        licensees =
+            license.licensees |> Maybe.map (String.join ", ") |> Maybe.withDefault "-"
+
+        maxNumberOfNodes =
+            case license.maxNodes of
+                Just maxNodes ->
+                    "a maximum number of " ++ String.fromInt maxNodes ++ " nodes"
+
+                Nothing ->
+                    "an unlimited number of nodes"
+
+        pluginsTableUncategorized =
+            let
+                pluginListElement p =
+                    tr []
+                        [ td []
+                            [ text p.plugin.description
+                            , text " "
+                            , em [] [ text <| "(" ++ p.plugin.id ++ ")" ]
+                            ]
+                        , td []
+                            [ case p.licenseInfo of
+                                PluginLicense l ->
+                                    text <| posixToDateString model.zone l.endDate
+
+                                NearExpiration msg ->
+                                    text msg
+                            ]
+                        ]
+            in
+            li []
+                [ div
+                    [ class "col-sm-6 mt-2 me-2" ]
+                    [ table
+                        [ class "display dataTable mb-2" ]
+                        [ thead []
+                            [ tr [ class "head" ]
+                                [ th [ attribute "data-dt-column" "1", attribute "colspan" "1", attribute "rowspan" "1" ]
+                                    [ div [ class "dt-column-header" ]
+                                        [ span [ class "dt-column-title" ] [ text "Plugin" ]
+                                        , span [ class "dt-column-order" ] []
+                                        ]
+                                    ]
+                                , th [ attribute "data-dt-column" "1", attribute "colspan" "1", attribute "rowspan" "1" ]
+                                    [ div [ class "dt-column-header" ]
+                                        [ span [ class "dt-column-title" ] [ text "Expiration date" ]
+                                        , span [ class "dt-column-order" ] []
+                                        ]
+                                    ]
+                                ]
+                            ]
+                        , tbody [] (pluginList |> List.map pluginListElement)
+                        ]
+                    ]
+                ]
+    in
     div
         []
         [ h3 [] [ text "Success" ]
@@ -145,14 +197,10 @@ viewSuccess model license pluginList =
                     , text "Your license was configured successfully."
                     ]
                 ]
-            , div [] [ text ("Your license allows for " ++ displayMaxNumberOfNodes license ++ ",") ]
+            , div [] [ text ("Licensee(s): " ++ licensees) ]
+            , div [] [ text ("Your license allows for " ++ maxNumberOfNodes ++ ",") ]
             , div [] [ text "as well as access to the following plugins:" ]
-
-            {- fixme
-               eventually, when plugin category is included in result of GET /pluginsinternal,
-               display plugins organized by category
-            -}
-            , pluginsTableUncategorized pluginList
+            , pluginsTableUncategorized
             , div []
                 [ span [] [ text "You can go to the " ]
                 , a [ href (model.contextPath ++ "/secure/administration/pluginInformation") ] [ text "Plugins & license" ]
@@ -165,50 +213,6 @@ viewSuccess model license pluginList =
                 ]
             ]
         , goToDashboardButton model "Close"
-        ]
-
-
-displayMaxNumberOfNodes : LicenseGlobal -> String
-displayMaxNumberOfNodes license =
-    case license.maxNodes of
-        Just maxNodes ->
-            "a maximum number of " ++ String.fromInt maxNodes ++ " nodes"
-
-        Nothing ->
-            "an unlimited number of nodes"
-
-
-pluginsTableUncategorized : List Plugin -> Html Msg
-pluginsTableUncategorized pluginList =
-    let
-        pluginListElement : Plugin -> Html Msg
-        pluginListElement plugin =
-            li
-                [ class "list-group-item" ]
-                [ text plugin.description
-                , text " "
-                , em [] [ text <| "(" ++ plugin.id ++ ")" ]
-                ]
-    in
-    li []
-        [ div [ class "col-sm-6 mt-2 me-2" ]
-            [ ul [ class "list-group" ]
-                (pluginList
-                    |> List.filter
-                        (\p ->
-                            case p.licenseStatus of
-                                ValidLicense _ ->
-                                    True
-
-                                NearExpirationLicense _ ->
-                                    True
-
-                                _ ->
-                                    False
-                        )
-                    |> List.map pluginListElement
-                )
-            ]
         ]
 
 

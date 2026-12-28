@@ -1,40 +1,61 @@
 module Onboarding.DataTypes exposing (..)
 
 import Http
-import Onboarding.PluginData exposing (LicenseGlobal, Plugin, PluginMetadata)
+import Plugins.PluginData exposing (LicenseGlobal, Plugin, PluginLicense, PluginMetadata)
+import Time exposing (Zone)
 
 
 type alias Model =
     { contextPath : String
     , currentTab : Tab
+    , zone : Zone
+    }
+
+
+type LicenseInfo
+    = PluginLicense PluginLicense
+    | NearExpiration String
+
+
+type alias PluginWithLicense =
+    { plugin : Plugin
+    , licenseInfo : LicenseInfo
     }
 
 
 type Tab
     = Loading
     | Welcome
-    | ConfigureLicense AccountSettings
+    | ConfigureLicense AccountForm
     | NoLicense
-    | Offline
-    | Success LicenseGlobal (List Plugin)
+    | Success LicenseGlobal (List PluginWithLicense)
 
 
 type alias AccountSettings =
-    { username : Maybe String --- username == License ID
-    , password : Maybe String
+    { username : String --- username == License ID
+    , password : String
     }
+
+
+type AccountForm
+    = AccountFormEmpty -- init
+    | AccountFormValid AccountSettings -- ready to be submitted
+
+
+type PluginsWithLicense
+    = NoGlobalLicense
+    | PluginList LicenseGlobal (List Plugin)
 
 
 type Msg
     = ApiCall (Cmd Msg)
     | GetSetupDone (Result Http.Error Bool)
-    | GetPluginsInit (Result Http.Error PluginMetadata)
+    | GetPluginsInit (Result Http.Error PluginsWithLicense)
     | SkipLicenseConfiguration
     | SetupDoneNoLicense (Result Http.Error Bool)
     | ChooseOnlineConfiguration
-    | CheckAccessToRepository (Result Http.Error String)
     | UpdateAccountSettingsLicenseId String
     | UpdateAccountSettingsPassword String
     | SubmitLicenseCredentials
-    | PostAccountSettings (Result Http.Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
-    | GetPlugins (Result Http.Error PluginMetadata)
+    | PostAccountSettings (Result Http.Error AccountSettings)
+    | GetPlugins (Result Http.Error PluginsWithLicense)

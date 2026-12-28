@@ -1,10 +1,10 @@
-module Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginMetadata, decodeSetupDone)
+module Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginsWithLicense, decodeSetupDone)
 
 import Json.Decode exposing (Decoder, andThen, at, bool, fail, int, list, map, maybe, string, succeed)
 import Json.Decode.Extra exposing (datetime)
 import Json.Decode.Pipeline exposing (optional, required)
-import Onboarding.DataTypes exposing (AccountSettings)
-import Onboarding.PluginData exposing (DateCount, LicenseGlobal, LicenseInfo, PluginInfo, PluginInfoError, PluginMetadata, PluginStatus(..), PluginType(..), PluginsInfo, toPlugin)
+import Onboarding.DataTypes exposing (AccountSettings, PluginsWithLicense(..))
+import Plugins.PluginData exposing (DateCount, LicenseGlobal, LicenseInfo, PluginInfo, PluginInfoError, PluginMetadata, PluginStatus(..), PluginType(..), PluginsInfo, toPlugin)
 
 
 decodeGetAccountSettings : Decoder AccountSettings
@@ -15,8 +15,8 @@ decodeGetAccountSettings =
 decodeAccountSettings : Decoder AccountSettings
 decodeAccountSettings =
     succeed AccountSettings
-        |> optional "username" (map Just string) Nothing
-        |> optional "password" (map Just string) Nothing
+        |> optional "username" string ""
+        |> optional "password" string ""
 
 
 decodeSetupDone : Decoder Bool
@@ -28,14 +28,29 @@ decodeSetupDone =
 -- GET /pluginsinternal
 
 
-decodeGetPluginMetadata : Decoder PluginMetadata
-decodeGetPluginMetadata =
+noGlobalLicense : LicenseGlobal
+noGlobalLicense =
+    { licensees = Nothing
+    , startDate = Nothing
+    , endDates = Nothing
+    , maxNodes = Nothing
+    }
+
+
+decodeGetPluginsWithLicense : Decoder PluginsWithLicense
+decodeGetPluginsWithLicense =
     map
         (\{ license, plugins } ->
-            { license = license
-            , plugins =
-                List.map toPlugin plugins
-            }
+            case license of
+                Nothing ->
+                    NoGlobalLicense
+
+                Just l ->
+                    if l == noGlobalLicense then
+                        NoGlobalLicense
+
+                    else
+                        PluginList l (List.map toPlugin plugins)
         )
         decodeGetPluginsInfo
 

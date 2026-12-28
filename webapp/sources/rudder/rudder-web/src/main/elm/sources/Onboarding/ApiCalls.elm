@@ -2,23 +2,15 @@ module Onboarding.ApiCalls exposing (..)
 
 import Http exposing (emptyBody, expectJson, expectString, header, jsonBody, request)
 import Json.Encode
-import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..))
-import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginMetadata, decodeSetupDone)
+import Onboarding.DataTypes exposing (AccountSettings, Model, Msg(..), PluginsWithLicense)
+import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginsWithLicense, decodeSetupDone)
 import Onboarding.JsonEncoder exposing (encodeAccountSettings)
-import Onboarding.PluginData exposing (PluginMetadata)
+import Plugins.PluginData exposing (PluginMetadata)
 
 
 getUrl : Model -> String -> String
 getUrl m url =
     m.contextPath ++ "/secure/api" ++ url
-
-
-getRepository : Model -> Cmd Msg
-getRepository model =
-    Http.get
-        { url = "repository.rudder.io"
-        , expect = expectString CheckAccessToRepository
-        }
 
 
 getSetupDone : Model -> Cmd Msg
@@ -47,14 +39,14 @@ postAccountSettings model accountSettings =
         }
 
 
-getPluginInfos : Model -> (Result Http.Error PluginMetadata -> Msg) -> Cmd Msg
+getPluginInfos : Model -> (Result Http.Error PluginsWithLicense -> Msg) -> Cmd Msg
 getPluginInfos model getPluginsMsg =
     request
         { method = "GET"
         , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
         , url = getUrl model "/pluginsinternal"
         , body = emptyBody
-        , expect = expectJson getPluginsMsg decodeGetPluginMetadata
+        , expect = expectJson getPluginsMsg decodeGetPluginsWithLicense
         , timeout = Nothing
         , tracker = Nothing
         }

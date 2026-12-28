@@ -10,8 +10,8 @@ encodeAccountSettings accountSettings =
     let
         data =
             object
-                [ ( "username", maybe string accountSettings.username )
-                , ( "password", maybe string accountSettings.password )
+                [ ( "username", string accountSettings.username )
+                , ( "password", string accountSettings.password )
                 ]
     in
     data
