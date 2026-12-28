@@ -28,8 +28,7 @@ view model =
             viewSkipLicenseConfiguration model
 
         Success license plugins ->
-            -- viewSuccess model license plugins
-            viewConfigureLicense AccountFormEmpty
+            viewSuccess model license plugins
 
 
 viewWelcome : Html Msg
