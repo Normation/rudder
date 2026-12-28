@@ -211,6 +211,8 @@ class LDAPEntityMapper(
    *
    * The only thing used in machineEntry is its object class.
    *
+   * LDAP ignores case, so both entries are for the same node when their ID differ only by case. The ID of the node is the
+   * one of the inventory, which is the one the agent sent.
    */
   def convertEntriesToNodeInfos(
       nodeEntry:      LDAPEntry,
@@ -220,17 +222,15 @@ class LDAPEntityMapper(
     // why not using InventoryMapper ? Some required things for node are not
     // wanted here ?
     for {
-      node        <- entryToNode(nodeEntry).toIO
-      checkSameID <- ZIO.when(!nodeEntry(A_NODE_UUID).isDefined || nodeEntry(A_NODE_UUID) != inventoryEntry(A_NODE_UUID)) {
-                       Err
-                         .MissingMandatory(
-                           s"Mismatch id for the node '${nodeEntry(A_NODE_UUID)}' and the inventory '${inventoryEntry(A_NODE_UUID)}'"
-                         )
-                         .fail
-                     }
-      nodeInfo    <- inventoryEntriesToNodeInfos(node, inventoryEntry, machineEntry).chainError(
-                       s"Error when getting '${node.id.value}' from LDAP"
-                     )
+      settings <- entryToNode(nodeEntry).toIO
+      node     <- (nodeEntry(A_NODE_UUID), inventoryEntry(A_NODE_UUID)) match {
+                    case (Some(a), Some(b)) if a.equalsIgnoreCase(b) => settings.modify(_.id).setTo(NodeId(b)).succeed
+                    case (a, b)                                      =>
+                      Err.MissingMandatory(s"Mismatch id for the node '${a}' and the inventory '${b}'").fail
+                  }
+      nodeInfo <- inventoryEntriesToNodeInfos(node, inventoryEntry, machineEntry).chainError(
+                    s"Error when getting '${node.id.value}' from LDAP"
+                  )
     } yield {
       nodeInfo
     }
