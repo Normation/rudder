@@ -192,12 +192,14 @@ class NodeKindChangeTest extends Specification {
       (rudder.steps.get.runNow must beEqualTo(List("relay:true", "event", "node:false", "event")))
     }
 
-    "do nothing when the node already has it" in {
+    "run the other changes and send the event when the node already has it, to complete a change that failed" in {
       val rudder = new Rudder
-      val change = rudder.repo.changeKind(nodeId, NodeKind.Node)(rudder.recordStep).runNow
+      rudder.repo.changeKind(nodeId, NodeKind.Node)(rudder.recordStep).runNow
+      val event  = rudder.waitForEvent().event
 
-      (change.event must beEqualTo(NodeFactChangeEvent.Noop(nodeId, SelectFacts.none))) and
-      (rudder.steps.get.runNow must beEqualTo(Nil))
+      // policy generation starts on that kind of event only
+      (event must beAnInstanceOf[NodeFactChangeEvent.Updated]) and
+      (rudder.steps.get.runNow must beEqualTo(List("node:false", "event")))
     }
 
     "keep the new kind, send the event and return the error when the other changes fail" in {

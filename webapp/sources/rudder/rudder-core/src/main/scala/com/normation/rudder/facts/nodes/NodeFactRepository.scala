@@ -264,7 +264,8 @@ trait NodeFactRepository {
    * `andThen` holds the changes that go with it (system groups, directives, rules, etc). It runs once the node is saved with its
    * new kind, and before the change event, because that event starts a policy generation. If it fails, the node keeps its new
    * kind, the event is sent, and the error is returned.
-   * Nothing is done, `andThen` included, if the node already has that kind.
+   * If the node already has that kind, `andThen` runs and the event is sent too: calling it again after an error completes the
+   * change. So `andThen` must accept that some or all of its changes are already done.
    * `andThen` runs with the lock on node changes: it must not wait for another fiber that changes a node.
    */
   def changeKind(nodeId: NodeId, kind: NodeKind)(andThen: CoreNodeFact => IOResult[Unit])(implicit
@@ -829,7 +830,7 @@ class CoreNodeFactRepository(
                                             saveOn(acceptedNodes, up.toCore)
                                         }
                                    // finally, merge both events and return the final change event and run call backs on it
-                                   es = s.updateWith(e).toChangeEvent(up.id, up.rudderSettings.status, cc)
+                                   es = changeEvent(change, up, s.updateWith(e).toChangeEvent(up.id, up.rudderSettings.status, cc))
                                    _ <- NodeLoggerPure.Details.Write.trace(s"Saved node event: ${es.event.debugDiff}")
                                    // update number of active nodes and policy servers
                                    _ <- updateDerivedCaches()
@@ -843,6 +844,14 @@ class CoreNodeFactRepository(
     )
   }
 
+  // When the kind was already set, `andThen` can still change other objects, which need a policy generation: a `Noop` starts none.
+  private def changeEvent(change: NodeChange, node: NodeFact, saved: NodeFactChangeEventCC): NodeFactChangeEventCC = {
+    (change, saved.event) match {
+      case (_: NodeChange.SetKind, _: Noop) => saved.modify(_.event).setTo(Updated(node, node, SelectFacts.none))
+      case _                                => saved
+    }
+  }
+
   private def checkBeforeSave(nodeFact: NodeFact): IOResult[Unit] = ZIO.foreachDiscard(savePreChecks)(_(nodeFact))
 
   override def changeKind(nodeId: NodeId, kind: NodeKind)(andThen: CoreNodeFact => IOResult[Unit])(implicit
@@ -854,12 +863,10 @@ class CoreNodeFactRepository(
       ZIO.scoped(
         for {
           _     <- lock.withLock
-          node  <- get(nodeId)(using cc.toQC, SelectNodeStatus.Accepted).notOptional(
+          _     <- get(nodeId)(using cc.toQC, SelectNodeStatus.Accepted).notOptional(
                      s"Accepted node with ID '${nodeId.value}' was not found"
                    )
-          event <- if (node.rudderSettings.kind == kind) {
-                     NodeFactChangeEventCC(NodeFactChangeEvent.Noop(nodeId, SelectFacts.none), cc).succeed
-                   } else internalSave(NodeChange.SetKind(nodeId, kind, andThen))(using cc, SelectFacts.none)
+          event <- internalSave(NodeChange.SetKind(nodeId, kind, andThen))(using cc, SelectFacts.none)
         } yield event
       )
     }
