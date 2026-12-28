@@ -20,7 +20,7 @@ items:
   properties:
     id:
       type: string
-      description: The Rudder node unique identifier in /opt/rudder/etc/uuid.hive
+      description: The Rudder node unique identifier, exactly as in /opt/rudder/etc/uuid.hive (case is kept)
       example: 378740d3-c4a9-4474-8485-478e7e52db52
     hostname:
       type: string
@@ -36,7 +36,7 @@ items:
       $ref: os.yml
     policyServerId:
       type: string
-      description: The policy server ID for that node. By default, "root"
+      description: The ID of an existing policy server for that node, with its exact case. By default, "root"
       example: "root"
     machineType:
       type: string

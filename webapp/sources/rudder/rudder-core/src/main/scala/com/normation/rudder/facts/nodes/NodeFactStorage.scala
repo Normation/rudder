@@ -54,12 +54,17 @@ import com.normation.ldap.sdk.LDAPEntry
 import com.normation.ldap.sdk.One
 import com.normation.ldap.sdk.RwLDAPConnection
 import com.normation.ldap.sdk.StreamedSearchResult
+import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.NodeDit
+import com.normation.rudder.domain.RudderLDAPConstants.A_STATE
+import com.normation.rudder.domain.RudderLDAPConstants.OC_POLICY_SERVER_NODE
 import com.normation.rudder.domain.logger.NodeLogger
 import com.normation.rudder.domain.logger.NodeLoggerPure
 import com.normation.rudder.domain.nodes.MachineInfo
 import com.normation.rudder.domain.nodes.NodeInfo
+import com.normation.rudder.domain.nodes.NodeState
 import com.normation.rudder.domain.properties.NodeProperty
+import com.normation.rudder.facts.nodes.LdapNodeFactStorage.StoredNodeId
 import com.normation.rudder.facts.nodes.LdapNodeFactStorage.needsSoftware
 import com.normation.rudder.git.GitItemRepository
 import com.normation.rudder.git.GitRepositoryProvider
@@ -71,6 +76,9 @@ import com.normation.utils.StringUuidGenerator
 import com.normation.zio.*
 import com.softwaremill.quicklens.*
 import com.unboundid.ldap.sdk.DN
+import com.unboundid.ldap.sdk.Modification
+import com.unboundid.ldap.sdk.ModificationType
+import com.unboundid.ldap.sdk.RDN
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import org.eclipse.jgit.lib.PersonIdent
@@ -325,6 +333,7 @@ trait NodeFactStorage {
   /*
    * Load every pending/accepted nodes in one go. Used to CodeNodeFactRepository cache initialization.
    * This method imposes SelectFacts = SelectFacts.none given we want to optimize for the startup scenario.
+   * It is only for boot: an implementation can change the state of nodes with inconsistent data, or fail to stop the boot.
    */
   def loadAllCoreNodeFacts(): IOResult[AllCoreNodeFacts] = {
     // give a default implementation that matched node-by-node pre-9.1.5 behavior, so that all
@@ -646,6 +655,9 @@ class GitNodeFactStorageImpl(
 
 object LdapNodeFactStorage {
 
+  // ID of a node with the case used in the DN of one of its LDAP entries
+  final private case class StoredNodeId(id: NodeId, dn: DN)
+
   // name of the property that turns the bulk loading for cold start off
   val bulkLoadAtBootProperty = "rudder.facts.bulkLoadAtBoot"
 
@@ -714,6 +726,41 @@ class LdapNodeFactStorage(
     bulkLoadAtBoot:          Boolean = true
 ) extends NodeFactStorage {
 
+  /*
+   * Save the settings entry of a node, then do the other writes.
+   * A relay is stored with another structural object class than a simple node. LDAP refuses to change it on an existing entry,
+   * and `con.save` keeps the classes that are already there. So when it changes, the entry is replaced, and the previous one is
+   * put back if any of these writes fails.
+   * The LDAP server sets the creation date of an entry, which is the acceptance date of the node: Rudder reads the new one at
+   * its next start.
+   */
+  private def saveSettings(con: RwLDAPConnection, entry: LDAPEntry)(otherWrites: IOResult[Unit]): IOResult[Unit] = {
+    def isRelay(e: LDAPEntry): Boolean = e.isA(OC_POLICY_SERVER_NODE)
+
+    val write = con.save(entry).chainError(s"Cannot save entry '${entry.dn}' in LDAP") *> otherWrites
+
+    def replace(old: LDAPEntry): IOResult[Unit] = {
+      // as for other saves, attributes that are not in the new entry are kept
+      old.attributes.filterNot(a => entry.hasAttribute(a.getName)).foreach(entry.mergeAttribute)
+
+      val delete  = con.delete(entry.dn, recurse = false)
+      val restore = (delete *> con.save(old)).catchAll(err =>
+        NodeLoggerPure.error(s"Entry '${entry.dn}' could not be put back in LDAP, check that it still exists: ${err.fullMsg}")
+      )
+
+      NodeLoggerPure.debug(s"Replace LDAP entry '${entry.dn}': the kind of the node changes") *>
+      (delete *> write).tapError(_ => restore).uninterruptible
+    }
+
+    for {
+      existing <- con.get(entry.dn)
+      _        <- existing.filter(isRelay(_) != isRelay(entry)) match {
+                    case Some(old) => replace(old)
+                    case None      => write
+                  }
+    } yield ()
+  }
+
   // for save, we always store the full node. Since we don't know how to restrict attributes to save
   // for the inventory part (node part is always complete), we do retrieve then merge, avoiding software if possible
   override def save(nodeFact: NodeFact)(implicit
@@ -762,9 +809,6 @@ class LdapNodeFactStorage(
                         nf.modify(_.software).setToIfDefined(optSoft)
                       }
                     )
-      _          <- con
-                      .save(nodeMapper.nodeToEntry(nodeFact.toNode))
-                      .chainError(s"Cannot save node with id '${nodeFact.id.value}' in LDAP")
       // here, we have two cases:
       // if there is attrs that needInventory or software, then we save everything.
       // else if there is no attrs needing anything from inventory, we save only things that can be user changed
@@ -775,11 +819,13 @@ class LdapNodeFactStorage(
                       .toFullInventory
                       .modify(_.node.softwareIds)
                       .setToIfDefined(newSoftIds)
-      _          <- if (attrs == SelectFacts.none) {
-                      fullInventoryRepository.saveUserSetAttributes(inv.node)
-                    } else {
-                      fullInventoryRepository.save(inv)
-                    }
+      _          <- saveSettings(con, nodeMapper.nodeToEntry(nodeFact.toNode)) {
+                      if (attrs == SelectFacts.none) {
+                        fullInventoryRepository.saveUserSetAttributes(inv.node).unit
+                      } else {
+                        fullInventoryRepository.save(inv).unit
+                      }
+                    }.chainError(s"Cannot save node with id '${nodeFact.id.value}' in LDAP")
     } yield {
       optOld match {
         case Some(old) =>
@@ -887,7 +933,11 @@ class LdapNodeFactStorage(
         optInvS.map {
           case (inv, _) =>
             val info       = NodeInfo(
-              node.modify(_.properties).using(p => inv.node.customProperties.map(NodeProperty.fromInventory(_)) ::: p),
+              node
+                .modify(_.id)
+                .setTo(inv.node.main.id)
+                .modify(_.properties)
+                .using(p => inv.node.customProperties.map(NodeProperty.fromInventory(_)) ::: p),
               inv.node.main.hostname,
               inv.machine.map(m => MachineInfo(m.id, m.machineType, m.systemSerialNumber, m.manufacturer)),
               inv.node.main.osDetails,
@@ -1004,12 +1054,84 @@ class LdapNodeFactStorage(
   }
 
   /*
+   * Entries of the same node are in several branches, so LDAP can hold ID that differ only by case. New ones are refused
+   * (see CoreNodeFactRepository#refuseCaseVariant), existing ones mean that a second system may have used the ID of a node.
+   * An administrator needs to check which system is legitimate:
+   * - for root, Rudder does not start;
+   * - for other nodes, both the pending and the accepted ones become `ignored`. Their settings are in the same LDAP entry.
+   */
+  override def loadAllCoreNodeFacts(): IOResult[AllCoreNodeFacts] = {
+    for {
+      settings  <- getStoredIds(nodeDit.NODES.dn)
+      pending   <- getStoredIds(inventoryDitService.getDit(PendingInventory).NODES.dn)
+      accepted  <- getStoredIds(inventoryDitService.getDit(AcceptedInventory).NODES.dn)
+      duplicates = (settings ++ pending ++ accepted).groupBy(_.id.ldapKey).values.filter(_.distinctBy(_.id).sizeIs > 1).toList
+      _         <- ZIO.foreachDiscard(duplicates)(failOnRootDuplicate)
+      _         <- ignoreNodes(settings.filter(x => duplicates.exists(_.contains(x))))
+      facts     <- loadFacts()
+      _         <- ZIO.foreachDiscard(duplicates)(logDuplicate(facts, _))
+    } yield facts
+  }
+
+  private def getStoredIds(baseDN: DN): IOResult[List[StoredNodeId]] = {
+    getNodeIds(baseDN).map(_.map(id => StoredNodeId(id, new DN(new RDN(A_NODE_UUID, id.value), baseDN))).toList)
+  }
+
+  private def failOnRootDuplicate(entries: List[StoredNodeId]): IOResult[Unit] = {
+    val duplicates = entries.filter(_.id.isCaseVariantOf(Constants.ROOT_POLICY_SERVER_ID))
+    ZIO
+      .when(duplicates.nonEmpty) {
+        val msg = {
+          s"Security: Rudder can't start because LDAP holds a node whose ID differs only by case from the one of Rudder server, " +
+          s"'${Constants.ROOT_POLICY_SERVER_ID.value}'. Another system may have tried to use its ID. Check which system sent that " +
+          s"inventory, remove these entries with their children from LDAP, then start Rudder again: ${showDns(duplicates)}"
+        }
+        NodeLoggerPure.Security.error(msg) *> Inconsistency(msg).fail
+      }
+      .unit
+  }
+
+  private def ignoreNodes(settings: List[StoredNodeId]): IOResult[Unit] = {
+    ZIO
+      .foreachDiscard(settings) { x =>
+        val ignored = new Modification(ModificationType.REPLACE, A_STATE, NodeState.Ignored.name)
+        ldap
+          .flatMap(con => nodeLibMutex.writeLock(con.modify(x.dn, ignored)))
+          .chainError(s"Error when setting state '${NodeState.Ignored.name}' on node '${x.id.value}'")
+      }
+  }
+
+  private def logDuplicate(facts: AllCoreNodeFacts, entries: List[StoredNodeId]): UIO[Unit] = {
+    val ids        = entries.map(_.id).distinct
+    val accepted   = ids.flatMap(facts.accepted.get)
+    val pending    = ids.flatMap(facts.pending.get)
+    // without an accepted node, nothing prevents the acceptation of the pending one
+    val blocked    = if (accepted.isEmpty) Nil else pending.map(n => s" Pending node '${n.id.value}' can't be accepted.")
+    val relay      = accepted.filter(_.rudderSettings.isPolicyServer).map { n =>
+      s" Node '${n.id.value}' is a relay: nodes behind it get no new policies, and policy generation ends in error, until this " +
+      s"is resolved."
+    }
+    val resolution = (accepted ++ pending).headOption match {
+      case Some(n) => s"delete node '${n.id.value}' in Rudder, which removes all these entries, and accept it again"
+      case None    => s"remove these entries with their children from LDAP, since Rudder can't load the node"
+    }
+
+    NodeLoggerPure.Security.error(
+      s"Security: LDAP holds node IDs that differ only by case: ${ids.map(x => s"'${x.value}'").mkString(", ")}. Another system " +
+      s"may have used the ID of a node. Their state is now '${NodeState.Ignored.name}'." +
+      s"${blocked.mkString}${relay.mkString} Check which system is legitimate, then ${resolution}. Entries: ${showDns(entries)}"
+    )
+  }
+
+  private def showDns(entries: List[StoredNodeId]): String = entries.map(x => s"'${x.dn.toString}'").mkString(", ")
+
+  /*
    * Bulk load with streaming ldap search.
    * It can be disabled with `bulkLoadAtBootProperty` set to false.
    * We only do 3 search (nodes and pending/accepted inventories) and create map of NodeId -> Entry, then
    * merge them as usual.
    */
-  override def loadAllCoreNodeFacts(): IOResult[AllCoreNodeFacts] = {
+  private def loadFacts(): IOResult[AllCoreNodeFacts] = {
     if (bulkLoadAtBoot) {
       // take the read lock since inventories can come, and we want to keep consistency and only proceed them after
       // initial cache init step
@@ -1055,7 +1177,7 @@ class LdapNodeFactStorage(
                                .mkString(", ")}"
                          )
                        }
-      rudderNodes    = rudderEntries.results.toMap
+      rudderNodes    = rudderEntries.results.map { case (id, e) => (id.ldapKey, e) }.toMap
 
       accepted <- loadInventories(con, AcceptedInventory, rudderNodes, inventoryAttrs)
       pending  <- loadInventories(con, PendingInventory, rudderNodes, inventoryAttrs)
@@ -1069,7 +1191,7 @@ class LdapNodeFactStorage(
   private def loadInventories(
       con:            RwLDAPConnection,
       status:         InventoryStatus,
-      rudderNodes:    Map[NodeId, LDAPEntry],
+      rudderNodes:    Map[String, LDAPEntry], // by NodeId#ldapKey
       inventoryAttrs: Seq[String]
   ): IOResult[Map[NodeId, CoreNodeFact]] = {
     val dit = inventoryDitService.getDit(status)
@@ -1104,7 +1226,7 @@ class LdapNodeFactStorage(
       facts <- ZIO.foreach(inventoryEntries.results) { inventoryEntry =>
                  val optFact = for {
                    id         <- inventoryEntry(A_NODE_UUID).map(NodeId(_))
-                   rudderNode <- rudderNodes.get(id)
+                   rudderNode <- rudderNodes.get(id.ldapKey)
                  } yield (id, rudderNode)
 
                  optFact match {

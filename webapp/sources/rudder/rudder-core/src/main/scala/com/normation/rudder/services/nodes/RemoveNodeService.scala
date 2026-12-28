@@ -155,10 +155,6 @@ trait RemoveNodeBackend {
 
   // the abstract method that actually commit in backend repo the deletion from accepted nodes
   def commitDeleteAccepted(nodeInfo: CoreNodeFact)(implicit cc: ChangeContext): IOResult[Unit]
-
-  // the abstract method that actually commit in backend repo the deletion from accepted nodes
-  def commitPurgeRemoved(nodeId: NodeId)(implicit cc: ChangeContext): IOResult[Unit]
-
 }
 
 class FactRemoveNodeBackend(backend: NodeFactRepository) extends RemoveNodeBackend {
@@ -173,10 +169,6 @@ class FactRemoveNodeBackend(backend: NodeFactRepository) extends RemoveNodeBacke
 
   override def commitDeleteAccepted(nodeInfo: CoreNodeFact)(implicit cc: ChangeContext): IOResult[Unit] = {
     backend.delete(nodeInfo.id).unit
-  }
-
-  override def commitPurgeRemoved(nodeId: NodeId)(implicit cc: ChangeContext): IOResult[Unit] = {
-    backend.delete(nodeId).unit
   }
 }
 
@@ -234,6 +226,9 @@ class RemoveNodeServiceImpl(
                               }
                        } yield r).catchAll(err => Error(err).succeed)
                      } else Success.succeed
+          // An unknown node can still have entries in the storage, and clean-up actions run for it too.
+          // The repository decides if that ID can be deleted.
+          _       <- ZIO.when(status.contains(RemovedInventory))(nodeFactRepo.delete(nodeId))
           // if any of the previous cases were in error, we want to stop here
           res     <- DeletionResult.resolve(res1 :: res2 :: Nil)
           // in all cases, run postNodeDeletionAction
@@ -287,17 +282,6 @@ class RemoveNodeServiceImpl(
                      }
                  }
     } yield res
-  }
-
-  // delete a node for which we only have the inventory, so it's either deleted, or in accepted but somehow broken.
-  def deleteDeletedNode(nodeId: NodeId, mode: DeleteMode)(implicit cc: ChangeContext): IOResult[DeletionResult] = {
-    // if mode is move, done
-    if (mode == DeleteMode.MoveToRemoved) {
-      Success.succeed
-    } else { // erase
-      NodeLoggerPure.Delete.debug(s"-> erase '${nodeId.value}' from removed nodes") *>
-      backend.commitPurgeRemoved(nodeId).map(_ => Success)
-    }
   }
 
   // HOOKS //

@@ -761,7 +761,11 @@ class NodeApiService(
 
     for {
       _         <- NodeLoggerPure.debug(s"Create node API: validate node template for '${nodeDetails.id}''")
-      validated <- toCreationError(Validation.toNodeTemplate(nodeDetails))
+      // system context: the user may not see the policy server because of tenants, and nothing but its ID is reported
+      servers   <- nodeFactRepository
+                     .getPolicyServers()(using QueryContext.systemQC)
+                     .mapError(err => CreationError.OnSaveInventory(s"Error when getting policy servers: ${err.fullMsg}"))
+      validated <- toCreationError(Validation.toNodeTemplate(nodeDetails, servers))
       _         <- checkUuid(validated.inventory.node.main.id)
       _         <- NodeLoggerPure.debug(s"Create node API: saving inventory for node ${validated.inventory.node.main.id}")
       created   <- saveInventory(validated.inventory)

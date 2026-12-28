@@ -40,6 +40,7 @@ package com.normation.inventory.domain
 import com.normation.errors.Inconsistency
 import com.normation.errors.IOResult
 import java.security.MessageDigest
+import java.util.Locale
 import scala.util.matching.Regex
 import zio.syntax.ToZio
 
@@ -49,6 +50,17 @@ trait Uuid extends Any {
 
 // TODO: migration-scala3 - bug: https://github.com/lampepfl/dotty/issues/16467
 final case class NodeId(val value: String) extends AnyVal with Uuid
+
+object NodeId {
+  extension (self: NodeId) {
+    // the same for all the ID that LDAP does not distinguish
+    def ldapKey: String = self.value.toLowerCase(Locale.ROOT)
+
+    // Agents, relayd and Apache compare node ID exactly, LDAP ignores case. So the ID keeps the case of its first
+    // registration everywhere, and an ID that differs only by case from a known one is refused.
+    def isCaseVariantOf(other: NodeId): Boolean = self.value != other.value && self.ldapKey == other.ldapKey
+  }
+}
 
 final case class MachineUuid(val value: String) extends AnyVal with Uuid
 

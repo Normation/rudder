@@ -252,6 +252,10 @@ class FactListNewNodes(backend: NodeFactRepository) extends ListNewNode {
   }
 }
 
+/*
+ * A clean-up step that runs when a pending node is refused. The node is already deleted from the repository,
+ * so a step only uses the data it receives.
+ */
 trait UnitRefuseInventory {
 
   def name: String
@@ -307,8 +311,9 @@ class ComposedNewNodeManager[A](
         nodeFactRepo
           .get(id)(using cc.toQC, SelectNodeStatus.Pending)
           .notOptional(s"Node with id '${id.value}' was not found in pending nodes")
-      _   <- refuseOne(cnf)
+      // the repository decides if the node can be deleted, so it comes before the other changes
       _   <- nodeFactRepo.delete(id)
+      _   <- refuseOne(cnf)
     } yield cnf
   }
 
