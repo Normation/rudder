@@ -209,8 +209,9 @@ class RuleValServiceImpl(
     // Tenant boundary: the tenants on a rule direct which objects and nodes it actually reaches.
     val ruleReach = TenantReach.of(rule.security)
 
-    // (d) target-level filter: drop simple targets the rule can't see - foreign groups, and admin-only
-    // special targets (AllTarget, etc: security `None`) which must not be usable by a tenant-scoped rule.
+    // (d) target-level filter: drop simple targets the rule can't see (groups of other tenants, untagged targets).
+    // The special targets (AllTarget, etc) are `open-ro`, so a tenant rule keeps them and the node-level filter
+    // below limits them to the nodes of its tenants.
     // Composite targets (union/intersection/exclusion) are not in `allTargets`; they pass through and are
     // contained by the node-level filter below.
     val scopedTargets = rule.targets.filter(t => groupLib.allTargets.get(t).forall(info => ruleReach.reaches(info.security)))
