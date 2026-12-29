@@ -85,7 +85,7 @@ impl PolicyParams {
     }
 
     pub fn config_id(&self) -> Result<Option<&str>> {
-        self.string("RUDDER_NODE_CONFIG_ID")
+        self.node_config_id()
     }
 
     pub fn run_interval(&self) -> Result<Option<i64>> {
