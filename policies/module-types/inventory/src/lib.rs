@@ -13,6 +13,7 @@ pub mod bios;
 pub mod cli;
 pub mod cpu;
 pub mod drives;
+pub mod environment;
 pub mod hardware;
 pub mod os;
 pub mod packages;
@@ -20,7 +21,7 @@ pub mod rudder;
 pub mod users;
 pub mod util;
 
-use std::{env, fs, process::ExitCode};
+use std::{fs, process::ExitCode};
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -36,11 +37,12 @@ use crate::{
     cli::Cli,
     cpu::Cpu,
     drives::Drive,
+    environment::EnvironmentVariable,
     hardware::Hardware,
     os::OperatingSystem,
     rudder::Rudder,
     users::User,
-    util::{fqdn, hostname},
+    util::{clean_environment, fqdn, hostname},
 };
 
 /// Collects an inventory, as the command line asks for.
@@ -70,12 +72,9 @@ pub fn entry() -> ExitCode {
 }
 
 pub fn run(cli: &Cli) -> Result<()> {
-    // Commands are parsed by us, so we need their output in a language we know. This has to
-    // happen before we run any of them.
-    // SAFETY: The module is single-threaded.
-    unsafe {
-        env::set_var("LANG", "C");
-    }
+    // This has to happen before we run any command.
+    // SAFETY: The module is single-threaded at this point.
+    unsafe { clean_environment()? };
 
     let inventory = InventoryRequest::new()?;
     let mut out = String::new();
@@ -158,13 +157,8 @@ impl Inventory {
         let bios = Bios::inventory();
         let vm_system = VmSystem::of(bios.as_ref());
 
-        let env: Vec<EnvironmentVariable> = env::vars()
-            .map(|(key, value)| EnvironmentVariable { key, value })
-            .collect();
-        debug!("Found {} environment variables", env.len());
-
         Ok(Self {
-            env,
+            env: environment::inventory(),
             agent: format!("{}_v{}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")),
             operating_system: OperatingSystem::inventory(&os_release, fqdn.clone())?,
             users: users::inventory(&users_src),
@@ -176,14 +170,6 @@ impl Inventory {
             access_log: AccessLog::new(),
         })
     }
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "UPPERCASE")]
-pub struct EnvironmentVariable {
-    key: String,
-    #[serde(rename = "VAL")]
-    value: String,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
