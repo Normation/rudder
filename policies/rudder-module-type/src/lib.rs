@@ -468,24 +468,25 @@ pub mod encoding {
 /// We could use <https://crates.io/crates/atomic-write-file> for more advanced use-cases
 /// (larger files, std-like interface, etc.), but this is enough for our current needs.
 pub mod atomic_file_write {
-    use std::fs;
     use std::fs::OpenOptions;
     use std::io::Write;
     use std::path::Path;
-    use std::path::PathBuf;
+    #[cfg(unix)]
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 
     pub fn atomic_write(dst: &Path, content: &[u8]) -> Result<(), std::io::Error> {
-        // Write to a temporary file first
-        let mut tmp_path = PathBuf::from(dst);
-        tmp_path.set_extension("rudder_tmp");
-        {
-            let mut tmp_file = fs::File::create(&tmp_path)?;
-            tmp_file.write_all(content)?;
-            tmp_file.sync_all()?;
-        }
+        let mut builder = tempfile::Builder::new();
+        builder.suffix(".rudder_tmp");
+        // Match File::create's creation mode, subject to the process umask.
+        #[cfg(unix)]
+        builder.permissions(Permissions::from_mode(0o666));
+
+        let mut tmp_file = builder.tempfile_in(dst.parent().unwrap_or(Path::new(".")))?;
+        tmp_file.write_all(content)?;
+        tmp_file.as_file().sync_all()?;
 
         // Rename the temporary file to the destination
-        fs::rename(&tmp_path, dst)?;
+        tmp_file.persist(dst)?;
 
         // Ensure the directory entry is flushed to disk
         if let Some(parent) = dst.parent() {
@@ -509,6 +510,52 @@ pub mod atomic_file_write {
             atomic_write(&file_path, content).unwrap();
             let read_content = fs::read(&file_path).unwrap();
             assert_eq!(read_content, content);
+        }
+
+        #[test]
+        fn it_does_not_reuse_a_planted_temporary_file() {
+            let dir = tempfile::tempdir().unwrap();
+            let planted = dir.path().join("conf.rudder_tmp");
+            fs::write(&planted, "planted").unwrap();
+
+            atomic_write(&dir.path().join("conf.ini"), b"content").unwrap();
+
+            assert_eq!(fs::read(&planted).unwrap(), b"planted");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn it_does_not_write_through_a_planted_symlink() {
+            let dir = tempfile::tempdir().unwrap();
+            let victim = dir.path().join("victim");
+            fs::write(&victim, "precious").unwrap();
+            std::os::unix::fs::symlink(&victim, dir.path().join("conf.rudder_tmp")).unwrap();
+            let dst = dir.path().join("conf.ini");
+
+            atomic_write(&dst, b"content").unwrap();
+
+            assert_eq!(fs::read(&victim).unwrap(), b"precious");
+            assert!(fs::symlink_metadata(&dst).unwrap().is_file());
+            assert_eq!(fs::read(&dst).unwrap(), b"content");
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn replacement_uses_file_creation_permissions() {
+            let dir = tempfile::tempdir().unwrap();
+            let reference = dir.path().join("reference");
+            let expected = fs::File::create(reference)
+                .unwrap()
+                .metadata()
+                .unwrap()
+                .permissions();
+            let dst = dir.path().join("conf.ini");
+            fs::write(&dst, "old").unwrap();
+            fs::set_permissions(&dst, Permissions::from_mode(0o700)).unwrap();
+
+            atomic_write(&dst, b"content").unwrap();
+
+            assert_eq!(fs::metadata(dst).unwrap().permissions(), expected);
         }
     }
 }
