@@ -10,6 +10,7 @@ use std::{
     fmt::{self, Display},
     fs::File,
     io::Read,
+    mem,
     path::Path,
     str::FromStr,
 };
@@ -170,16 +171,45 @@ impl TryFrom<(RunInfo, &str)> for RunLog {
     }
 }
 
+/// Drops the reports which are not from the given node.
+///
+/// The run log is signed by the node, but report messages can contain arbitrary text, including
+/// text that looks like a report. This must not make us lose the actual reports.
+///
+/// Log lines have no node id and are only attached to the report that follows them, so they are
+/// kept and moved to the next report of the node, or to the last one if there is none.
+fn only_from_node(node_id: &str, raw_reports: Vec<RawReport>) -> Vec<RawReport> {
+    let mut kept: Vec<RawReport> = Vec::with_capacity(raw_reports.len());
+    let mut pending_logs = vec![];
+
+    for mut raw_report in raw_reports {
+        pending_logs.append(&mut raw_report.logs);
+        if raw_report.report.node_id == node_id {
+            raw_report.logs = mem::take(&mut pending_logs);
+            kept.push(raw_report);
+        } else {
+            error!(
+                "Wrong node id, should be {}, dropping report {:#?}",
+                node_id, raw_report.report
+            );
+        }
+    }
+    if let Some(last) = kept.last_mut() {
+        last.logs.append(&mut pending_logs);
+    }
+    kept
+}
+
 impl TryFrom<(RunInfo, Vec<RawReport>)> for RunLog {
     type Error = Error;
 
     fn try_from(raw_reports: (RunInfo, Vec<RawReport>)) -> Result<Self, Self::Error> {
-        let reports: Vec<Report> = raw_reports
-            .1
+        let info = raw_reports.0;
+        // Before anything else, as the first report is used as reference for the run
+        let reports: Vec<Report> = only_from_node(&info.node_id, raw_reports.1)
             .into_iter()
             .flat_map(RawReport::into_reports)
             .collect();
-        let info = raw_reports.0;
         let timestamp = reports
             .first()
             .ok_or(RudderError::InconsistentRunlog)?
@@ -199,14 +229,6 @@ impl TryFrom<(RunInfo, Vec<RawReport>)> for RunLog {
         }
 
         for report in &reports {
-            if info.node_id != report.node_id {
-                error!(
-                    "Wrong node id in report {:#?}, got {} but should be {}",
-                    report, report.node_id, info.node_id
-                );
-                let e: Error = RudderError::InconsistentRunlog.into();
-                return Err(e);
-            }
             if timestamp != report.start_datetime {
                 warn!(
                     "Wrong execution timestamp in report {:#?}, got {} but should be {}",
@@ -252,10 +274,69 @@ mod tests {
 
     #[test]
     fn it_detect_invalid_node_in_runlog() {
-        assert!(
-            RunLog::new("2018-08-24T15:55:01+00:00@e745a140-40bc-4b86-b6dc-084488fc906c.log")
-                .is_err()
+        // All the reports are from another node
+        let error = RunLog::new(
+            "tests/files/runlogs/2018-08-24T15_55_01+00_00@e745a140-40bc-4b86-b6dc-084488fc906c.log",
+        )
+        .unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<RudderError>(),
+            Some(RudderError::InconsistentRunlog)
+        ));
+    }
+
+    const START: &str = "2018-08-24T15:55:01+00:00 R: @@Common@@control@@rudder@@run@@0@@start@@config@@2018-08-24 15:55:01+00:00##root@#Start execution\n";
+    const RESULT: &str = "2018-08-24T15:55:02+00:00 R: @@Common@@result_error@@rule@@directive@@0@@File@@/etc/file@@2018-08-24 15:55:01+00:00##root@#Wrong content\n";
+    const LOG: &str = "2018-08-24T15:55:02+00:00    error: Could not edit file\n";
+    const OTHER_NODE: &str = "2018-08-24T15:55:02+00:00 R: @@Common@@control@@rudder@@run@@0@@start@@other@@2017-08-24 15:55:01+00:00##other@#Text\n";
+
+    fn parse(lines: &[&str]) -> Result<RunLog, Error> {
+        let info = RunInfo::from_str("2018-08-24T15:55:01+00:00@root.log").unwrap();
+        RunLog::try_from((info, lines.concat().as_str()))
+    }
+
+    #[test]
+    fn it_only_drops_reports_from_other_nodes() {
+        let expected = parse(&[START, RESULT]).unwrap();
+        assert_eq!(expected.reports.len(), 2);
+
+        for lines in [
+            // Including in first position, used for the config id and the run timestamp
+            [OTHER_NODE, START, RESULT],
+            [START, OTHER_NODE, RESULT],
+            [START, RESULT, OTHER_NODE],
+        ] {
+            assert_eq!(parse(&lines).unwrap(), expected);
+        }
+
+        assert!(parse(&[OTHER_NODE]).is_err());
+    }
+
+    #[test]
+    fn it_keeps_logs_preceding_dropped_reports() {
+        // Same result as without the dropped report
+        assert_eq!(
+            parse(&[START, LOG, OTHER_NODE, LOG, RESULT]).unwrap(),
+            parse(&[START, LOG, LOG, RESULT]).unwrap()
         );
+        // No following report, use the previous one
+        assert_eq!(
+            parse(&[START, RESULT, LOG, OTHER_NODE]).unwrap(),
+            parse(&[START, LOG, RESULT]).unwrap()
+        );
+    }
+
+    #[test]
+    fn it_does_not_read_a_node_id_over_several_lines() {
+        for end in ["\n", "\r\n", "\r"] {
+            let truncated = format!(
+                "2018-08-24T15:55:02+00:00 R: @@Common@@result_success@@rule@@directive@@0@@File@@None@@2018-08-24 15:55:01+00:00##root{end}"
+            );
+            assert_eq!(
+                parse(&[START, &truncated, RESULT]).unwrap(),
+                parse(&[START, RESULT]).unwrap()
+            );
+        }
     }
 
     #[test]
