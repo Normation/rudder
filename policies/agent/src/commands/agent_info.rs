@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
 use crate::{AgentState, CFExecdData, NextRun, Output, OutputArgs};
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use chrono::{DateTime, Local, SecondsFormat};
 use clap::Args;
 use std::fmt;
 use std::process::ExitCode;
-use std::str::FromStr;
-use tracing::warn;
+use tracing::{debug, warn};
 
 #[derive(Args, Debug)]
 pub struct InfoArgs {
@@ -22,11 +21,11 @@ fn show<T: fmt::Display>(v: Option<T>) -> String {
     }
 }
 
-fn format_date(dt: Option<DateTime<Local>>) -> String {
+fn format_date(dt: Option<DateTime<Local>>, now: DateTime<Local>) -> String {
     match dt {
         None => "".to_string(),
         Some(x) => {
-            let secs = (x - Local::now()).num_seconds();
+            let secs = (x - now).num_seconds();
             let abs = secs.abs();
             let (h, m, s) = (abs / 3600, abs % 3600 / 60, abs % 60);
             let date = x.to_rfc3339_opts(SecondsFormat::Secs, false);
@@ -40,6 +39,21 @@ fn format_date(dt: Option<DateTime<Local>>) -> String {
     }
 }
 
+fn next_runs(state: &AgentState, now: DateTime<Local>) -> Result<NextRun> {
+    if state.disable().is_set() {
+        return Ok(NextRun::default());
+    }
+    let Some(path) = &state.paths.cf_execd_data else {
+        return Ok(NextRun::default());
+    };
+    let content = match std::fs::read_to_string(path) {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(NextRun::default()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    content.parse::<CFExecdData>()?.next_runs(now)
+}
+
 /// For rudder.json values: `None` when the file is missing, otherwise the
 /// accessor's result. A malformed value is displayed, not fatal.
 fn show_param<T: fmt::Display>(v: Option<Result<Option<T>>>) -> String {
@@ -51,7 +65,8 @@ fn show_param<T: fmt::Display>(v: Option<Result<Option<T>>>) -> String {
 }
 
 pub fn run(state: &AgentState, options: &InfoArgs) -> Result<ExitCode, anyhow::Error> {
-    let out = Output::new(options.output);
+    let out = Output::new(&options.output);
+    let now = Local::now();
     let policy_params = state.policy_params().load()?;
     if policy_params.is_none() {
         warn!("The policy parameters seems empty. Please run `rudder agent update`");
@@ -85,36 +100,29 @@ pub fn run(state: &AgentState, options: &InfoArgs) -> Result<ExitCode, anyhow::E
     let run_interval = show_param(params.map(|x| x.run_interval()));
 
     // Compute next runs
-    let next_runs = match state
-        .paths
-        .cf_execd_data
-        .as_ref()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-    {
-        Some(x) => CFExecdData::from_str(&x)?.next_runs(Local::now())?,
-        None => NextRun {
-            agent: None,
-            inventory: None,
-        },
-    };
+    let next_runs = next_runs(state, now).unwrap_or_else(|e| {
+        debug!("Could not compute next runs: {e:#}");
+        NextRun::default()
+    });
 
-    let next_run = format_date(next_runs.agent);
-    let next_inventory = format_date(next_runs.inventory);
+    let next_run = format_date(next_runs.agent, now);
+    let next_inventory = format_date(next_runs.inventory, now);
 
-    let force_audit = if let Some(x) = state.force_audit() {
-        !x.is_set()
-    } else {
-        false
+    let force_audit = match state.force_audit() {
+        Some(x) if x.is_set() => x.since().map_or("yes".into(), |d| {
+            format!("since {}", format_date(Some(d.into()), now))
+        }),
+        _ => "no".to_string(),
     };
     let config_id = show_param(params.map(|x| x.node_config_id()));
 
     let last_update = std::fs::metadata(&state.paths.last_update_flag)
         .and_then(|m| m.modified())
-        .map(|t| format_date(Some(t.into())))
+        .map(|t| format_date(Some(t.into()), now))
         .unwrap_or_else(|_| "Not updated yet".to_string());
     let last_inventory = std::fs::metadata(&state.paths.last_inventory_flag)
         .and_then(|m| m.modified())
-        .map(|t| format_date(Some(t.into())))
+        .map(|t| format_date(Some(t.into()), now))
         .unwrap_or_else(|_| "Not sent yet".to_string());
 
     let result = format!(

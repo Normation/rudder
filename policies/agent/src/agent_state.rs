@@ -149,6 +149,7 @@ impl AgentState {
         FlagFile(self.paths.disable_agent.clone())
     }
 
+    // Option<FlagFile> as the feature is not supported on Windows yet
     pub fn force_audit(&self) -> Option<FlagFile> {
         self.paths.force_audit.clone().map(FlagFile)
     }

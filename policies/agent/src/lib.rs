@@ -113,23 +113,23 @@ pub enum AgentAction {
 
     /// Force rudder-agent to run in audit mode
     #[command(name = "set-force-audit", disable_help_flag = true)]
-    SetForceAudit(legacy::LegacyArgs),
+    SetForceAudit(OutputArgs),
 
     /// Start the agent
     #[command(disable_help_flag = true)]
-    Start(legacy::LegacyArgs),
+    Start(OutputArgs),
 
     /// Stop the agent
     #[command(disable_help_flag = true)]
-    Stop(legacy::LegacyArgs),
+    Stop(agent_stop::StopArgs),
 
-    /// Show the agent status
-    #[command(disable_help_flag = true)]
-    Status(legacy::LegacyArgs),
+    /// Show the agent services statuses
+    #[command(disable_help_flag = true, hide = true)]
+    Status(OutputArgs),
 
     /// Allow agent to run in enforce mode (default)
     #[command(name = "unset-force-audit", disable_help_flag = true)]
-    UnsetForceAudit(legacy::LegacyArgs),
+    UnsetForceAudit(OutputArgs),
 
     /// Update policies on agent
     #[command(disable_help_flag = true)]
@@ -137,7 +137,7 @@ pub enum AgentAction {
 
     /// Get the agent version
     #[command(disable_help_flag = true)]
-    Version(legacy::LegacyArgs),
+    Version(OutputArgs),
 }
 
 // List of actions that require the agent to be enabled
@@ -157,7 +157,7 @@ pub fn run() -> Result<ExitCode> {
 
     match cli.command {
         Commands::Client(x) => {
-            let out = Output::new(x.output);
+            let out = Output::new(&x.output);
             let spinner = out.spinner("Waiting for policy server response...");
             match rudder_client::call_curl(&state, &x) {
                 Ok(r) => {
@@ -284,46 +284,11 @@ pub fn run() -> Result<ExitCode> {
                     .collect();
                 legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
             }
-            AgentAction::SetForceAudit(args) => {
-                let args = ["agent", "set-force-audit"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
-            AgentAction::Start(args) => {
-                let args = ["agent", "start"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
-            AgentAction::Stop(args) => {
-                let args = ["agent", "stop"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
-            AgentAction::Status(args) => {
-                let args = ["agent", "status"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
-            AgentAction::UnsetForceAudit(args) => {
-                let args = ["agent", "unset-force-audit"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
+            AgentAction::SetForceAudit(args) => agent_set_force_audit::run(&state, &args),
+            AgentAction::Start(args) => agent_start::run(&state, &args),
+            AgentAction::Stop(args) => agent_stop::run(&state, &args),
+            AgentAction::Status(args) => agent_status::run(&state, &args),
+            AgentAction::UnsetForceAudit(args) => agent_unset_force_audit::run(&state, &args),
             AgentAction::Update(args) => {
                 let args = ["agent", "update"]
                     .into_iter()
@@ -332,14 +297,7 @@ pub fn run() -> Result<ExitCode> {
                     .collect();
                 legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
             }
-            AgentAction::Version(args) => {
-                let args = ["agent", "version"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
+            AgentAction::Version(args) => agent_version::run(&state, &args),
         },
         Commands::Legacy(args) => {
             legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
