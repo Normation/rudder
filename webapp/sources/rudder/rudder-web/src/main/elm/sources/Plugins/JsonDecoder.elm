@@ -1,4 +1,4 @@
-module Plugins.JsonDecoder exposing (decodeGetPluginMetadata)
+module Plugins.JsonDecoder exposing (decodeGetPluginMetadata, decodeGetPluginsInfo)
 
 import Json.Decode as D exposing (..)
 import Json.Decode.Extra exposing (datetime)
@@ -98,7 +98,8 @@ decodeLicenseInfo =
     D.succeed LicenseInfo
         |> required "licensee" string
         |> optional "allowedNodesNumber" (maybe int) Nothing
-        |> optional "supportedVersions" (maybe string) Nothing
+        |> required "minVersion" string
+        |> required "maxVersion" string
         |> required "startDate" datetime
         |> required "endDate" datetime
 

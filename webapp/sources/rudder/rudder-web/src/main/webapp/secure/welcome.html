@@ -32,7 +32,7 @@
                                                                     $(document).ready(function () {
                                                                         const main = document.getElementById("onboarding")
                                                                         const initValues = {
-                                                                            contextPath : "/rudder",
+                                                                            contextPath : contextPath,
                                                                             timeZone: localStorage.getItem('timeZone') ?? 'UTC'
                                                                         };
                                                                         const app  = Elm.Onboarding.init({node: main, flags: initValues});

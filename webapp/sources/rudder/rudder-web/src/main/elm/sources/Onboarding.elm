@@ -4,9 +4,10 @@ import Browser
 import Dict
 import Http exposing (Error(..))
 import Onboarding.ApiCalls exposing (getPluginInfos, getSetupDone, postAccountSettings, postSetupDone)
-import Onboarding.DataTypes exposing (AccountForm(..), AccountSettings, LicenseInfo(..), Model, Msg(..), PluginWithLicense, PluginsWithLicense(..), Tab(..))
+import Onboarding.DataTypes exposing (AccountForm(..), AccountSettings, ContextPath(..), LicenseInfo(..), Model, Msg(..), PluginWithLicense, PluginsWithLicense(..), Tab(..))
 import Onboarding.View exposing (view)
 import Plugins.PluginData exposing (LicenseGlobal, LicenseStatus(..), Plugin)
+import String.Extra
 import Time
 import TimeZone
 
@@ -54,32 +55,59 @@ pluginsRequiringLicense fullPluginsList =
             )
 
 
-updateAccountFormUsername : String -> AccountForm -> AccountForm
-updateAccountFormUsername username accountForm =
+formToAccountSettings : AccountForm -> AccountSettings
+formToAccountSettings accountForm =
     case accountForm of
         AccountFormEmpty ->
-            if username == "" then
-                AccountFormEmpty
+            { username = "", password = "" }
 
-            else
-                AccountFormValid { username = username, password = "" }
+        AccountFormInvalid accountSettings ->
+            accountSettings
 
         AccountFormValid accountSettings ->
-            AccountFormValid { accountSettings | username = username }
+            accountSettings
+
+        AccountFormSaving accountSettings ->
+            accountSettings
+
+
+accountSettingsToForm : AccountSettings -> AccountForm
+accountSettingsToForm ({ username, password } as settings) =
+    if String.Extra.isBlank username || String.Extra.isBlank password then
+        AccountFormInvalid settings
+
+    else
+        AccountFormValid settings
+
+
+updateAccountFormUsername : String -> AccountForm -> AccountForm
+updateAccountFormUsername username accountForm =
+    accountForm
+        |> formToAccountSettings
+        |> (\s -> { s | username = username })
+        |> accountSettingsToForm
 
 
 updateAccountFormPassword : String -> AccountForm -> AccountForm
 updateAccountFormPassword password accountForm =
-    case accountForm of
-        AccountFormEmpty ->
-            if password == "" then
-                AccountFormEmpty
+    accountForm
+        |> formToAccountSettings
+        |> (\s -> { s | password = password })
+        |> accountSettingsToForm
 
-            else
-                AccountFormValid { username = "", password = password }
 
-        AccountFormValid accountSettings ->
-            AccountFormValid { accountSettings | password = password }
+undoSavingFormState : Model -> Model
+undoSavingFormState model =
+    case model.currentTab of
+        ConfigureLicense accountForm ->
+            let
+                form =
+                    accountForm |> formToAccountSettings |> accountSettingsToForm
+            in
+            { model | currentTab = ConfigureLicense form }
+
+        _ ->
+            model
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -91,10 +119,13 @@ update msg model =
         GetSetupDone res ->
             case res of
                 Ok True ->
-                    ( model, getPluginInfos model GetPluginsInit )
+                    ( model, getPluginInfos model.contextPath GetPluginsInit )
 
-                _ ->
+                Ok False ->
                     ( { model | currentTab = Welcome }, Cmd.none )
+
+                Err err ->
+                    { model | currentTab = Welcome } |> processApiError "fetching value of rudder_setup_done setting" err
 
         GetPluginsInit (Ok pluginsWithLicense) ->
             case pluginsWithLicense of
@@ -104,11 +135,11 @@ update msg model =
                 PluginList licenseGlobal plugins ->
                     ( { model | currentTab = Success licenseGlobal (plugins |> pluginsRequiringLicense) }, Cmd.none )
 
-        GetPluginsInit (Err _) ->
-            ( { model | currentTab = Welcome }, Cmd.none )
+        GetPluginsInit (Err err) ->
+            { model | currentTab = Welcome } |> processApiError "fetching license and plugin settings" err
 
         SkipLicenseConfiguration ->
-            ( model, postSetupDone model SetupDoneNoLicense )
+            ( model, postSetupDone model.contextPath SetupDoneNoLicense )
 
         SetupDoneNoLicense (Ok _) ->
             ( { model | currentTab = NoLicense }, Cmd.none )
@@ -139,20 +170,24 @@ update msg model =
             case model.currentTab of
                 ConfigureLicense accountForm ->
                     case accountForm of
-                        AccountFormEmpty ->
-                            ( model, Cmd.none )
-
                         AccountFormValid accountSettings ->
-                            ( model, postAccountSettings model accountSettings )
+                            let
+                                tab =
+                                    ConfigureLicense <| AccountFormSaving accountSettings
+                            in
+                            ( { model | currentTab = tab }, postAccountSettings model.contextPath accountSettings )
+
+                        _ ->
+                            ( model, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
 
         PostAccountSettings (Ok _) ->
-            ( model, getPluginInfos model GetPlugins )
+            ( model, getPluginInfos model.contextPath GetPlugins )
 
         PostAccountSettings (Err err) ->
-            processApiError "posting account settings" err model
+            model |> undoSavingFormState |> processApiError "posting account settings" err
 
         GetPlugins (Ok pluginsWithLicense) ->
             case pluginsWithLicense of
@@ -163,7 +198,7 @@ update msg model =
                     ( { model | currentTab = Success licenseGlobal (plugins |> pluginsRequiringLicense) }, Cmd.none )
 
         GetPlugins (Err err) ->
-            processApiError "fetching license and plugin settings" err model
+            model |> undoSavingFormState |> processApiError "fetching license and plugin settings" err
 
 
 processApiError : String -> Error -> Model -> ( Model, Cmd Msg )
@@ -203,6 +238,6 @@ init flags =
                 |> Maybe.withDefault (\() -> Time.utc)
 
         model =
-            Model flags.contextPath Loading (initTimeZone ())
+            Model (ContextPath flags.contextPath) Loading (initTimeZone ())
     in
-    ( model, getSetupDone model )
+    ( model, getSetupDone model.contextPath )

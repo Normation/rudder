@@ -6,10 +6,24 @@ import Time exposing (Zone)
 
 
 type alias Model =
-    { contextPath : String
+    { contextPath : ContextPath
     , currentTab : Tab
     , zone : Zone
     }
+
+
+type ContextPath
+    = ContextPath String
+
+
+canSubmitAccountForm : AccountForm -> Bool
+canSubmitAccountForm accountForm =
+    case accountForm of
+        AccountFormValid _ ->
+            True
+
+        _ ->
+            False
 
 
 type LicenseInfo
@@ -39,7 +53,9 @@ type alias AccountSettings =
 
 type AccountForm
     = AccountFormEmpty -- init
+    | AccountFormInvalid AccountSettings -- either field is blank
     | AccountFormValid AccountSettings -- ready to be submitted
+    | AccountFormSaving AccountSettings -- submitting
 
 
 type PluginsWithLicense

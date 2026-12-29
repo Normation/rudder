@@ -75,7 +75,7 @@ pluginStatusFuzzer =
 
 licenseInfoFuzzer : Fuzzer LicenseInfo
 licenseInfoFuzzer =
-    map5 LicenseInfo string (int |> maybe) (string |> maybe) posixFuzzer posixFuzzer
+    map6 LicenseInfo string (maybe int) string string posixFuzzer posixFuzzer
 
 
 posixFuzzer : Fuzzer Posix

@@ -3,7 +3,7 @@ module Onboarding.View exposing (view)
 import Html exposing (Html, a, br, button, div, em, h3, i, input, label, li, p, span, strong, table, tbody, td, text, th, thead, tr, ul)
 import Html.Attributes exposing (attribute, class, disabled, href, name, style, type_)
 import Html.Events exposing (onClick, onInput)
-import Onboarding.DataTypes exposing (AccountForm(..), LicenseInfo(..), Model, Msg(..), PluginWithLicense, Tab(..))
+import Onboarding.DataTypes exposing (AccountForm(..), ContextPath(..), LicenseInfo(..), Model, Msg(..), PluginWithLicense, Tab(..), canSubmitAccountForm)
 import Plugins.PluginData exposing (LicenseGlobal, LicenseStatus(..), Plugin, PluginMetadata)
 import Time exposing (Zone)
 import Utils.DateUtils exposing (posixToDateString)
@@ -15,7 +15,7 @@ view model =
         Loading ->
             div
                 [ class "spinner-border", Html.Attributes.attribute "role" "status" ]
-                [ span [ class "sr-only", style "display" "none" ] [ text "Loading..." ]
+                [ span [ class "sr-only", class "visually-hidden" ] [ text "Loading..." ]
                 ]
 
         Welcome ->
@@ -25,10 +25,10 @@ view model =
             viewConfigureLicense accountForm
 
         NoLicense ->
-            viewSkipLicenseConfiguration model
+            viewSkipLicenseConfiguration model.contextPath
 
-        Success license plugins ->
-            viewSuccess model license plugins
+        Success _ plugins ->
+            viewSuccess model plugins
 
 
 viewWelcome : Html Msg
@@ -90,7 +90,7 @@ viewConfigureLicense accountForm =
             [ button
                 [ class "btn btn-success mb-2"
                 , onClick SubmitLicenseCredentials
-                , disabled (accountForm == AccountFormEmpty)
+                , disabled (accountForm |> canSubmitAccountForm)
                 ]
                 [ text "Configure license" ]
             , br [] []
@@ -99,8 +99,8 @@ viewConfigureLicense accountForm =
         ]
 
 
-viewSkipLicenseConfiguration : Model -> Html Msg
-viewSkipLicenseConfiguration model =
+viewSkipLicenseConfiguration : ContextPath -> Html Msg
+viewSkipLicenseConfiguration ((ContextPath cp) as contextPath) =
     div
         []
         [ h3 [] [ text "License configuration skipped" ]
@@ -113,7 +113,7 @@ viewSkipLicenseConfiguration model =
                 ]
             , div []
                 [ text "If you wish to configure a license in the future, you can do so in the "
-                , a [ href (model.contextPath ++ "/secure/administration/pluginInformation") ] [ text "Plugins & license" ]
+                , a [ href (cp ++ "/secure/administration/pluginInformation") ] [ text "Plugins & license" ]
                 , text " page."
                 ]
             , div []
@@ -122,23 +122,17 @@ viewSkipLicenseConfiguration model =
                 , span [] [ text " guide." ]
                 ]
             ]
-        , goToDashboardButton model "Close"
+        , goToDashboardButton contextPath "Close"
         ]
 
 
-viewSuccess : Model -> LicenseGlobal -> List PluginWithLicense -> Html Msg
-viewSuccess model license pluginList =
+viewSuccess : Model -> List PluginWithLicense -> Html Msg
+viewSuccess { zone, contextPath } pluginList =
     let
-        licensees =
-            license.licensees |> Maybe.map (String.join ", ") |> Maybe.withDefault "-"
-
-        maxNumberOfNodes =
-            case license.maxNodes of
-                Just maxNodes ->
-                    "a maximum number of " ++ String.fromInt maxNodes ++ " nodes"
-
-                Nothing ->
-                    "an unlimited number of nodes"
+        cp =
+            case contextPath of
+                ContextPath path ->
+                    path
 
         pluginsTableUncategorized =
             let
@@ -152,7 +146,7 @@ viewSuccess model license pluginList =
                         , td []
                             [ case p.licenseInfo of
                                 PluginLicense l ->
-                                    text <| posixToDateString model.zone l.endDate
+                                    text <| posixToDateString zone l.endDate
 
                                 NearExpiration msg ->
                                     text msg
@@ -163,7 +157,7 @@ viewSuccess model license pluginList =
                 [ div
                     [ class "col-sm-6 mt-2 me-2" ]
                     [ table
-                        [ class "display dataTable mb-2" ]
+                        [ class "display rudder-table mb-2" ]
                         [ thead []
                             [ tr [ class "head" ]
                                 [ th [ attribute "data-dt-column" "1", attribute "colspan" "1", attribute "rowspan" "1" ]
@@ -195,13 +189,11 @@ viewSuccess model license pluginList =
                     , text "Your license was configured successfully."
                     ]
                 ]
-            , div [] [ text ("Licensee(s): " ++ licensees) ]
-            , div [] [ text ("Your license allows for " ++ maxNumberOfNodes ++ ",") ]
-            , div [] [ text "as well as access to the following plugins:" ]
+            , div [] [ text "Your license gives you access to the following plugins:" ]
             , pluginsTableUncategorized
             , div []
                 [ span [] [ text "You can go to the " ]
-                , a [ href (model.contextPath ++ "/secure/administration/pluginInformation") ] [ text "Plugins & license" ]
+                , a [ href (cp ++ "/secure/administration/pluginInformation") ] [ text "Plugins & license" ]
                 , span [] [ text " page to download all available plugins and start using them right away." ]
                 ]
             , div []
@@ -210,7 +202,7 @@ viewSuccess model license pluginList =
                 , span [] [ text " guide." ]
                 ]
             ]
-        , goToDashboardButton model "Close"
+        , goToDashboardButton contextPath "Close"
         ]
 
 
@@ -219,6 +211,6 @@ skipLicenseConfigurationButton btnLabel =
     button [ onClick SkipLicenseConfiguration, class "btn btn-default" ] [ text btnLabel ]
 
 
-goToDashboardButton : { a | contextPath : String } -> String -> Html Msg
-goToDashboardButton model btnLabel =
-    a [ href (model.contextPath ++ "/secure/index.html"), class "btn btn-default" ] [ text btnLabel ]
+goToDashboardButton : ContextPath -> String -> Html Msg
+goToDashboardButton (ContextPath cp) btnLabel =
+    a [ href (cp ++ "/secure/index.html"), class "btn btn-default" ] [ text btnLabel ]
