@@ -97,7 +97,7 @@ decodeLicenseInfo : Decoder LicenseInfo
 decodeLicenseInfo =
     D.succeed LicenseInfo
         |> required "licensee" string
-        |> optional "allowedNodesNumber" (maybe int) Nothing
+        |> optional "maxNodes" (maybe int) Nothing
         |> required "minVersion" string
         |> required "maxVersion" string
         |> required "startDate" datetime
