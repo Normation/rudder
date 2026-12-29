@@ -21,6 +21,7 @@ clap = { version = "4.3.11", features = ["derive"] }
 regex = "1"
 jiff = "0.2.35"
 nix = { version = "0.31", default-features = false, features = [
+  "env",
   "feature",
   "hostname",
   "user",
