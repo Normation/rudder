@@ -123,7 +123,6 @@ impl RunLog {
             config_id: self.config_id.clone(),
             reports: self
                 .reports
-                .as_slice()
                 .iter()
                 .filter(|r| !types.contains(&r.event_type))
                 .cloned()

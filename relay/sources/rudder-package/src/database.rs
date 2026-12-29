@@ -571,7 +571,7 @@ mod tests {
             files: vec![String::from("/tmp/my_path")],
             metadata: plugin::Metadata {
                 package_type: archive::PackageType::Plugin,
-                name: SafePackageName::try_from("my_name").unwrap(),
+                name: SafePackageName::from_str("my_name").unwrap(),
                 description: None,
                 version: versions::ArchiveVersion::from_str("0.0.0-0.0").unwrap(),
                 build_date: String::from("2023-10-13T10:03:34+00:00"),
@@ -604,7 +604,7 @@ mod tests {
             path: "...".to_string(),
             metadata: Metadata {
                 package_type: archive::PackageType::Plugin,
-                name: name.try_into().unwrap(),
+                name: name.parse().unwrap(),
                 version: ArchiveVersion::from_str("9.2.0-1.0").unwrap(),
                 description: None,
                 build_date: "".to_string(),
