@@ -17,6 +17,7 @@ does not use.
 | Command | Feeds | Without it |
 | --- | --- | --- |
 | `hostname --fqdn` | `OPERATINGSYSTEM/FQDN`, `RUDDER/HOSTNAME` | the short hostname is used |
+| `systemctl show-environment`, only when systemd is running | `ENVS` | left out |
 | `last` | `HARDWARE/{LASTLOGGEDUSER,DATELASTLOGGEDUSER}` | left out |
 | `dmidecode -t 4`, which needs root | `CPUS/{ID,FAMILYNAME}` | those two elements are left out |
 
@@ -29,7 +30,7 @@ does not use.
 | `/opt/rudder/share/versions/rudder-agent-version` | `RUDDER/AGENT_VERSION` | the version of this module is reported instead, with a warning |
 | `/var/rudder/hooks.d/`, and the hooks in it | `RUDDER/CUSTOM_PROPERTIES` | the element is left out |
 | `/etc/os-release`, then `/usr/lib/os-release` | `OPERATINGSYSTEM/{NAME,VERSION,FULL_NAME}` | a generic `Linux`, with a warning |
-| `TZ`, then `/etc/localtime` | `OPERATINGSYSTEM/TIMEZONE`, the local time of `ACCESSLOG/LOGDATE` | left out, times fall back to UTC |
+| `/etc/localtime` | `OPERATINGSYSTEM/TIMEZONE`, the local time of `ACCESSLOG/LOGDATE` | left out, times fall back to UTC |
 | `/proc/cpuinfo` | `CPUS`: the socket topology, `CORE`, `THREAD`, `FAMILYNUMBER`, `MODEL`, `STEPPING` | one entry for the whole machine, with its total counts |
 | `/sys/class/dmi/id/bios_{date,vendor,version}` | `BIOS/{BDATE,BMANUFACTURER,BVERSION}` | those three elements are left out |
 | `/sys/devices/virtual/dmi/id/{product_name,product_serial,sys_vendor,board_vendor}` | the rest of `BIOS` | no `BIOS` section without `product_name` |
@@ -214,6 +215,24 @@ list the mount points first and then time-bound each size lookup on its own. Get
 results would mean reading `/proc/mounts` ourselves and using `sysinfo` for sizes only. Since the
 size lookup is a blocking call nothing can interrupt, the enumeration runs on a thread we abandon
 instead of waiting for, which only the run exiting cleans up.
+
+### `ENVS` is the environment of the system, not ours
+
+FusionInventory reports every variable it inherits in `ENVS`. When an administrator starts the
+inventory from a shell, that includes any secret exported there (`VAULT_TOKEN`,
+`AWS_SECRET_ACCESS_KEY`, a proxy URL with a password), which every user who can read the node then
+sees.
+
+**We report the variables systemd gives to every service instead**, as `systemctl show-environment`
+prints them. They describe the machine, and do not depend on who starts the inventory. The ones set
+only on the service of the agent are not included, and there is no `ENVS` at all without systemd.
+A secret set there (with `DefaultEnvironment=` for example) is still reported: any local user can
+read these variables, so they are not a place for secrets.
+
+**Our own environment is dropped at startup.** The commands and the inventory hooks only get `PATH`,
+set to the standard system directories, and `LANG`, set to `C`. A hook that needs another variable
+has to set it itself. `TZ` is dropped with the rest, as the timezone we report is the one of the
+machine and not of the user.
 
 ### Inventory hooks are held to stricter conditions
 

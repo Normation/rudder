@@ -18,6 +18,29 @@ use std::{
 use anyhow::{Context, Result, bail};
 use tracing::{Span, debug, warn};
 
+/// The only directories we look for commands in, which are the default ones of systemd.
+const DEFAULT_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// Replaces the environment we inherited with a minimal and constant one.
+///
+/// An inventory can be started from the shell of an administrator. The commands and the hooks we
+/// run inherit our environment, so this makes them behave the same way as when the agent starts the
+/// run, and keeps the secrets exported in that shell away from them and from what we report.
+///
+/// # Safety
+///
+/// No other thread may access the environment while this runs, see [`env::set_var`].
+pub unsafe fn clean_environment() -> Result<()> {
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        nix::env::clearenv().context("Clearing the environment")?;
+        env::set_var("PATH", DEFAULT_PATH);
+        // Commands are parsed by us, so we need their output in a language we know.
+        env::set_var("LANG", "C");
+    }
+    Ok(())
+}
+
 /// Serializes the tests that spawn a process against the tests that write a program and then
 /// run it.
 ///
