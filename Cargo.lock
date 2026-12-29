@@ -4400,6 +4400,7 @@ dependencies = [
  "pretty_assertions",
  "rudder_cli",
  "rudder_commons",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "similar",
