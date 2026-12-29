@@ -17,6 +17,7 @@ fn hash(s: &[u8]) -> u32 {
 }
 
 /// Inventory next run can be uncomputable when timezone switch are occurring
+#[derive(Default)]
 pub struct NextRun {
     pub agent: Option<DateTime<Local>>,
     pub inventory: Option<DateTime<Local>>,

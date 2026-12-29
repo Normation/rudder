@@ -1,14 +1,16 @@
+use crate::Output;
 use anyhow::{Context, Result, bail};
 use std::fmt;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 
+pub const AGENT: &str = "rudder-agent";
 pub const SERVERD: &str = "rudder-cf-serverd";
 #[cfg(unix)]
 pub const EXECD: &str = "rudder-cf-execd";
 #[cfg(windows)]
 pub const EXECD: &str = "RudderAgentD";
 
-enum Action {
+pub enum Action {
     Start,
     Stop,
 }
@@ -35,6 +37,49 @@ pub fn stop(service: &str) -> Result<()> {
         windows(service, Action::Stop)
     } else {
         systemd(service, Action::Stop)
+    }
+}
+
+/// `systemctl -q is-enabled`: true when the unit starts at boot
+/// (exit 0 also covers static/indirect/alias, same as the bash check)
+pub fn is_enabled(service: &str) -> Result<bool> {
+    let mut c = Command::new("systemctl");
+    c.args(["-q", "is-enabled", "--", service]);
+    let status = c.status().with_context(|| format!("Could not run {c:?}"))?;
+    Ok(status.success())
+}
+
+/// `systemctl status`, output inherited. Returns systemctl's exit code as is:
+/// 3 (inactive) is a result, not an error.
+pub fn status(service: &str) -> Result<ExitCode> {
+    let mut c = Command::new("systemctl");
+    c.args(["status", "-q", "--", service]);
+    // status() prints directly to terminal
+    let status = c.status().with_context(|| format!("Could not run {c:?}"))?;
+    Ok(match status.code() {
+        Some(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        None => ExitCode::FAILURE,
+    })
+}
+
+pub fn run_action(out: &Output, name: &str, action: Action) -> Result<ExitCode> {
+    let spinner = out.spinner(&format!("{} service {name}...", action));
+    let result = match action {
+        Action::Start => start(name),
+        Action::Stop => stop(name),
+    };
+    match (&result, spinner) {
+        (Ok(_), Some(s)) => s.stop_with_symbol("✓"),
+        (Err(_), Some(s)) => s.stop_with_symbol("❌"),
+        (Ok(_), None) => out.ok(&format!("{action} service {name} succeeded")),
+        (Err(_), None) => {}
+    }
+    match result {
+        Ok(_) => Ok(ExitCode::SUCCESS),
+        Err(e) => {
+            out.error(&format!("{e:#}"));
+            Ok(ExitCode::FAILURE)
+        }
     }
 }
 

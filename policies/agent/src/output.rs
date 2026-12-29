@@ -20,7 +20,7 @@ pub struct Output {
 }
 
 impl Output {
-    pub fn new(args: OutputArgs) -> Self {
+    pub fn new(args: &OutputArgs) -> Self {
         Self {
             quiet: args.quiet,
             color: !args.no_color && io::stdout().is_terminal(),
@@ -39,6 +39,10 @@ impl Output {
         if !self.quiet {
             println!("{}", msg);
         }
+    }
+
+    pub fn forced_msg(&self, msg: &str) {
+        println!("{}", msg);
     }
 
     pub fn ok(&self, msg: &str) {
