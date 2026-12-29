@@ -88,6 +88,10 @@ ldap.port=389
 ldap.authdn=cn=manager,cn=rudder-configuration
 ldap.maxPoolSize=2
 
+# Number of nodes read by each LDAP request when getting the software of many nodes.
+# A bigger value means fewer requests, but more memory used by each of them.
+ldap.softwareByNode.batch.size=50
+
 #
 # Password used to connect to the OpenLDAP server.
 # On a standard Rudder installation, the password is managed in

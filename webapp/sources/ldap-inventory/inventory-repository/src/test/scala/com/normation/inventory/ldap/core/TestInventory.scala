@@ -45,15 +45,20 @@ import com.normation.ldap.sdk.RoLDAPConnection
 import com.normation.ldap.sdk.RwLDAPConnection
 import com.normation.zio.ZioRuntime
 import com.softwaremill.quicklens.*
+import com.unboundid.ldap.listener.InMemoryDirectoryServerConfig
+import com.unboundid.ldap.listener.interceptor.InMemoryInterceptedSearchRequest
+import com.unboundid.ldap.listener.interceptor.InMemoryOperationInterceptor
 import com.unboundid.ldap.sdk.DN
 import com.unboundid.ldap.sdk.Modification
 import com.unboundid.ldap.sdk.ModificationType
 import java.net.URL
+import java.util.concurrent.ConcurrentLinkedQueue
 import org.junit.runner.*
 import org.specs2.execute
 import org.specs2.mutable.*
 import org.specs2.runner.*
 import scala.annotation.nowarn
+import scala.jdk.CollectionConverters.*
 import zio.*
 
 final case class SystemError(cause: Throwable) extends RudderError {
@@ -146,7 +151,7 @@ class TestInventory extends Specification {
 
   val repo = new FullInventoryRepositoryImpl(inventoryDitService, inventoryMapper, ldap, 5)
 
-  val readOnlySoftware = new ReadOnlySoftwareDAOImpl(inventoryDitService, roLdap, inventoryMapper)
+  val readOnlySoftware = new ReadOnlySoftwareDAOImpl(inventoryDitService, roLdap, inventoryMapper, 50)
 
   val writeOnlySoftware = new WriteOnlySoftwareDAOImpl(acceptedNodesDitImpl, ldap)
 
@@ -425,6 +430,41 @@ class TestInventory extends Specification {
     "Find 4 software in ou=software with the repository" in {
       val softwares = readOnlySoftware.getAllSoftwareIds().testRun
       softwares.map(_.size) must beRight(4)
+    }
+
+    "Find the software of each node" in {
+      val nodes  = Set(NodeId("node0"), NodeId("node2"), NodeId("node7"))
+      val byNode = readOnlySoftware.getSoftwareByNode(nodes, AcceptedInventory).testRun.forceGet
+
+      byNode.view.mapValues(_.flatMap(_.name).toSet).toMap must beEqualTo(
+        Map(
+          NodeId("node0") -> Set.empty[String],
+          NodeId("node2") -> Set("Software 1", "Software 2"),
+          NodeId("node7") -> Set("Software 1", "Software 4")
+        )
+      )
+    }
+
+    "Request each software only once to LDAP when nodes span several batches" in {
+      val requestedIds = new ConcurrentLinkedQueue[String]()
+      val config       = new InMemoryDirectoryServerConfig(baseDN)
+      config.setSchema(roLdap.server.getSchema)
+
+      config.addInMemoryOperationInterceptor(new InMemoryOperationInterceptor {
+        override def processSearchRequest(request: InMemoryInterceptedSearchRequest): Unit = {
+          request.getRequest.getFilter.getComponents
+            .filter(_.getAttributeName == LDAPConstants.A_SOFTWARE_UUID)
+            .foreach(f => requestedIds.add(f.getAssertionValue))
+        }
+      })
+      val provider = new InMemoryDsConnectionProvider[RoLDAPConnection](config, bootstrapLDIFs, new DefaultLDIFFileLogger())
+      val dao      = new ReadOnlySoftwareDAOImpl(inventoryDitService, provider, inventoryMapper, 1)
+
+      // soft0 is on both nodes, which are in different batches
+      dao.getSoftwareByNode(Set(NodeId("node2"), NodeId("node7")), AcceptedInventory).testRun must beRight
+
+      requestedIds.asScala.toList must containTheSameElementsAs(List("soft0", "soft1", "soft3"))
+
     }
 
     "Purge one unreferenced software with the SoftwareService" in {
