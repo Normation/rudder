@@ -100,6 +100,29 @@ class SharedFilesApiTest extends Specification with JsonSpecMatcher {
         case err => ko(s"I got an error in test: ${err}")
       }
     }
+
+    "reject path traversal in the technique path" in {
+      val repo = restTestSetUp.mockGitRepo.configurationRepositoryRoot
+
+      def mustBeRejected(url: String) = {
+        restTest.testBinaryPOSTResponse(
+          s"/secure/api/resourceExplorer/${url}",
+          "file",
+          "test-file.txt",
+          "content".getBytes("UTF-8"),
+          Map("destination" -> "/")
+        ) {
+          case Full(jsonResponse: JsonResponse) =>
+            (jsonResponse.code must beEqualTo(403)) and
+            ((repo / "traversal").exists must beFalse)
+
+          case err => ko(s"I got an error in test: ${err}")
+        }
+      }
+
+      "in draft id" in mustBeRejected("draft/../traversal")
+      "in technique category" in mustBeRejected("traversal/1.0/..")
+    }
   }
 
 }

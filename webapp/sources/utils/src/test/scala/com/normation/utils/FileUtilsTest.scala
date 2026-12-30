@@ -135,4 +135,20 @@ class FileUtilsTest extends Specification {
     val res  = ZioRuntime.unsafeRun(sanitizePath(folder2, tail).either)
     res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString + "/folder1/file3"))
   }
+
+  "sanitize a path in a jail dir which does not exist yet, under a symlink" >> {
+    val res = ZioRuntime.unsafeRun(sanitizePath(folder2 / "new", "file").either)
+    res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString + "/folder1/new/file"))
+  }
+
+  "sanitizeElements accepts file and directory names" >> {
+    val res = ZioRuntime.unsafeRun(sanitizeElements(tmp, "folder1" :: "new..dir" :: "file" :: Nil).either)
+    res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString + "/folder1/new..dir/file"))
+  }
+
+  "sanitizeElements refuses a value which is not one name, even when the path stays in the jail dir" >> {
+    List("", ".", "..", "../file2", "a/b", "/a", "a/", "a\u0000").map { e =>
+      ZioRuntime.unsafeRun(sanitizeElements(tmp, "folder1" :: e :: Nil).either) must beLeft(beEqualTo(InvalidPathElement(e)))
+    }.reduce(_ and _)
+  }
 }

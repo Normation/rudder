@@ -60,7 +60,6 @@ import com.normation.rudder.rest.lift.TechniqueApi.JsonTechniqueCategoryTree
 import com.normation.rudder.rest.lift.TechniqueApi.QueryFormat
 import com.normation.rudder.rest.syntax.*
 import com.normation.rudder.tenants.ChangeContext
-import com.normation.utils.FileUtils
 import com.normation.utils.ParseVersion
 import com.normation.utils.StringUuidGenerator
 import com.normation.utils.Version
@@ -234,11 +233,7 @@ class TechniqueApi(
 
       val resources = {
         (if (newTechnique) {
-           resourceFileService.getResourcesFromDir(
-             s"workspace/${techniqueInfo._1}/${techniqueInfo._2}/resources",
-             techniqueInfo._1,
-             techniqueInfo._2
-           )
+           resourceFileService.getDraftResources(techniqueInfo._1, techniqueInfo._2)
          } else {
            for {
              optTechnique <- techniqueReader.readTechniquesMetadataFile.map(_._1.find(_.id.value == techniqueInfo._1))
@@ -516,15 +511,11 @@ class TechniqueApi(
 
     private def moveRessources(technique: EditorTechnique, internalId: String): IOResult[Unit] = {
 
-      val base = File(configRepoPath)
+      val paths = new EditorTechniquePaths(File(configRepoPath))
 
       for {
-        workspaceDir <-
-          FileUtils.checkSanitizedIsIn(base, base / "workspace" / internalId / technique.version.value / "resources")
-        finalDir     <- FileUtils.checkSanitizedIsIn(
-                          base,
-                          base / "techniques" / technique.category / technique.id.value / technique.version.value / "resources"
-                        )
+        workspaceDir <- paths.draft(internalId, technique.version.value).map(_ / EditorTechniquePaths.resources)
+        finalDir     <- paths.technique(technique).map(_ / EditorTechniquePaths.resources)
         _            <- ZIO
                           .whenZIO(IOResult.attempt(workspaceDir.exists)) {
                             IOResult.attempt("Error when moving resource file from workspace to final destination") {

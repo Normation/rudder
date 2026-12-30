@@ -170,7 +170,7 @@ response:
     {
       "action" : "createTechnique",
       "result" : "error",
-      "errorDetails" : "Unauthorized access to file resources (real path: /tmp/traversal_poc_dir/1.0/resources)"
+      "errorDetails" : "'..' is not a valid file or directory name"
     }
 ---
 description: Get directives for one technique
