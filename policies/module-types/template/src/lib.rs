@@ -11,17 +11,20 @@ use rudder_module_type::diff::diff;
 
 use anyhow::{Context, Result, anyhow, bail};
 use rudder_module_type::cfengine::called_from_agent;
-use rudder_module_type::encoding::unicode_file_to_string;
+use rudder_module_type::encoding::decode_unicode;
 use rudder_module_type::{
     CheckApplyResult, ModuleType0, ModuleTypeMetadata, Outcome, PolicyMode, ValidateResult,
-    atomic_file_write::atomic_write, backup::Backup, parameters::Parameters, rudder_debug,
-    run_module,
+    atomic_file_write::{atomic_write, write_private},
+    backup::Backup,
+    file::read_if_exists,
+    parameters::Parameters,
+    rudder_debug, run_module,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::fmt::Display;
 use std::{
-    fs,
+    borrow::Cow,
     fs::read_to_string,
     path::{Path, PathBuf},
 };
@@ -189,14 +192,16 @@ impl Template {
             p.mode,
         )?;
 
-        let already_present = output_file.exists();
+        // Only read once, so that what is compared, reported and backed up is the checked file
+        let current = read_if_exists(output_file)?;
+        let already_present = current.is_some();
 
         // Check if already correct
-        let mut content = String::new();
-        let already_correct = if already_present {
+        let mut content = Cow::Borrowed("");
+        let already_correct = if let Some(current) = &current {
             // The managed file is user-facing: accept a BOM or UTF-16LE so we can
             // still compare (and repair) files not written by us.
-            content = unicode_file_to_string(output_file)
+            content = decode_unicode(current, &output_file_d.to_string())
                 .with_context(|| format!("Failed to read file {output_file_d}"))?;
             if content == output {
                 true
@@ -234,8 +239,8 @@ impl Template {
             }
             (false, PolicyMode::Enforce) => {
                 // Backup current file
-                if already_present {
-                    backup_file(output_file, backup_dir)?;
+                if let Some(current) = &current {
+                    backup_file(output_file, current, backup_dir)?;
                 }
 
                 // Write the file
@@ -302,15 +307,12 @@ impl ModuleType0 for Template {
 
         let res = Self::check_apply_inner(policy_mode, &p, &parameters.backup_dir);
         if let Some(r) = p.report_file {
-            fs::write(
-                &r,
-                match &res {
-                    Ok(report) => report.to_string(),
-                    // Not the causes, as they can contain parts of the template
-                    Err(e) => e.to_string(),
-                },
-            )
-            .context(format!(
+            let report = match &res {
+                Ok(report) => report.to_string(),
+                // Not the causes, as they can contain parts of the template
+                Err(e) => e.to_string(),
+            };
+            write_private(&r, report.as_bytes()).context(format!(
                 "Could not write the module report file to '{}'",
                 r.display()
             ))?;
@@ -340,9 +342,9 @@ fn compute_diff_or_warning(
     }
 }
 
-fn backup_file(output_file: &Path, backup_dir: &Path) -> Result<(), anyhow::Error> {
+fn backup_file(output_file: &Path, content: &[u8], backup_dir: &Path) -> Result<()> {
     let backup_file = backup_dir.join(Backup::BeforeEdit.backup_file(output_file));
-    fs::copy(output_file, &backup_file)
+    write_private(&backup_file, content)
         .with_context(|| format!("Failed to write file {}", backup_file.display()))?;
 
     Ok(())
@@ -361,11 +363,16 @@ pub fn entry() -> Result<(), anyhow::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    /// Run the module, and give the content of its report file.
-    fn report(path: &Path, template: &str, show_content: bool) -> String {
-        let dir = tempfile::tempdir().unwrap();
-        let report_file = dir.path().join("report.log");
+    /// Run the module with its report file and its backups in `work_dir`.
+    fn run(
+        work_dir: &Path,
+        path: &Path,
+        template: &str,
+        policy_mode: PolicyMode,
+        show_content: bool,
+    ) -> CheckApplyResult {
         let data = serde_json::json!({
             "path": path,
             "engine": "mustache",
@@ -374,30 +381,117 @@ mod tests {
             "datastate_path": "",
             "data": {},
             "show_content": show_content,
-            "report_file": report_file,
+            "report_file": work_dir.join("report.log"),
         });
         let Value::Object(data) = data else {
             unreachable!()
         };
-        let parameters = Parameters::new("root".to_string(), data, dir.path().to_path_buf());
-        Template::new()
-            .check_apply(PolicyMode::Enforce, &parameters)
-            .unwrap_err();
-        std::fs::read_to_string(report_file).unwrap()
+        let mut parameters = Parameters::new("root".to_string(), data, work_dir.to_path_buf());
+        parameters.backup_dir = work_dir.join("backup");
+        fs::create_dir_all(&parameters.backup_dir).unwrap();
+        Template::new().check_apply(policy_mode, &parameters)
+    }
+
+    fn report(work_dir: &Path) -> String {
+        read_to_string(work_dir.join("report.log")).unwrap()
+    }
+
+    fn backups(work_dir: &Path) -> Vec<PathBuf> {
+        fs::read_dir(work_dir.join("backup"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect()
     }
 
     #[test]
     fn it_does_not_report_parts_of_the_template() {
         let dir = tempfile::tempdir().unwrap();
-        let report = report(&dir.path().join("out"), "{{#secret_name}}", false);
+        let out = dir.path().join("out");
+        run(
+            dir.path(),
+            &out,
+            "{{#secret_name}}",
+            PolicyMode::Enforce,
+            false,
+        )
+        .unwrap_err();
+        let report = report(dir.path());
         assert!(!report.contains("secret_name"), "{report}");
+    }
+
+    /// Path to the same file, through a symlink in procfs. It is refused for all users, whereas testing
+    /// with an untrusted owner needs root.
+    #[cfg(target_os = "linux")]
+    fn through_procfs(path: &Path) -> PathBuf {
+        Path::new("/proc/self/root").join(path.strip_prefix("/").unwrap())
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn it_reports_why_a_file_was_not_written() {
-        let report = report(Path::new("/proc/self/cwd/out"), "content", false);
+    fn it_reports_why_a_file_was_refused() {
+        // The destination does not exist, but its directory is refused
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        let path = through_procfs(&out);
+        run(dir.path(), &path, "content", PolicyMode::Enforce, false).unwrap_err();
+        let report = report(dir.path());
         assert!(report.contains("symbolic link in procfs"), "{report}");
+        assert!(!out.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn it_does_not_disclose_the_target_of_a_refused_symlink() {
+        for policy_mode in [PolicyMode::Audit, PolicyMode::Enforce] {
+            let dir = tempfile::tempdir().unwrap();
+            let out = dir.path().join("out");
+            fs::write(&out, "secret").unwrap();
+            let path = through_procfs(&out);
+            assert_eq!(fs::read(&path).unwrap(), b"secret");
+            run(dir.path(), &path, "content", policy_mode, true).unwrap_err();
+
+            let report = report(dir.path());
+            assert!(report.contains("Failed to read file"), "{report}");
+            assert!(report.contains("symbolic link in procfs"), "{report}");
+            assert!(!report.contains("secret"), "{report}");
+            assert!(backups(dir.path()).is_empty());
+            assert_eq!(fs::read(&out).unwrap(), b"secret");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn it_reads_through_a_trusted_symlink() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        fs::write(dir.path().join("target"), "content").unwrap();
+        std::os::unix::fs::symlink("target", &out).unwrap();
+        let outcome = run(dir.path(), &out, "content", PolicyMode::Enforce, true).unwrap();
+        assert_eq!(outcome, Outcome::success());
+        assert!(out.is_symlink());
+    }
+
+    #[test]
+    fn it_backs_up_the_exact_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out");
+        // "old" in UTF-16LE, with a BOM
+        let old = b"\xff\xfeo\0l\0d\0";
+        fs::write(&out, old).unwrap();
+        run(dir.path(), &out, "new", PolicyMode::Enforce, true).unwrap();
+
+        assert_eq!(fs::read(&out).unwrap(), b"new");
+        assert!(report(dir.path()).contains("-old"));
+        let backups = backups(dir.path());
+        assert_eq!(backups.len(), 1);
+        assert_eq!(fs::read(&backups[0]).unwrap(), old);
+
+        #[cfg(unix)]
+        for file in [&backups[0], &dir.path().join("report.log")] {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", file.display());
+        }
     }
 
     #[test]
