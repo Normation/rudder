@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Normation SAS
+
 //! TOCTOU-safe wrappers for common filesystem operations.
 //!
 //! Paths are resolved one component at a time with `openat(2)`, always
@@ -13,20 +16,20 @@
 //! - Symlinks are resolved by this module rather than by the kernel. Each
 //!   component is opened with `O_NOFOLLOW`; when it is a symlink, its target
 //!   is read with `readlinkat(2)` and the link is followed only if:
-//!   - by default (like CFEngine), the symlink is trusted, or it has the same
+//!   - with [`TrustPolicy::CfengineCompatible`], the symlink is trusted, or it has the same
 //!     owner and the same group as its target. A file is never created
 //!     through an untrusted dangling symlink, as the new file would be owned
 //!     by the effective user;
-//!   - with `strict_owner`, the symlink itself is trusted, whoever owns its
+//!   - with [`TrustPolicy::Strict`], the symlink itself is trusted, whoever owns its
 //!     target.
 //!
 //!   At most [`MAX_SYMLINKS`] symlinks are followed.
 //! - The final file must be a regular file.
 //! - New files are created with `O_CREAT | O_EXCL`.
 //!
-//! # Strict mode
+//! # Strict policy
 //!
-//! With the `strict_owner` option, the following checks are added:
+//! With [`TrustPolicy::Strict`], the following checks are added:
 //!
 //! - Every traversed directory must be trusted and must not be writable by
 //!   group or others, unless it has the sticky bit (e.g. `/tmp`).
@@ -37,14 +40,14 @@
 //!
 //! # Differences from CFEngine
 //!
-//! The default mode applies CFEngine's symlink trust policy:
+//! [`TrustPolicy::CfengineCompatible`] applies CFEngine's symlink trust policy:
 //! A link is followed if it is owned by root or by the effective user, or if it has the same owner
 //! and group as its target. CFEngine lets the kernel follow links and then compares the ownership
 //! of the name with the ownership of the opened object.
 //! This module opens every component with O_NOFOLLOW and resolves links itself with readlinkat,
 //! up to 40 links (the kernel's limit).
 //!
-//! The strict_owner mode has no CFEngine equivalent. It requires every
+//! [`TrustPolicy::Strict`] has no CFEngine equivalent. It requires every
 //! symlink to be trusted, and requires every traversed directory and the final file to be trusted
 //! and not writable by group or others (sticky directories excepted). It also rejects hard-linked
 //! files. Paths containing `..` are also rejected. When another process creates the file at the same
@@ -53,14 +56,16 @@
 //!
 //! # Examples
 //!
-//! Open an existing file read-only (the default):
+//! Open an existing file read-only:
 //!
 //! ```no_run
 //! use std::io::Read;
-//! use rudder_module_type::safefs::SafeOpenOptions;
+//! use rudder_module_type::safefs::{SafeOpenOptions, TrustPolicy};
 //!
 //! let mut content = String::new();
-//! SafeOpenOptions::new().open("/etc/hostname")?.read_to_string(&mut content)?;
+//! SafeOpenOptions::new(TrustPolicy::Strict)
+//!     .open("/etc/hostname")?
+//!     .read_to_string(&mut content)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -68,9 +73,9 @@
 //!
 //! ```no_run
 //! use std::io::Write;
-//! use rudder_module_type::safefs::SafeOpenOptions;
+//! use rudder_module_type::safefs::{SafeOpenOptions, TrustPolicy};
 //!
-//! let mut file = SafeOpenOptions::new()
+//! let mut file = SafeOpenOptions::new(TrustPolicy::Strict)
 //!     .write(true)
 //!     .truncate(true)
 //!     .create(true)
@@ -83,9 +88,9 @@
 //! Handle a rejected path:
 //!
 //! ```no_run
-//! use rudder_module_type::safefs::{SafeFsError, SafeOpenOptions};
+//! use rudder_module_type::safefs::{SafeFsError, SafeOpenOptions, TrustPolicy};
 //!
-//! match SafeOpenOptions::new().strict_owner(true).open("/tmp/some/file") {
+//! match SafeOpenOptions::new(TrustPolicy::Strict).open("/tmp/some/file") {
 //!     Ok(_file) => { /* use the file */ }
 //!     Err(SafeFsError::SymLinkNotOwned { path, owner, .. }) => {
 //!         eprintln!("refusing untrusted symlink {} (uid {owner})", path.display());
@@ -102,7 +107,6 @@
 use std::{
     collections::VecDeque,
     ffi::{OsStr, OsString},
-    fmt::{self, Display},
     fs::{File, Permissions},
     os::{
         fd::OwnedFd,
@@ -119,6 +123,7 @@ use rustix::{
     io::Errno,
     process::{fchdir, getegid, geteuid},
 };
+use thiserror::Error;
 
 /// Same limit as the Linux kernel (`MAXSYMLINKS`).
 pub const MAX_SYMLINKS: u32 = 40;
@@ -129,13 +134,33 @@ const WRITABLE_BY_OTHERS: u32 = 0o022;
 const PATH_FLAGS: OFlags = OFlags::PATH.union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
 const DIR_FLAGS: OFlags = PATH_FLAGS.union(OFlags::DIRECTORY);
 
-#[derive(Debug)]
+/// Which files, directories and symlinks are accepted. See the [module documentation](self).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrustPolicy {
+    /// Only use objects that no other user could have created or modified.
+    ///
+    /// For files that belong to Rudder.
+    Strict,
+    /// Only check the symlinks, like CFEngine does.
+    ///
+    /// For managed files, which can legitimately belong to any user.
+    CfengineCompatible,
+}
+
+/// Paths are escaped in messages, as they can contain names chosen by untrusted users.
+#[derive(Debug, Error)]
 pub enum SafeFsError {
+    #[error(
+        "symlink {path:?} is owned by uid {owner}, expected root (0) or the effective user (uid {euid})"
+    )]
     SymLinkNotOwned {
         path: PathBuf,
         owner: u32,
         euid: u32,
     },
+    #[error(
+        "symlink {path:?} (uid {link_owner}, gid {link_group}) does not have the same owner and group as its target (uid {target_owner}, gid {target_group})"
+    )]
     SymLinkOwnerMismatch {
         path: PathBuf,
         link_owner: u32,
@@ -143,119 +168,58 @@ pub enum SafeFsError {
         target_owner: u32,
         target_group: u32,
     },
+    #[error(
+        "{path:?} is owned by uid {owner}, expected root (0) or the effective user (uid {euid})"
+    )]
     NotOwned {
         path: PathBuf,
         owner: u32,
         euid: u32,
     },
-    WritableByOthers {
-        path: PathBuf,
-        mode: u32,
-    },
-    HardLinked {
-        path: PathBuf,
-        nlink: u64,
-    },
+    #[error("{path:?} is writable by group or others (mode {:o})", .mode & 0o7777)]
+    WritableByOthers { path: PathBuf, mode: u32 },
+    #[error("{path:?} has {nlink} hard links, expected 1")]
+    HardLinked { path: PathBuf, nlink: u64 },
+    #[error("too many levels of symbolic links (>{MAX_SYMLINKS}) resolving {0:?}")]
     TooManySymlinks(PathBuf),
+    #[error("path {0:?} has no filename")]
     PathHasNoFilename(PathBuf),
+    #[error("{0:?} exists and is not a regular file")]
     NotFile(PathBuf),
+    #[error("{0:?} is not a directory")]
     NotDirectory(PathBuf),
+    #[error("invalid path component in {0:?}")]
     InvalidPathComponent(PathBuf),
+    #[error("{0:?} was modified concurrently while being opened")]
     Raced(PathBuf),
-    Io(std::io::Error),
+    #[error("invalid open options: {0}")]
+    InvalidOptions(&'static str),
+    /// The message contains the I/O error, so it is not also exposed as a source, which would
+    /// repeat it when printing the whole chain.
+    #[error("could not access {path:?}: {error}")]
+    Io {
+        path: PathBuf,
+        error: std::io::Error,
+    },
 }
 
-impl Display for SafeFsError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SafeFsError::SymLinkNotOwned { path, owner, euid } => write!(
-                f,
-                "symlink '{}' is owned by uid {owner}, expected root (0) or the effective user (uid {euid})",
-                path.display()
-            ),
-            SafeFsError::SymLinkOwnerMismatch {
-                path,
-                link_owner,
-                link_group,
-                target_owner,
-                target_group,
-            } => write!(
-                f,
-                "symlink '{}' (uid {link_owner}, gid {link_group}) does not have the same owner and group as its target (uid {target_owner}, gid {target_group})",
-                path.display()
-            ),
-            SafeFsError::NotOwned { path, owner, euid } => write!(
-                f,
-                "'{}' is owned by uid {owner}, expected root (0) or the effective user (uid {euid})",
-                path.display()
-            ),
-            SafeFsError::WritableByOthers { path, mode } => write!(
-                f,
-                "'{}' is writable by group or others (mode {:o})",
-                path.display(),
-                mode & 0o7777
-            ),
-            SafeFsError::HardLinked { path, nlink } => {
-                write!(f, "'{}' has {nlink} hard links, expected 1", path.display())
-            }
-            SafeFsError::TooManySymlinks(path) => write!(
-                f,
-                "too many levels of symbolic links (>{MAX_SYMLINKS}) resolving '{}'",
-                path.display()
-            ),
-            SafeFsError::PathHasNoFilename(path) => {
-                write!(f, "path '{}' has no filename", path.display())
-            }
-            SafeFsError::NotFile(path) => {
-                write!(f, "'{}' exists and is not a regular file", path.display())
-            }
-            SafeFsError::NotDirectory(path) => {
-                write!(f, "'{}' is not a directory", path.display())
-            }
-            SafeFsError::InvalidPathComponent(path) => {
-                write!(f, "invalid path component in '{}'", path.display())
-            }
-            SafeFsError::Raced(path) => write!(
-                f,
-                "'{}' was modified concurrently while being opened",
-                path.display()
-            ),
-            SafeFsError::Io(err) => write!(f, "{err}"),
-        }
-    }
-}
-
-impl std::error::Error for SafeFsError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            SafeFsError::Io(err) => std::error::Error::source(err),
-            _ => None,
-        }
-    }
-}
-
-impl From<std::io::Error> for SafeFsError {
-    fn from(err: std::io::Error) -> Self {
-        SafeFsError::Io(err)
-    }
-}
-
-impl From<Errno> for SafeFsError {
-    fn from(err: Errno) -> Self {
-        SafeFsError::Io(err.into())
+/// Attach the path to a system call error.
+fn io_error(path: &Path) -> impl FnOnce(Errno) -> SafeFsError {
+    move |errno| SafeFsError::Io {
+        path: path.to_owned(),
+        error: errno.into(),
     }
 }
 
 /// Builder for opening a file safely, modeled after [`std::fs::OpenOptions`].
 ///
 /// Configure it with the chained setters, then call [`open`](Self::open).
-/// Defaults: read-only, no creation, mode `0o600` for created files.
+/// Defaults: read-only, no creation, mode `0o600` for created files. The [`TrustPolicy`] has no
+/// default.
 ///
 /// Differences from [`std::fs::OpenOptions`]:
 ///
 /// * `read` defaults to `true`, so [`new`](Self::new) alone opens the file
-///   read-only.
-/// * disabling both `read` and `write` does not fail, the file is opened
 ///   read-only.
 ///
 /// # Example
@@ -263,14 +227,14 @@ impl From<Errno> for SafeFsError {
 /// ```
 /// # use std::os::unix::fs::PermissionsExt;
 /// use std::io::{Read, Write};
-/// use rudder_module_type::safefs::SafeOpenOptions;
+/// use rudder_module_type::safefs::{SafeOpenOptions, TrustPolicy};
 ///
 /// # let dir = tempfile::tempdir()?;
 /// # std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
 /// let path = dir.path().join("config");
 ///
 /// // Create the file and write to it.
-/// let mut file = SafeOpenOptions::new()
+/// let mut file = SafeOpenOptions::new(TrustPolicy::Strict)
 ///     .write(true)
 ///     .create(true)
 ///     .mode(0o600)
@@ -279,7 +243,9 @@ impl From<Errno> for SafeFsError {
 ///
 /// // Re-open it read-only.
 /// let mut content = String::new();
-/// SafeOpenOptions::new().open(&path)?.read_to_string(&mut content)?;
+/// SafeOpenOptions::new(TrustPolicy::Strict)
+///     .open(&path)?
+///     .read_to_string(&mut content)?;
 /// assert_eq!(content, "hello");
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -290,25 +256,19 @@ pub struct SafeOpenOptions {
     truncate: bool,
     create: bool,
     mode: u32,
-    strict_owner: bool,
+    policy: TrustPolicy,
 }
 
-impl Default for SafeOpenOptions {
-    fn default() -> Self {
+impl SafeOpenOptions {
+    pub fn new(policy: TrustPolicy) -> Self {
         Self {
             read: true,
             write: false,
             truncate: false,
             create: false,
             mode: 0o600,
-            strict_owner: false,
+            policy,
         }
-    }
-}
-
-impl SafeOpenOptions {
-    pub fn new() -> Self {
-        Self::default()
     }
 
     pub fn read(&mut self, read: bool) -> &mut Self {
@@ -336,19 +296,20 @@ impl SafeOpenOptions {
         self
     }
 
-    pub fn strict_owner(&mut self, strict_owner: bool) -> &mut Self {
-        self.strict_owner = strict_owner;
-        self
+    pub fn open<P: AsRef<Path>>(&self, path: P) -> Result<File, SafeFsError> {
+        if !self.read && !self.write {
+            return Err(SafeFsError::InvalidOptions("no read or write access"));
+        }
+        if self.truncate && !self.write {
+            return Err(SafeFsError::InvalidOptions(
+                "truncate requires write access",
+            ));
+        }
+        self.open_as(path.as_ref(), geteuid().as_raw())
     }
 
-    pub fn open<P: AsRef<Path>>(&self, path: P) -> Result<File, SafeFsError> {
-        if self.truncate && !self.write {
-            return Err(SafeFsError::Io(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "truncate requires write access",
-            )));
-        }
-        walk(path.as_ref(), self, WalkTarget::File).map(File::from)
+    fn open_as(&self, path: &Path, euid: u32) -> Result<File, SafeFsError> {
+        walk(path, self, WalkTarget::File, euid).map(File::from)
     }
 
     fn access_flags(&self) -> OFlags {
@@ -363,7 +324,7 @@ impl SafeOpenOptions {
 /// Open `path` read-write, creating it with `perms` if it does not exist.
 ///
 /// Shortcut for
-/// `SafeOpenOptions::new().read(true).write(true).create(true).mode(perms.mode())`.
+/// `SafeOpenOptions::new(policy).read(true).write(true).create(true).mode(perms.mode())`.
 ///
 /// # Example
 ///
@@ -371,16 +332,24 @@ impl SafeOpenOptions {
 /// use std::fs::Permissions;
 /// use std::io::Write;
 /// use std::os::unix::fs::PermissionsExt;
-/// use rudder_module_type::safefs::safe_open;
+/// use rudder_module_type::safefs::{safe_open, TrustPolicy};
 ///
 /// # let dir = tempfile::tempdir()?;
 /// # std::fs::set_permissions(dir.path(), Permissions::from_mode(0o700))?;
-/// let mut file = safe_open(dir.path().join("state"), &Permissions::from_mode(0o600))?;
+/// let mut file = safe_open(
+///     dir.path().join("state"),
+///     &Permissions::from_mode(0o600),
+///     TrustPolicy::Strict,
+/// )?;
 /// file.write_all(b"ok")?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn safe_open<P: AsRef<Path>>(path: P, perms: &Permissions) -> Result<File, SafeFsError> {
-    SafeOpenOptions::new()
+pub fn safe_open<P: AsRef<Path>>(
+    path: P,
+    perms: &Permissions,
+    policy: TrustPolicy,
+) -> Result<File, SafeFsError> {
+    SafeOpenOptions::new(policy)
         .read(true)
         .write(true)
         .create(true)
@@ -464,10 +433,15 @@ fn check_strict(st: &Stat, path: &Path, euid: u32) -> Result<(), SafeFsError> {
     Ok(())
 }
 
+fn fstat_at_path(fd: &OwnedFd, shown: &Path) -> Result<Stat, SafeFsError> {
+    fstat(fd).map_err(io_error(shown))
+}
+
 fn open_start(start: &str, opts: &SafeOpenOptions, euid: u32) -> Result<OwnedFd, SafeFsError> {
-    let fd = openat(CWD, start, DIR_FLAGS, Mode::empty())?;
-    if opts.strict_owner {
-        check_strict(&fstat(&fd)?, Path::new(start), euid)?;
+    let path = Path::new(start);
+    let fd = openat(CWD, start, DIR_FLAGS, Mode::empty()).map_err(io_error(path))?;
+    if opts.policy == TrustPolicy::Strict {
+        check_strict(&fstat_at_path(&fd, path)?, path, euid)?;
     }
     Ok(fd)
 }
@@ -484,13 +458,13 @@ fn reopen_file(
         | OFlags::CLOEXEC
         | OFlags::NOCTTY
         | OFlags::NONBLOCK;
-    let fd = openat(dir, name, flags, Mode::empty())?;
-    let st = fstat(&fd)?;
+    let fd = openat(dir, name, flags, Mode::empty()).map_err(io_error(shown))?;
+    let st = fstat_at_path(&fd, shown)?;
     if (st.st_dev, st.st_ino) != (expected.st_dev, expected.st_ino) {
         return Err(SafeFsError::Raced(shown.to_owned()));
     }
     if opts.truncate {
-        ftruncate(&fd, 0)?;
+        ftruncate(&fd, 0).map_err(io_error(shown))?;
     }
     Ok(fd)
 }
@@ -511,15 +485,22 @@ fn create_file(
     let fd = match openat(dir, name, flags, Mode::from_raw_mode(opts.mode)) {
         Ok(fd) => fd,
         Err(Errno::EXIST) => return Err(SafeFsError::Raced(shown.to_owned())),
-        Err(e) => return Err(e.into()),
+        Err(e) => return Err(io_error(shown)(e)),
     };
-    if opts.strict_owner {
-        check_strict(&fstat(&fd)?, shown, euid)?;
+    if opts.policy == TrustPolicy::Strict {
+        check_strict(&fstat_at_path(&fd, shown)?, shown, euid)?;
     }
     Ok(fd)
 }
 
-fn walk(path: &Path, opts: &SafeOpenOptions, target: WalkTarget) -> Result<OwnedFd, SafeFsError> {
+/// `euid` is the identity used for trust decisions. It is always the effective UID, except in
+/// tests, where it allows testing files owned by another user without being root.
+fn walk(
+    path: &Path,
+    opts: &SafeOpenOptions,
+    target: WalkTarget,
+    euid: u32,
+) -> Result<OwnedFd, SafeFsError> {
     let mut pending = VecDeque::new();
     for comp in path.components() {
         match comp {
@@ -540,7 +521,6 @@ fn walk(path: &Path, opts: &SafeOpenOptions, target: WalkTarget) -> Result<Owned
         }
     }
 
-    let euid = geteuid().as_raw();
     let start = if path.has_root() { "/" } else { "." };
     let mut cur = open_start(start, opts, euid)?;
     let mut shown = PathBuf::from(start);
@@ -552,19 +532,19 @@ fn walk(path: &Path, opts: &SafeOpenOptions, target: WalkTarget) -> Result<Owned
                 link,
                 ids: link_ids,
             } => {
-                check_link(&link, link_ids, ids(&fstat(&cur)?))?;
+                check_link(&link, link_ids, ids(&fstat_at_path(&cur, &shown)?))?;
                 continue;
             }
             Step::Parent => {
-                cur = openat(&cur, "..", DIR_FLAGS, Mode::empty())?;
                 match shown.components().next_back() {
                     Some(Component::Normal(_)) => {
                         shown.pop();
                     }
                     _ => shown.push(".."),
                 }
-                if opts.strict_owner {
-                    check_strict(&fstat(&cur)?, &shown, euid)?;
+                cur = openat(&cur, "..", DIR_FLAGS, Mode::empty()).map_err(io_error(&shown))?;
+                if opts.policy == TrustPolicy::Strict {
+                    check_strict(&fstat_at_path(&cur, &shown)?, &shown, euid)?;
                 }
                 continue;
             }
@@ -583,14 +563,14 @@ fn walk(path: &Path, opts: &SafeOpenOptions, target: WalkTarget) -> Result<Owned
                 check_pending_links(&pending, (euid, getegid().as_raw()))?;
                 return create_file(&cur, &name, &shown, opts, euid);
             }
-            Err(e) => return Err(e.into()),
+            Err(e) => return Err(io_error(&shown)(e)),
         };
-        let st = fstat(&fd)?;
+        let st = fstat_at_path(&fd, &shown)?;
 
         match FileType::from_raw_mode(st.st_mode) {
             FileType::Symlink => {
                 if !trusted(&st, euid) {
-                    if opts.strict_owner {
+                    if opts.policy == TrustPolicy::Strict {
                         return Err(SafeFsError::SymLinkNotOwned {
                             path: shown,
                             owner: st.st_uid,
@@ -606,7 +586,7 @@ fn walk(path: &Path, opts: &SafeOpenOptions, target: WalkTarget) -> Result<Owned
                 if links > MAX_SYMLINKS {
                     return Err(SafeFsError::TooManySymlinks(path.to_owned()));
                 }
-                let link_target = readlinkat(&fd, "", Vec::new())?;
+                let link_target = readlinkat(&fd, "", Vec::new()).map_err(io_error(&shown))?;
                 let link_target = PathBuf::from(OsString::from_vec(link_target.into_bytes()));
 
                 shown.pop();
@@ -623,13 +603,13 @@ fn walk(path: &Path, opts: &SafeOpenOptions, target: WalkTarget) -> Result<Owned
                 }
             }
             FileType::Directory if !want_file => {
-                if opts.strict_owner {
+                if opts.policy == TrustPolicy::Strict {
                     check_strict(&st, &shown, euid)?;
                 }
                 cur = fd;
             }
             FileType::RegularFile if want_file => {
-                if opts.strict_owner {
+                if opts.policy == TrustPolicy::Strict {
                     check_strict(&st, &shown, euid)?;
                 }
                 check_pending_links(&pending, ids(&st))?;
@@ -641,12 +621,13 @@ fn walk(path: &Path, opts: &SafeOpenOptions, target: WalkTarget) -> Result<Owned
     }
 
     match target {
-        WalkTarget::Dir => Ok(openat(
+        WalkTarget::Dir => openat(
             &cur,
             ".",
             OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
             Mode::empty(),
-        )?),
+        )
+        .map_err(io_error(&shown)),
         WalkTarget::File => Err(SafeFsError::NotFile(path.to_owned())),
     }
 }
@@ -658,27 +639,27 @@ fn walk(path: &Path, opts: &SafeOpenOptions, target: WalkTarget) -> Result<Owned
 /// ```
 /// use std::fs::Permissions;
 /// use std::os::unix::fs::PermissionsExt;
-/// use rudder_module_type::safefs::{safe_chdir, SafeFsError};
+/// use rudder_module_type::safefs::{safe_chdir, TrustPolicy};
 ///
 /// # let dir = tempfile::tempdir()?;
 /// # std::fs::set_permissions(dir.path(), Permissions::from_mode(0o700))?;
 /// # std::fs::create_dir(dir.path().join("work"))?;
-/// # std::fs::write(dir.path().join("file"), b"")?;
-/// safe_chdir(dir.path().join("work"), false)?;
+/// safe_chdir(dir.path().join("work"), TrustPolicy::Strict)?;
 /// assert_eq!(
 ///     std::env::current_dir()?,
 ///     dir.path().join("work").canonicalize()?
 /// );
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-pub fn safe_chdir<P: AsRef<Path>>(path: P, strict_owner: bool) -> Result<(), SafeFsError> {
+pub fn safe_chdir<P: AsRef<Path>>(path: P, policy: TrustPolicy) -> Result<(), SafeFsError> {
+    let path = path.as_ref();
     let fd = walk(
-        path.as_ref(),
-        SafeOpenOptions::new().strict_owner(strict_owner),
+        path,
+        &SafeOpenOptions::new(policy),
         WalkTarget::Dir,
+        geteuid().as_raw(),
     )?;
-    fchdir(fd)?;
-    Ok(())
+    fchdir(fd).map_err(io_error(path))
 }
 
 #[cfg(test)]
@@ -687,7 +668,7 @@ mod tests {
 
     use std::fs::{self, File, Permissions};
     use std::io::{ErrorKind, Read, Write};
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, lchown, symlink};
 
     use tempfile::TempDir;
 
@@ -712,9 +693,36 @@ mod tests {
     }
 
     fn strict() -> SafeOpenOptions {
-        let mut opts = SafeOpenOptions::new();
-        opts.strict_owner(true);
-        opts
+        SafeOpenOptions::new(TrustPolicy::Strict)
+    }
+
+    fn compatible() -> SafeOpenOptions {
+        SafeOpenOptions::new(TrustPolicy::CfengineCompatible)
+    }
+
+    /// A user who does not own the files created by the tests.
+    fn other_user() -> u32 {
+        geteuid().as_raw() + 1
+    }
+
+    /// Make sure `other_user` does not trust `path`: root is always trusted, so files created by
+    /// tests running as root need another owner.
+    fn untrust(path: &Path) {
+        if geteuid().is_root() {
+            lchown(path, Some(4242), Some(4242)).unwrap();
+        }
+    }
+
+    fn create_link(tmp: &TempDir, name: &str, target: impl AsRef<Path>) -> PathBuf {
+        let path = tmp.path().join(name);
+        symlink(target, &path).unwrap();
+        path
+    }
+
+    fn content(mut file: File) -> String {
+        let mut content = String::new();
+        file.read_to_string(&mut content).unwrap();
+        content
     }
 
     #[test]
@@ -722,7 +730,7 @@ mod tests {
         let tmp = tmp();
         let path = create_file(&tmp, "file", 0o600);
         let mut content = String::new();
-        SafeOpenOptions::new()
+        compatible()
             .open(&path)
             .unwrap()
             .read_to_string(&mut content)
@@ -731,19 +739,40 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_fails() {
+    fn missing_component_is_reported() {
         let tmp = tmp();
-        let err = SafeOpenOptions::new()
-            .open(tmp.path().join("missing"))
-            .unwrap_err();
-        assert!(matches!(err, SafeFsError::Io(e) if e.kind() == ErrorKind::NotFound));
+        let missing = tmp.path().join("missing");
+        let err = compatible().open(missing.join("file")).unwrap_err();
+        assert!(err.to_string().contains(&format!("{missing:?}")), "{err}");
+        assert!(matches!(
+            err,
+            SafeFsError::Io { path, error } if path == missing && error.kind() == ErrorKind::NotFound
+        ));
+    }
+
+    #[test]
+    fn escapes_paths_in_errors() {
+        let tmp = tmp();
+        let err = compatible().open(tmp.path().join("a\nb")).unwrap_err();
+        assert!(!err.to_string().contains('\n'));
+    }
+
+    #[test]
+    fn rejects_invalid_options() {
+        let tmp = tmp();
+        let path = create_file(&tmp, "file", 0o600);
+        for opts in [compatible().read(false), compatible().truncate(true)] {
+            let err = opts.open(&path).unwrap_err();
+            assert!(matches!(err, SafeFsError::InvalidOptions(_)));
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"data");
     }
 
     #[test]
     fn creates_file_with_mode() {
         let tmp = tmp();
         let path = tmp.path().join("new");
-        safe_open(&path, &Permissions::from_mode(0o600)).unwrap();
+        safe_open(&path, &Permissions::from_mode(0o600), TrustPolicy::Strict).unwrap();
         assert_eq!(fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
     }
 
@@ -751,7 +780,7 @@ mod tests {
     fn truncates_file() {
         let tmp = tmp();
         let path = create_file(&tmp, "file", 0o600);
-        SafeOpenOptions::new()
+        compatible()
             .write(true)
             .truncate(true)
             .open(&path)
@@ -767,7 +796,7 @@ mod tests {
         let path = create_file(&tmp, "file", 0o666);
         let err = strict().open(&path).unwrap_err();
         assert!(matches!(err, SafeFsError::WritableByOthers { .. }));
-        SafeOpenOptions::new().open(&path).unwrap();
+        compatible().open(&path).unwrap();
     }
 
     #[test]
@@ -800,7 +829,7 @@ mod tests {
     fn rejects_directory() {
         let tmp = tmp();
         let path = create_dir(&tmp, "dir", 0o700);
-        let err = SafeOpenOptions::new().open(&path).unwrap_err();
+        let err = compatible().open(&path).unwrap_err();
         assert!(matches!(err, SafeFsError::NotFile(_)));
     }
 
@@ -809,7 +838,7 @@ mod tests {
         let tmp = tmp();
         create_dir(&tmp, "dir", 0o700);
         create_file(&tmp, "file", 0o600);
-        let err = SafeOpenOptions::new()
+        let err = compatible()
             .open(tmp.path().join("dir/../file"))
             .unwrap_err();
         assert!(matches!(err, SafeFsError::InvalidPathComponent(_)));
@@ -820,7 +849,7 @@ mod tests {
         let tmp = tmp();
         let dir = create_dir(&tmp, "dir", 0o700);
         let saved = std::env::current_dir().unwrap();
-        safe_chdir(&dir, false).unwrap();
+        safe_chdir(&dir, TrustPolicy::CfengineCompatible).unwrap();
         let cwd = std::env::current_dir().unwrap();
         std::env::set_current_dir(saved).unwrap();
         assert_eq!(cwd, dir.canonicalize().unwrap());
@@ -830,7 +859,125 @@ mod tests {
     fn chdir_rejects_file() {
         let tmp = tmp();
         let path = create_file(&tmp, "file", 0o600);
-        let err = safe_chdir(&path, false).unwrap_err();
+        let err = safe_chdir(&path, TrustPolicy::CfengineCompatible).unwrap_err();
         assert!(matches!(err, SafeFsError::NotDirectory(_)));
+    }
+
+    #[test]
+    fn follows_trusted_symlinks() {
+        let tmp = tmp();
+        let file = create_file(&tmp, "file", 0o600);
+        create_dir(&tmp, "dir", 0o700);
+        create_link(&tmp, "dir/up", "../file");
+        create_link(&tmp, "relative", "file");
+        create_link(&tmp, "absolute", &file);
+        create_link(&tmp, "parent", "dir/../file");
+        create_link(&tmp, "chain", "dir/up");
+        create_link(&tmp, "to_dir", "dir");
+
+        for name in ["relative", "absolute", "parent", "chain", "to_dir/up"] {
+            let path = tmp.path().join(name);
+            assert_eq!(content(compatible().open(&path).unwrap()), "data");
+            assert_eq!(content(strict().open(&path).unwrap()), "data");
+        }
+    }
+
+    #[test]
+    fn follows_untrusted_symlink_to_same_owner() {
+        let tmp = tmp();
+        untrust(&create_file(&tmp, "file", 0o644));
+        let link = create_link(&tmp, "link", "file");
+        untrust(&link);
+        let file = compatible().open_as(&link, other_user()).unwrap();
+        assert_eq!(content(file), "data");
+    }
+
+    #[test]
+    fn rejects_untrusted_symlink_to_another_owner() {
+        let tmp = tmp();
+        // Owned by root
+        let link = create_link(&tmp, "link", "/etc/passwd");
+        let to_dir = create_link(&tmp, "to_dir", "/etc");
+        let chain = create_link(&tmp, "chain", "link");
+        for path in [&link, &to_dir, &chain] {
+            untrust(path);
+        }
+
+        for path in [link, to_dir.join("passwd"), chain] {
+            let err = compatible().open_as(&path, other_user()).unwrap_err();
+            assert!(
+                matches!(err, SafeFsError::SymLinkOwnerMismatch { .. }),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn symlink_must_have_the_owner_and_group_of_its_target() {
+        let link = Path::new("link");
+        assert!(check_link(link, (1000, 1000), (1000, 1000)).is_ok());
+        assert!(check_link(link, (1000, 1000), (1000, 0)).is_err());
+        assert!(check_link(link, (1000, 1000), (0, 1000)).is_err());
+    }
+
+    #[test]
+    fn strict_rejects_untrusted_symlink() {
+        // The parent directories must be trusted, so the link has to be directly in `/tmp`
+        let link = tempfile::Builder::new()
+            .make_in("/tmp", |path| symlink("/etc/passwd", path))
+            .unwrap();
+        untrust(link.path());
+        let err = strict().open_as(link.path(), other_user()).unwrap_err();
+        assert!(matches!(err, SafeFsError::SymLinkNotOwned { .. }), "{err}");
+    }
+
+    #[test]
+    fn creates_through_trusted_dangling_symlink() {
+        let tmp = tmp();
+        let link = create_link(&tmp, "link", "new");
+        compatible().write(true).create(true).open(&link).unwrap();
+        assert!(tmp.path().join("new").is_file());
+    }
+
+    #[test]
+    fn does_not_create_through_untrusted_dangling_symlink() {
+        let tmp = tmp();
+        let link = create_link(&tmp, "link", "new");
+        untrust(&link);
+        compatible()
+            .write(true)
+            .create(true)
+            .open_as(&link, other_user())
+            .unwrap_err();
+        assert!(!tmp.path().join("new").exists());
+    }
+
+    #[test]
+    fn limits_the_number_of_symlinks() {
+        let tmp = tmp();
+        create_file(&tmp, "0", 0o600);
+        for i in 1..=MAX_SYMLINKS + 1 {
+            create_link(&tmp, &i.to_string(), (i - 1).to_string());
+        }
+        let open = |i: u32| compatible().open(tmp.path().join(i.to_string()));
+        open(MAX_SYMLINKS).unwrap();
+        let err = open(MAX_SYMLINKS + 1).unwrap_err();
+        assert!(matches!(err, SafeFsError::TooManySymlinks(_)));
+
+        let link = create_link(&tmp, "loop", "loop");
+        let err = compatible().open(link).unwrap_err();
+        assert!(matches!(err, SafeFsError::TooManySymlinks(_)));
+    }
+
+    #[test]
+    fn rejects_symlink_to_directory() {
+        let tmp = tmp();
+        create_dir(&tmp, "dir", 0o700);
+        for target in ["dir", "/", "."] {
+            let link = create_link(&tmp, &format!("to_{}", target.len()), target);
+            let err = compatible().open(&link).unwrap_err();
+            assert!(matches!(err, SafeFsError::NotFile(_)));
+            fs::remove_file(link).unwrap();
+        }
     }
 }

@@ -4369,6 +4369,7 @@ dependencies = [
  "similar",
  "skip_bom",
  "tempfile",
+ "thiserror 2.0.20",
  "uuid",
 ]
 
