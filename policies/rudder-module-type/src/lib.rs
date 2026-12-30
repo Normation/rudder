@@ -484,25 +484,62 @@ pub mod encoding {
 /// We could use <https://crates.io/crates/atomic-write-file> for more advanced use-cases
 /// (larger files, std-like interface, etc.), but this is enough for our current needs.
 pub mod atomic_file_write {
-    #[cfg(unix)]
-    use std::fs::OpenOptions;
+    use anyhow::Result;
     use std::io::Write;
     use std::path::Path;
-    #[cfg(unix)]
-    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 
-    pub fn atomic_write(dst: &Path, content: &[u8]) -> Result<(), std::io::Error> {
+    /// Replace the content of `dst`, or create it. Readers see either the old or the new content.
+    ///
+    /// The result is always a new file, with the permissions of any new file: nothing is copied from
+    /// the replaced file, as it can have been created by another user.
+    ///
+    /// The path of the directory is resolved by [`safefs`](crate::safefs), with
+    /// [`TrustPolicy::CfengineCompatible`](crate::safefs::TrustPolicy::CfengineCompatible). In
+    /// particular, paths going through untrusted symlinks are refused.
+    #[cfg(target_os = "linux")]
+    pub fn atomic_write(dst: &Path, content: &[u8]) -> Result<()> {
+        use crate::safefs::{SafeDir, TrustPolicy};
+        use uuid::Uuid;
+
+        // The destination can legitimately be in a directory owned by any user
+        let (dir, name) = SafeDir::open_parent(dst, TrustPolicy::CfengineCompatible)?;
+        // Not `tempfile`, as it works with paths: it would resolve the directory again to create, rename
+        // and remove the file, and follow a symlink which has replaced it since it was checked.
+        //
+        // The name is unpredictable, so that users who can write to the directory cannot block the
+        // creation by using it first.
+        let tmp_name = format!(".{}.rudder_tmp", Uuid::new_v4());
+
+        // Same mode as `File::create`, restricted by the umask
+        let mut tmp_file = dir.create_new(&tmp_name, 0o666)?;
+        let result = tmp_file
+            .write_all(content)
+            .and_then(|()| tmp_file.sync_all())
+            .map_err(anyhow::Error::from)
+            .and_then(|()| Ok(dir.rename(&tmp_file, &tmp_name, name)?));
+        if result.is_err() {
+            // The first error is the interesting one
+            let _ = dir.remove_file(&tmp_name);
+        }
+        result?;
+
+        // Ensure the directory entry is flushed to disk
+        dir.sync()?;
+        Ok(())
+    }
+
+    /// Replace the content of `dst`, or create it. Readers see either the old or the new content.
+    #[cfg(not(target_os = "linux"))]
+    pub fn atomic_write(dst: &Path, content: &[u8]) -> Result<()> {
         let mut builder = tempfile::Builder::new();
         builder.suffix(".rudder_tmp");
-        // Match File::create's creation mode, subject to the process umask.
+        // Same mode as `File::create`, restricted by the umask
         #[cfg(unix)]
-        builder.permissions(Permissions::from_mode(0o666));
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
 
         let mut tmp_file = builder.tempfile_in(dst.parent().unwrap_or(Path::new(".")))?;
         tmp_file.write_all(content)?;
         tmp_file.as_file().sync_all()?;
-
-        // Rename the temporary file to the destination
         tmp_file.persist(dst)?;
 
         // Ensure the directory entry is flushed to disk.
@@ -510,10 +547,8 @@ pub mod atomic_file_write {
         // already durable there, so this is Unix-only.
         #[cfg(unix)]
         if let Some(parent) = dst.parent() {
-            let dir = OpenOptions::new().read(true).open(parent)?;
-            dir.sync_all()?;
+            std::fs::File::open(parent)?.sync_all()?;
         }
-
         Ok(())
     }
 
@@ -562,6 +597,7 @@ pub mod atomic_file_write {
         #[cfg(unix)]
         #[test]
         fn replacement_uses_file_creation_permissions() {
+            use std::{fs::Permissions, os::unix::fs::PermissionsExt};
             let dir = tempfile::tempdir().unwrap();
             let reference = dir.path().join("reference");
             let expected = fs::File::create(reference)
@@ -576,6 +612,49 @@ pub mod atomic_file_write {
             atomic_write(&dst, b"content").unwrap();
 
             assert_eq!(fs::metadata(dst).unwrap().permissions(), expected);
+        }
+
+        #[test]
+        fn it_removes_the_temporary_file_on_failure() {
+            let dir = tempfile::tempdir().unwrap();
+            // A file cannot replace a directory
+            let dst = dir.path().join("conf");
+            fs::create_dir(&dst).unwrap();
+
+            atomic_write(&dst, b"content").unwrap_err();
+
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        }
+
+        #[test]
+        fn it_accepts_parent_dir_components() {
+            let dir = tempfile::tempdir().unwrap();
+            fs::create_dir(dir.path().join("sub")).unwrap();
+
+            atomic_write(&dir.path().join("sub/../conf.ini"), b"content").unwrap();
+
+            assert_eq!(fs::read(dir.path().join("conf.ini")).unwrap(), b"content");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn it_resolves_the_directory_with_safefs() {
+            use crate::safefs::SafeFsError;
+
+            // Testing with untrusted symlinks requires another user, but the kernel would also
+            // follow this one
+            let dir = tempfile::tempdir().unwrap();
+            let dst = Path::new("/proc/self/root")
+                .join(dir.path().strip_prefix("/").unwrap())
+                .join("conf.ini");
+
+            let err = atomic_write(&dst, b"content").unwrap_err();
+
+            assert!(matches!(
+                err.downcast_ref(),
+                Some(SafeFsError::ProcfsSymlink(_))
+            ));
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
         }
     }
 }
