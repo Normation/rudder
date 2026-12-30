@@ -31,6 +31,8 @@ pub mod permissions_group_acl_present_test;
 
 pub mod permissions_other_acl_present_test;
 
+pub mod sharedfile_to_node_test;
+
 pub mod user_methods_test; // todo windows support
 
 pub mod variable_string_default_test;
