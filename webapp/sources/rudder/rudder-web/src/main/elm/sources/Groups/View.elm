@@ -19,9 +19,6 @@ import Utils.TooltipUtils exposing (buildTooltipContent)
 view : Model -> Html Msg
 view model =
     let
-        groupsList =
-            getElemsWithCompliance model
-
         groupTreeElem : Group -> Html Msg
         groupTreeElem item =
             let
@@ -124,9 +121,6 @@ view model =
         templateMain =
             case model.mode of
                 Loading ->
-                    generateLoadingTable False 5
-
-                LoadingTable ->
                     generateLoadingTable False 5
 
                 GroupTable ->
