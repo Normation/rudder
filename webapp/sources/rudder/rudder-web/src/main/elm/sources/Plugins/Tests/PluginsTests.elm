@@ -26,6 +26,20 @@ pluginFuzz =
         |> andMap licenseStatusFuzzer
         |> andMap bool
         |> andMap (list pluginCalloutFuzzer)
+        |> andMap categoryNameFuzzer
+        |> andMap string
+
+
+categoryNameFuzzer : Fuzzer PluginCategoryName
+categoryNameFuzzer =
+    oneOf
+        [ constant PatchManagement
+        , constant SecurityBenchmarks
+        , constant CISBenchmarks
+        , constant Enterprise
+        , constant ThirdPartyIntegrations
+        , constant UnknownCategory
+        ]
 
 
 pluginCalloutFuzzer : Fuzzer PluginCalloutError
@@ -75,7 +89,7 @@ pluginStatusFuzzer =
 
 licenseInfoFuzzer : Fuzzer LicenseInfo
 licenseInfoFuzzer =
-    map5 LicenseInfo string int string posixFuzzer posixFuzzer
+    map6 LicenseInfo string (maybe int) string string posixFuzzer posixFuzzer
 
 
 posixFuzzer : Fuzzer Posix

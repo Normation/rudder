@@ -379,7 +379,7 @@ $spinner-height-sm: $spinner-width-sm;
   .pane { padding: 15px }
   .pane.on { display: block; }
   .pane h2 { margin: 0; font-size: 24px; font-weight: 400; display: flex; align-items: center; gap: 10px; }
-  .phead { display: flex; align-items: flex-start; gap: 10px; }
+  .phead { display: flex; align-items: flex-start; gap: 10px; justify-content: space-between; }
   .sub { color: var(--muted); font-size: 13px; margin: 6px 0 14px; }
   .pane dl { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; margin: 14px 0; font-size: 13px; }
   .pane dt { color: var(--muted); }

@@ -115,17 +115,17 @@ displaySidePane sidePaneView =
                     [ class "pane" ]
                     [ div
                         [ class "phead" ]
-                        [ h2 [] [ text "Human-readable plugin name" ] -- todo
+                        [ h2 [] [ text <| plugin.friendlyName ]
                         , button [ class "btn btn-default", onClick CloseSidePane ] [ span [ class "fa fa-times" ] [] ]
                         ]
-                    , div [ class "sub" ] [] -- todo : plugin install status badge, plugin type, category. must be CIS > Benchmarks for cis benchmark implementations
-                    , div [ class "actions" ] [] -- todo : available actions for this plugin ; up to 3 buttons (install/upgrade, enable/disable, uninstall)
+                    , div [ class "sub" ]
+                        [ pluginStatusBadge plugin True
+                        , text <| pluginCategoryNameText plugin.category
+                        ]
+                    , div [ class "actions" ]
+                        -- todo : available actions for this plugin ; up to 3 buttons (install/upgrade, enable/disable, uninstall)
+                        []
                     , p [] [ text plugin.description ]
-                    , p []
-                        [ span [ class "ms-0 me-1 fa fa-info-circle icon-info" ] [] ]
-
-                    -- todo : plugin dependencies if applicable (e.g. Installation of this plugin requires that security benchmarks also be installed.)
-                    -- todo when click on the name of the dependencies, open the side pane for this plugin
                     , dl
                         [ class "id-card" ]
                         [ dt [] [ text "ID" ]
@@ -437,23 +437,57 @@ displayPluginsSection totalCount pluginsModel =
 
 categorizedPluginList : PluginsViewModel -> List Plugin -> List (Html Msg)
 categorizedPluginList pluginsModel plugins =
-    [ div
-        [ class "group" ]
-        [ div
-            [ class "ghead" ]
-            [ span [ class "chev" ] [ text "▾" ]
-            , input [ class "gcb", type_ "checkbox" ] [] -- todo functional checkbox
-            , span [ class "gname" ]
-                [ i [ class "fa fa-shield me-2" ] [] -- todo category icon
-                , text "Category name" -- todo category name
+    let
+        displayCategory : PluginCategoryName -> Html Msg
+        displayCategory c =
+            let
+                pluginList =
+                    plugins |> List.filter (\p -> p.category == c)
+
+                count =
+                    pluginList |> List.length |> String.fromInt
+
+                installedCount =
+                    pluginList
+                        |> List.filter (\p -> p.installStatus == Installed Enabled)
+                        |> List.length
+                        |> (\i ->
+                                if i > 0 then
+                                    String.fromInt i ++ " installed"
+
+                                else
+                                    ""
+                           )
+
+                subcategories =
+                    if c == SecurityBenchmarks then
+                        displayCategory CISBenchmarks
+
+                    else
+                        text ""
+            in
+            div
+                [ class "group" ]
+                [ div
+                    [ class "ghead" ]
+                    [ span [ class "chev" ] [ text "▾" ]
+                    , input [ class "gcb", type_ "checkbox" ] [] -- todo functional checkbox
+                    , span [ class "gname" ]
+                        [ text <| pluginCategoryNameText c
+                        ]
+                    , span [ class "count" ] [ text count ]
+                    , span [ class "gsum" ] [ text installedCount ] --todo update available count in yellow color
+                    ]
+                , div
+                    [ class "items" ]
+                    (List.map (displayPlugin pluginsModel) pluginList ++ [ subcategories ])
                 ]
-            , span [ class "count" ] [ text "8" ] -- todo plugin count
-            , span [ class "gsum" ] [ text "5 installed · 1 update available" ] --todo plugin status indication
-            ]
-        , div
-            [ class "items" ]
-            (List.map (displayPlugin pluginsModel) plugins)
-        ]
+    in
+    [ displayCategory SecurityBenchmarks
+    , displayCategory CISBenchmarks
+    , displayCategory PatchManagement
+    , displayCategory Enterprise
+    , displayCategory ThirdPartyIntegrations
     ]
 
 
@@ -582,6 +616,30 @@ displayMainLicense license zone now =
                 displayGlobalLicense zone now l
 
 
+pluginStatusBadge : Plugin -> Bool -> Html Msg
+pluginStatusBadge p addSpace =
+    let
+        spaceClass =
+            if addSpace then
+                " me-2"
+
+            else
+                ""
+    in
+    case ( p.installStatus, p.noLicense ) of
+        ( Installed Disabled, _ ) ->
+            span [ class ("st disabled" ++ spaceClass) ] [ text "Disabled" ]
+
+        ( _, True ) ->
+            span [ class ("st unavail" ++ spaceClass) ] [ text "No license" ]
+
+        ( Installed Enabled, _ ) ->
+            span [ class ("st installed" ++ spaceClass) ] [ text "Installed" ]
+
+        ( Uninstalled, _ ) ->
+            text ""
+
+
 displayPlugin : PluginsViewModel -> Plugin -> Html Msg
 displayPlugin pluginsModel p =
     let
@@ -603,20 +661,6 @@ displayPlugin pluginsModel p =
 
                 Selection b ->
                     [ input [ id p.id, type_ "checkbox", class "cb", checked b, onCheck (checkOne p.id) ] [] ]
-
-        statusBadge =
-            case ( p.installStatus, p.noLicense ) of
-                ( Installed Disabled, _ ) ->
-                    span [ class "st disabled" ] [ text "Disabled" ]
-
-                ( _, True ) ->
-                    span [ class "st unavail" ] [ text "No license" ]
-
-                ( Installed Enabled, _ ) ->
-                    span [ class "st installed" ] [ text "Installed" ]
-
-                ( Uninstalled, _ ) ->
-                    text ""
     in
     div
         [ class <| "plugin-row " ++ Maybe.withDefault "" pluginCardBgClass
@@ -624,8 +668,8 @@ displayPlugin pluginsModel p =
         ]
         (checkbox
             ++ [ div [ class "name" ]
-                    [ b [] [ text p.description ]
-                    , statusBadge
+                    [ b [] [ text p.friendlyName ]
+                    , pluginStatusBadge p False
                     ]
                , div [ class "meta" ] [ text <| "v" ++ p.version ]
                ]
