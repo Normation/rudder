@@ -12,12 +12,6 @@ import Utils.DateUtils exposing (posixToDateString)
 view : Model -> Html Msg
 view model =
     case model.currentTab of
-        Loading ->
-            div
-                [ class "spinner-border", Html.Attributes.attribute "role" "status" ]
-                [ span [ class "sr-only", class "visually-hidden" ] [ text "Loading..." ]
-                ]
-
         Welcome ->
             viewWelcome
 
@@ -90,7 +84,7 @@ viewConfigureLicense accountForm =
             [ button
                 [ class "btn btn-success mb-2"
                 , onClick SubmitLicenseCredentials
-                , disabled (accountForm |> canSubmitAccountForm)
+                , disabled (accountForm |> canSubmitAccountForm |> not)
                 ]
                 [ text "Configure license" ]
             , br [] []

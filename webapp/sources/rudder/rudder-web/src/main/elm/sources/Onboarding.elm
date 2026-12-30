@@ -3,7 +3,7 @@ port module Onboarding exposing (..)
 import Browser
 import Dict
 import Http exposing (Error(..))
-import Onboarding.ApiCalls exposing (getPluginInfos, getSetupDone, postAccountSettings, postSetupDone)
+import Onboarding.ApiCalls exposing (getPluginInfos, postAccountSettings, postSetupDone)
 import Onboarding.DataTypes exposing (AccountForm(..), AccountSettings, ContextPath(..), LicenseInfo(..), Model, Msg(..), PluginWithLicense, PluginsWithLicense(..), Tab(..))
 import Onboarding.View exposing (view)
 import Plugins.PluginData exposing (LicenseGlobal, LicenseStatus(..), Plugin)
@@ -116,28 +116,6 @@ update msg model =
         ApiCall cmd ->
             ( model, cmd )
 
-        GetSetupDone res ->
-            case res of
-                Ok True ->
-                    ( model, getPluginInfos model.contextPath GetPluginsInit )
-
-                Ok False ->
-                    ( { model | currentTab = Welcome }, Cmd.none )
-
-                Err err ->
-                    { model | currentTab = Welcome } |> processApiError "fetching value of rudder_setup_done setting" err
-
-        GetPluginsInit (Ok pluginsWithLicense) ->
-            case pluginsWithLicense of
-                NoGlobalLicense ->
-                    ( { model | currentTab = NoLicense }, Cmd.none )
-
-                PluginList licenseGlobal plugins ->
-                    ( { model | currentTab = Success licenseGlobal (plugins |> pluginsRequiringLicense) }, Cmd.none )
-
-        GetPluginsInit (Err err) ->
-            { model | currentTab = Welcome } |> processApiError "fetching license and plugin settings" err
-
         SkipLicenseConfiguration ->
             ( model, postSetupDone model.contextPath SetupDoneNoLicense )
 
@@ -238,6 +216,6 @@ init flags =
                 |> Maybe.withDefault (\() -> Time.utc)
 
         model =
-            Model (ContextPath flags.contextPath) Loading (initTimeZone ())
+            Model (ContextPath flags.contextPath) Welcome (initTimeZone ())
     in
-    ( model, getSetupDone model.contextPath )
+    ( model, Cmd.none )

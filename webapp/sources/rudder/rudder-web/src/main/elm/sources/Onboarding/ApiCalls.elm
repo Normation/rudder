@@ -1,29 +1,15 @@
 module Onboarding.ApiCalls exposing (..)
 
-import Http exposing (emptyBody, expectJson, expectString, header, jsonBody, request)
+import Http exposing (emptyBody, expectJson, header, jsonBody, request)
 import Json.Encode
 import Onboarding.DataTypes exposing (AccountSettings, ContextPath(..), Model, Msg(..), PluginsWithLicense)
 import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginsWithLicense, decodeSetupDone)
 import Onboarding.JsonEncoder exposing (encodeAccountSettings)
-import Plugins.PluginData exposing (PluginMetadata)
 
 
 getUrl : ContextPath -> String -> String
 getUrl (ContextPath cp) url =
     cp ++ "/secure/api" ++ url
-
-
-getSetupDone : ContextPath -> Cmd Msg
-getSetupDone contextPath =
-    request
-        { method = "GET"
-        , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
-        , url = getUrl contextPath "/settings/rudder_setup_done"
-        , body = emptyBody
-        , expect = expectJson GetSetupDone decodeSetupDone
-        , timeout = Nothing
-        , tracker = Nothing
-        }
 
 
 postAccountSettings : ContextPath -> AccountSettings -> Cmd Msg

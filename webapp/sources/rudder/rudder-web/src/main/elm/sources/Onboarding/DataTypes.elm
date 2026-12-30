@@ -38,8 +38,7 @@ type alias PluginWithLicense =
 
 
 type Tab
-    = Loading
-    | Welcome
+    = Welcome
     | ConfigureLicense AccountForm
     | NoLicense
     | Success LicenseGlobal (List PluginWithLicense)
@@ -65,8 +64,6 @@ type PluginsWithLicense
 
 type Msg
     = ApiCall (Cmd Msg)
-    | GetSetupDone (Result Http.Error Bool)
-    | GetPluginsInit (Result Http.Error PluginsWithLicense)
     | SkipLicenseConfiguration
     | SetupDoneNoLicense (Result Http.Error Bool)
     | ChooseOnlineConfiguration
