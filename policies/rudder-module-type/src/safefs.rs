@@ -24,15 +24,41 @@
 //!     target.
 //!
 //!   At most [`MAX_SYMLINKS`] symlinks are followed.
+//! - In [shared directories](#shared-directories), entries planted by other users are refused.
+//! - Symlinks located in procfs are refused. Some of them, like `/proc/<pid>/root`, lead to another
+//!   mount namespace, but their text does not say it. This includes `/proc/self`, and the
+//!   paths that go through it, like `/etc/mtab` or `/dev/stdin`.
 //! - The final file must be a regular file.
 //! - New files are created with `O_CREAT | O_EXCL`.
+//! - Paths containing `..` are rejected, but `..` is allowed in the target of symlinks.
+//!
+//! ## Shared directories
+//!
+//! A shared directory has the sticky bit and is writable by group or others, like `/tmp`. Anyone can
+//! create an entry there before we do, in order to choose where we write.
+//!
+//! In these directories, a symlink, or an existing file opened with write access or with `create`,
+//! must:
+//!
+//! - be owned by root, by the effective user or by the owner of the directory;
+//! - have a single hard link, as a hard link to a file or symlink owned by root is also owned by
+//!   root.
+//!
+//! These rules are close to the `fs.protected_symlinks`, `fs.protected_regular` and
+//! `fs.protected_hardlinks` sysctls, but they apply whatever the value of the sysctls. The kernel
+//! does not apply the first two for us, as we resolve symlinks ourselves and do not use `O_CREAT` on
+//! existing files.
+//!
+//! Opening another user's file read-only is still allowed by [`TrustPolicy::CfengineCompatible`]:
+//! do not trust its content.
 //!
 //! # Strict policy
 //!
 //! With [`TrustPolicy::Strict`], the following checks are added:
 //!
 //! - Every traversed directory must be trusted and must not be writable by
-//!   group or others, unless it has the sticky bit (e.g. `/tmp`).
+//!   group or others, unless it has the sticky bit (e.g. `/tmp`). This refuses `/var/log` on Ubuntu,
+//!   as it is writable by the `syslog` group.
 //! - The final file, including a newly created one, must be trusted, must not
 //!   be writable by group or others, and must not have other hard links.
 //! - For relative paths, the current working directory is validated, but not
@@ -40,19 +66,22 @@
 //!
 //! # Differences from CFEngine
 //!
-//! [`TrustPolicy::CfengineCompatible`] applies CFEngine's symlink trust policy:
-//! A link is followed if it is owned by root or by the effective user, or if it has the same owner
-//! and group as its target. CFEngine lets the kernel follow links and then compares the ownership
-//! of the name with the ownership of the opened object.
-//! This module opens every component with O_NOFOLLOW and resolves links itself with readlinkat,
-//! up to 40 links (the kernel's limit).
+//! [`TrustPolicy::CfengineCompatible`] applies the symlink policy of CFEngine's `safe_open`, but it is
+//! **stricter than CFEngine** on some points. A policy that works with a CFEngine promise can hence be
+//! refused here:
 //!
-//! [`TrustPolicy::Strict`] has no CFEngine equivalent. It requires every
-//! symlink to be trusted, and requires every traversed directory and the final file to be trusted
-//! and not writable by group or others (sticky directories excepted). It also rejects hard-linked
-//! files. Paths containing `..` are also rejected. When another process creates the file at the same
-//! moment, CFEngine retries up to 3 times and then fails with EACCES, but this module fails at once
-//! with SafeFsError::Raced.
+//! | Case | CFEngine | This module |
+//! |---|---|---|
+//! | Write to another user's file in a shared directory like `/tmp` | Allowed | Refused, unless it belongs to the owner of the directory |
+//! | Follow another user's symlink in a shared directory, to a file of the same user | Depends on `fs.protected_symlinks` | Refused, unless it belongs to the owner of the directory |
+//! | Write to a hard-linked file, or follow a hard-linked symlink, in a shared directory | Allowed | Refused |
+//! | Symlinks located in procfs | Followed | Refused |
+//! | `..` in the path | Allowed | Refused |
+//!
+//! Outside of shared directories, for example in the home directory of a user, files and symlinks are
+//! accepted under the same ownership rules as CFEngine.
+//!
+//! [`TrustPolicy::Strict`] has no CFEngine equivalent.
 //!
 //! # Examples
 //!
@@ -109,7 +138,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{File, Permissions},
     os::{
-        fd::OwnedFd,
+        fd::{AsFd, AsRawFd, OwnedFd},
         unix::{
             ffi::{OsStrExt, OsStringExt},
             fs::PermissionsExt,
@@ -119,7 +148,10 @@ use std::{
 };
 
 use rustix::{
-    fs::{CWD, FileType, Mode, OFlags, Stat, fstat, ftruncate, openat, readlinkat},
+    fs::{
+        CWD, FileType, Mode, OFlags, PROC_SUPER_MAGIC, Stat, fcntl_setfl, fstat, fstatfs,
+        ftruncate, openat, readlinkat,
+    },
     io::Errno,
     process::{fchdir, getegid, geteuid},
 };
@@ -127,6 +159,9 @@ use thiserror::Error;
 
 /// Same limit as the Linux kernel (`MAXSYMLINKS`).
 pub const MAX_SYMLINKS: u32 = 40;
+
+/// Same limit as CFEngine.
+const MAX_CREATE_ATTEMPTS: u32 = 3;
 
 const S_ISVTX: u32 = 0o1000;
 const WRITABLE_BY_OTHERS: u32 = 0o022;
@@ -141,9 +176,10 @@ pub enum TrustPolicy {
     ///
     /// For files that belong to Rudder.
     Strict,
-    /// Only check the symlinks, like CFEngine does.
+    /// Follow the symlinks that CFEngine follows, and allow files owned by any user.
     ///
-    /// For managed files, which can legitimately belong to any user.
+    /// For managed files, which can legitimately belong to any user. This is stricter than CFEngine
+    /// in directories like `/tmp`, see [the differences](self#differences-from-cfengine).
     CfengineCompatible,
 }
 
@@ -176,12 +212,22 @@ pub enum SafeFsError {
         owner: u32,
         euid: u32,
     },
+    #[error(
+        "{path:?} is owned by uid {owner} in a directory shared with other users, expected root (0), the effective user (uid {euid}) or the owner of the directory"
+    )]
+    UntrustedInSharedDirectory {
+        path: PathBuf,
+        owner: u32,
+        euid: u32,
+    },
     #[error("{path:?} is writable by group or others (mode {:o})", .mode & 0o7777)]
     WritableByOthers { path: PathBuf, mode: u32 },
     #[error("{path:?} has {nlink} hard links, expected 1")]
     HardLinked { path: PathBuf, nlink: u64 },
     #[error("too many levels of symbolic links (>{MAX_SYMLINKS}) resolving {0:?}")]
     TooManySymlinks(PathBuf),
+    #[error("refusing to follow {0:?}, as it is a symbolic link in procfs")]
+    ProcfsSymlink(PathBuf),
     #[error("path {0:?} has no filename")]
     PathHasNoFilename(PathBuf),
     #[error("{0:?} exists and is not a regular file")]
@@ -305,6 +351,9 @@ impl SafeOpenOptions {
                 "truncate requires write access",
             ));
         }
+        if self.create {
+            check_create_mode(self.policy, self.mode)?;
+        }
         self.open_as(path.as_ref(), geteuid().as_raw())
     }
 
@@ -422,9 +471,16 @@ fn check_strict(st: &Stat, path: &Path, euid: u32) -> Result<(), SafeFsError> {
             mode: st.st_mode,
         });
     }
+    if !is_dir {
+        check_single_link(st, path)?;
+    }
+    Ok(())
+}
+
+fn check_single_link(st: &Stat, path: &Path) -> Result<(), SafeFsError> {
     #[allow(clippy::useless_conversion)]
     let nlink = u64::from(st.st_nlink);
-    if !is_dir && nlink > 1 {
+    if nlink > 1 {
         return Err(SafeFsError::HardLinked {
             path: path.to_owned(),
             nlink,
@@ -433,7 +489,59 @@ fn check_strict(st: &Stat, path: &Path, euid: u32) -> Result<(), SafeFsError> {
     Ok(())
 }
 
-fn fstat_at_path(fd: &OwnedFd, shown: &Path) -> Result<Stat, SafeFsError> {
+/// The strict policy would refuse such a file, but only once it has been created.
+fn check_create_mode(policy: TrustPolicy, mode: u32) -> Result<(), SafeFsError> {
+    if policy == TrustPolicy::Strict && mode & WRITABLE_BY_OTHERS != 0 {
+        return Err(SafeFsError::InvalidOptions(
+            "the strict policy does not allow creating files writable by group or others",
+        ));
+    }
+    Ok(())
+}
+
+/// See [shared directories](self#shared-directories).
+fn check_shared_dir_entry(
+    dir: &Stat,
+    entry: &Stat,
+    path: &Path,
+    euid: u32,
+) -> Result<(), SafeFsError> {
+    let shared = dir.st_mode & S_ISVTX != 0 && dir.st_mode & WRITABLE_BY_OTHERS != 0;
+    if !shared {
+        return Ok(());
+    }
+    if !trusted(entry, euid) && entry.st_uid != dir.st_uid {
+        return Err(SafeFsError::UntrustedInSharedDirectory {
+            path: path.to_owned(),
+            owner: entry.st_uid,
+            euid,
+        });
+    }
+    check_single_link(entry, path)
+}
+
+/// Whether the path, or symlink target, can only be a directory.
+fn requires_directory(path: &Path) -> bool {
+    // `Path::components` ignores these
+    let path = path.as_os_str().as_bytes();
+    path.ends_with(b"/") || path.ends_with(b"/.")
+}
+
+fn is_procfs(dir: &OwnedFd) -> Result<bool, Errno> {
+    let stat = match fstatfs(dir) {
+        // `O_PATH` descriptors are only supported since Linux 3.12
+        Err(Errno::BADF) => fstatfs(openat(
+            dir,
+            ".",
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?),
+        result => result,
+    }?;
+    Ok(stat.f_type == PROC_SUPER_MAGIC)
+}
+
+fn fstat_at_path(fd: impl AsFd, shown: &Path) -> Result<Stat, SafeFsError> {
     fstat(fd).map_err(io_error(shown))
 }
 
@@ -446,26 +554,79 @@ fn open_start(start: &str, opts: &SafeOpenOptions, euid: u32) -> Result<OwnedFd,
     Ok(fd)
 }
 
+/// Open a component without following it if it is a symlink.
+fn open_component(dir: &OwnedFd, name: &OsStr, want_file: bool) -> Result<OwnedFd, Errno> {
+    if !want_file {
+        // `O_PATH` only triggers automounts when used with `O_DIRECTORY`
+        match openat(dir, name, DIR_FLAGS, Mode::empty()) {
+            // Can be a symlink
+            Err(Errno::NOTDIR) => {}
+            result => return result,
+        }
+    }
+    openat(dir, name, PATH_FLAGS, Mode::empty())
+}
+
+/// Open the file for I/O, after it has been checked through the `O_PATH` descriptor `checked`.
 fn reopen_file(
+    checked: &OwnedFd,
     dir: &OwnedFd,
     name: &OsStr,
-    expected: &Stat,
     shown: &Path,
     opts: &SafeOpenOptions,
 ) -> Result<OwnedFd, SafeFsError> {
-    let flags = opts.access_flags()
-        | OFlags::NOFOLLOW
-        | OFlags::CLOEXEC
-        | OFlags::NOCTTY
-        | OFlags::NONBLOCK;
-    let fd = openat(dir, name, flags, Mode::empty()).map_err(io_error(shown))?;
-    let st = fstat_at_path(&fd, shown)?;
-    if (st.st_dev, st.st_ino) != (expected.st_dev, expected.st_ino) {
-        return Err(SafeFsError::Raced(shown.to_owned()));
-    }
+    let flags = opts.access_flags() | OFlags::CLOEXEC | OFlags::NOCTTY;
+    let fd = match proc_fd_dir() {
+        // Opens the checked file, even if `name` is now something else
+        Some(proc_fd) => {
+            let link = checked.as_raw_fd().to_string();
+            openat(proc_fd, link, flags, Mode::empty()).map_err(io_error(shown))?
+        }
+        None => open_by_name(dir, name, flags, shown)?,
+    };
+    // `checked` is still open, so its inode number cannot have been reused
+    check_same_file(
+        &fstat_at_path(checked, shown)?,
+        &fstat_at_path(&fd, shown)?,
+        shown,
+    )?;
     if opts.truncate {
         ftruncate(&fd, 0).map_err(io_error(shown))?;
     }
+    Ok(fd)
+}
+
+/// `/proc/self/fd`, when it is really in procfs: it can be missing, or be a regular directory, in a
+/// custom root.
+fn proc_fd_dir() -> Option<OwnedFd> {
+    let dir = openat(CWD, "/proc/self/fd", DIR_FLAGS, Mode::empty()).ok()?;
+    is_procfs(&dir).ok()?.then_some(dir)
+}
+
+fn check_same_file(expected: &Stat, actual: &Stat, shown: &Path) -> Result<(), SafeFsError> {
+    if (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino) {
+        return Err(SafeFsError::Raced(shown.to_owned()));
+    }
+    Ok(())
+}
+
+/// The caller must check that the result is the expected file.
+fn open_by_name(
+    dir: &OwnedFd,
+    name: &OsStr,
+    flags: OFlags,
+    shown: &Path,
+) -> Result<OwnedFd, SafeFsError> {
+    // Do not block if the file has been replaced by a FIFO
+    let safe_flags = flags | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let fd = match openat(dir, name, safe_flags, Mode::empty()) {
+        Ok(fd) => fd,
+        // Replaced by a symlink, or removed
+        Err(Errno::LOOP | Errno::NOENT) => return Err(SafeFsError::Raced(shown.to_owned())),
+        Err(e) => return Err(io_error(shown)(e)),
+    };
+    // Remove `O_NONBLOCK`
+    fcntl_setfl(&fd, OFlags::empty()).map_err(io_error(shown))?;
     Ok(fd)
 }
 
@@ -493,6 +654,9 @@ fn create_file(
     Ok(fd)
 }
 
+/// Resolve `path`, and return a descriptor of the open file, or an `O_PATH` descriptor of the
+/// directory.
+///
 /// `euid` is the identity used for trust decisions. It is always the effective UID, except in
 /// tests, where it allows testing files owned by another user without being root.
 fn walk(
@@ -501,6 +665,10 @@ fn walk(
     target: WalkTarget,
     euid: u32,
 ) -> Result<OwnedFd, SafeFsError> {
+    if path.as_os_str().is_empty() {
+        return Err(SafeFsError::PathHasNoFilename(path.to_owned()));
+    }
+
     let mut pending = VecDeque::new();
     for comp in path.components() {
         match comp {
@@ -516,7 +684,7 @@ fn walk(
         if pending.is_empty() {
             return Err(SafeFsError::PathHasNoFilename(path.to_owned()));
         }
-        if path.as_os_str().as_bytes().ends_with(b"/") {
+        if requires_directory(path) {
             return Err(SafeFsError::InvalidPathComponent(path.to_owned()));
         }
     }
@@ -525,6 +693,7 @@ fn walk(
     let mut cur = open_start(start, opts, euid)?;
     let mut shown = PathBuf::from(start);
     let mut links = 0;
+    let mut create_attempts = 0;
 
     while let Some(step) = pending.pop_front() {
         let name = match step {
@@ -557,11 +726,20 @@ fn walk(
             .any(|s| matches!(s, Step::Name(_) | Step::Parent));
         let want_file = last && target == WalkTarget::File;
 
-        let fd = match openat(&cur, &name, PATH_FLAGS, Mode::empty()) {
+        let fd = match open_component(&cur, &name, want_file) {
             Ok(fd) => fd,
             Err(Errno::NOENT) if want_file && opts.create => {
                 check_pending_links(&pending, (euid, getegid().as_raw()))?;
-                return create_file(&cur, &name, &shown, opts, euid);
+                create_attempts += 1;
+                match create_file(&cur, &name, &shown, opts, euid) {
+                    // Probably created by a concurrent process, start again with the new file
+                    Err(SafeFsError::Raced(_)) if create_attempts < MAX_CREATE_ATTEMPTS => {
+                        shown.pop();
+                        pending.push_front(Step::Name(name));
+                        continue;
+                    }
+                    result => return result,
+                }
             }
             Err(e) => return Err(io_error(&shown)(e)),
         };
@@ -582,12 +760,19 @@ fn walk(
                         ids: ids(&st),
                     });
                 }
+                check_shared_dir_entry(&fstat_at_path(&cur, &shown)?, &st, &shown, euid)?;
+                if is_procfs(&cur).map_err(io_error(&shown))? {
+                    return Err(SafeFsError::ProcfsSymlink(shown));
+                }
                 links += 1;
                 if links > MAX_SYMLINKS {
                     return Err(SafeFsError::TooManySymlinks(path.to_owned()));
                 }
                 let link_target = readlinkat(&fd, "", Vec::new()).map_err(io_error(&shown))?;
                 let link_target = PathBuf::from(OsString::from_vec(link_target.into_bytes()));
+                if want_file && requires_directory(&link_target) {
+                    return Err(SafeFsError::NotFile(shown));
+                }
 
                 shown.pop();
                 if link_target.has_root() {
@@ -612,8 +797,11 @@ fn walk(
                 if opts.policy == TrustPolicy::Strict {
                     check_strict(&st, &shown, euid)?;
                 }
+                if opts.write || opts.create {
+                    check_shared_dir_entry(&fstat_at_path(&cur, &shown)?, &st, &shown, euid)?;
+                }
                 check_pending_links(&pending, ids(&st))?;
-                return reopen_file(&cur, &name, &st, &shown, opts);
+                return reopen_file(&fd, &cur, &name, &shown, opts);
             }
             _ if want_file => return Err(SafeFsError::NotFile(shown)),
             _ => return Err(SafeFsError::NotDirectory(shown)),
@@ -621,18 +809,14 @@ fn walk(
     }
 
     match target {
-        WalkTarget::Dir => openat(
-            &cur,
-            ".",
-            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
-            Mode::empty(),
-        )
-        .map_err(io_error(&shown)),
+        WalkTarget::Dir => Ok(cur),
         WalkTarget::File => Err(SafeFsError::NotFile(path.to_owned())),
     }
 }
 
 /// Change the current working directory.
+///
+/// This affects the whole process, including the other threads.
 ///
 /// # Example
 ///
@@ -979,5 +1163,219 @@ mod tests {
             assert!(matches!(err, SafeFsError::NotFile(_)));
             fs::remove_file(link).unwrap();
         }
+    }
+
+    /// A new entry of `/tmp`, which belongs to root and not to `other_user`.
+    fn in_tmp<T>(create: impl FnMut(&Path) -> std::io::Result<T>) -> tempfile::NamedTempFile<T> {
+        let entry = tempfile::Builder::new().make_in("/tmp", create).unwrap();
+        untrust(entry.path());
+        entry
+    }
+
+    #[test]
+    fn does_not_write_to_files_planted_in_shared_directory() {
+        let planted = in_tmp(|path| fs::write(path, "planted"));
+        for opts in [
+            compatible().write(true).truncate(true),
+            compatible().write(true).truncate(true).create(true),
+            compatible().create(true),
+        ] {
+            let err = opts.open_as(planted.path(), other_user()).unwrap_err();
+            assert!(
+                matches!(err, SafeFsError::UntrustedInSharedDirectory { .. }),
+                "{err}"
+            );
+        }
+        let file = compatible().open_as(planted.path(), other_user()).unwrap();
+        assert_eq!(content(file), "planted");
+    }
+
+    #[test]
+    fn does_not_follow_symlinks_planted_in_shared_directory() {
+        let tmp = tmp();
+        let file = create_file(&tmp, "file", 0o644);
+        untrust(&file);
+        let link = in_tmp(|path| symlink(&file, path));
+        let err = compatible().open_as(link.path(), other_user()).unwrap_err();
+        assert!(
+            matches!(err, SafeFsError::UntrustedInSharedDirectory { .. }),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn accepts_files_of_the_shared_directory_owner() {
+        let tmp = tmp();
+        let dir = create_dir(&tmp, "dir", 0o1777);
+        let file = create_file(&tmp, "dir/file", 0o644);
+        let link = create_link(&tmp, "dir/link", "file");
+        for path in [&dir, &file, &link] {
+            untrust(path);
+        }
+        for path in [&file, &link] {
+            compatible()
+                .write(true)
+                .open_as(path, other_user())
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn rejects_hard_links_in_shared_directory() {
+        let tmp = tmp();
+        create_dir(&tmp, "shared", 0o1777);
+        let file = create_file(&tmp, "file", 0o600);
+        let link = create_link(&tmp, "link", &file);
+        let hard_file = tmp.path().join("shared/file");
+        fs::hard_link(&file, &hard_file).unwrap();
+        // This does not follow the symlink
+        let hard_link = tmp.path().join("shared/link");
+        fs::hard_link(&link, &hard_link).unwrap();
+
+        for path in [&hard_file, &hard_link] {
+            let err = compatible().write(true).open(path).unwrap_err();
+            assert!(matches!(err, SafeFsError::HardLinked { .. }), "{err}");
+        }
+        // Still allowed out of shared directories
+        compatible().write(true).open(&link).unwrap();
+    }
+
+    #[test]
+    fn strict_rejects_hard_linked_symlink_in_shared_directory() {
+        let tmp = tmp();
+        create_dir(&tmp, "shared", 0o1777);
+        create_file(&tmp, "file", 0o600);
+        let link = create_link(&tmp, "link", tmp.path().join("file"));
+        let hard_link = tmp.path().join("shared/link");
+        fs::hard_link(&link, &hard_link).unwrap();
+        let err = strict().open(&hard_link).unwrap_err();
+        assert!(matches!(err, SafeFsError::HardLinked { .. }), "{err}");
+    }
+
+    #[test]
+    fn strict_does_not_create_writable_file() {
+        let tmp = tmp();
+        let path = tmp.path().join("new");
+        let err = strict()
+            .write(true)
+            .create(true)
+            .mode(0o660)
+            .open(&path)
+            .unwrap_err();
+        assert!(matches!(err, SafeFsError::InvalidOptions(_)));
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn does_not_open_a_file_as_a_directory() {
+        let tmp = tmp();
+        let file = create_file(&tmp, "file", 0o600);
+        create_dir(&tmp, "dir", 0o700);
+        create_file(&tmp, "dir/file", 0o600);
+        let mut opts = compatible();
+        opts.write(true).truncate(true).create(true);
+
+        for name in ["file/", "file/.", "file/./"] {
+            let err = opts.open(tmp.path().join(name)).unwrap_err();
+            assert!(matches!(err, SafeFsError::InvalidPathComponent(_)));
+        }
+        for (name, target) in [("slash", "file/"), ("dot", "file/."), ("new", "missing/")] {
+            let link = create_link(&tmp, name, target);
+            let err = opts.open(link).unwrap_err();
+            assert!(matches!(err, SafeFsError::NotFile(_)));
+        }
+        assert_eq!(fs::read(file).unwrap(), b"data");
+        assert!(!tmp.path().join("missing").exists());
+
+        // Valid when the target is used as a directory
+        let link = create_link(&tmp, "to_dir", "dir/");
+        opts.open(link.join("file")).unwrap();
+    }
+
+    #[test]
+    fn does_not_follow_procfs_symlinks() {
+        for path in ["/proc/self/status", "/proc/self/root/etc/passwd"] {
+            let err = compatible().open(path).unwrap_err();
+            assert!(matches!(err, SafeFsError::ProcfsSymlink(_)), "{err}");
+        }
+        compatible().open("/proc/version").unwrap();
+    }
+
+    #[test]
+    fn creates_a_file_concurrently() {
+        let tmp = tmp();
+        for i in 0..100 {
+            let path = tmp.path().join(i.to_string());
+            std::thread::scope(|s| {
+                for _ in 0..8 {
+                    s.spawn(|| compatible().write(true).create(true).open(&path).unwrap());
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn opens_the_checked_file_after_a_replacement() {
+        let tmp = tmp();
+        let path = create_file(&tmp, "file", 0o600);
+        let dir = OwnedFd::from(File::open(tmp.path()).unwrap());
+        let name = OsStr::new("file");
+        let checked = open_component(&dir, name, true).unwrap();
+
+        fs::remove_file(&path).unwrap();
+        symlink("/etc/passwd", &path).unwrap();
+
+        let fd = reopen_file(&checked, &dir, name, &path, &compatible()).unwrap();
+        assert_eq!(content(File::from(fd)), "data");
+    }
+
+    #[test]
+    fn opens_by_name_without_procfs() {
+        let tmp = tmp();
+        let path = create_file(&tmp, "file", 0o600);
+        let link = create_link(&tmp, "link", "file");
+        let dir = OwnedFd::from(File::open(tmp.path()).unwrap());
+        let open =
+            |path: &Path| open_by_name(&dir, path.file_name().unwrap(), OFlags::RDONLY, path);
+
+        let fd = open(&path).unwrap();
+        let flags = rustix::fs::fcntl_getfl(&fd).unwrap();
+        assert!(!flags.contains(OFlags::NONBLOCK));
+        assert_eq!(content(File::from(fd)), "data");
+
+        for replacement in [link, tmp.path().join("missing")] {
+            assert!(matches!(open(&replacement), Err(SafeFsError::Raced(_))));
+        }
+    }
+
+    #[test]
+    fn detects_another_file() {
+        let tmp = tmp();
+        let file = File::open(create_file(&tmp, "file", 0o600)).unwrap();
+        let other = File::open(create_file(&tmp, "other", 0o600)).unwrap();
+        let path = Path::new("file");
+        let (file, other) = (
+            fstat_at_path(&file, path).unwrap(),
+            fstat_at_path(&other, path).unwrap(),
+        );
+        check_same_file(&file, &file, path).unwrap();
+        let err = check_same_file(&file, &other, path).unwrap_err();
+        assert!(matches!(err, SafeFsError::Raced(_)));
+    }
+
+    #[test]
+    fn chdir_rejects_empty_path() {
+        let err = safe_chdir("", TrustPolicy::CfengineCompatible).unwrap_err();
+        assert!(matches!(err, SafeFsError::PathHasNoFilename(_)));
+    }
+
+    #[test]
+    fn directories_do_not_need_read_permission() {
+        let tmp = tmp();
+        let dir = create_dir(&tmp, "dir", 0o300);
+        let result = walk(&dir, &compatible(), WalkTarget::Dir, geteuid().as_raw());
+        // Allow removing the directory
+        fs::set_permissions(&dir, Permissions::from_mode(0o700)).unwrap();
+        result.unwrap();
     }
 }
