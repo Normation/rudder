@@ -184,6 +184,18 @@ class MockCompliance(mockDirectives: MockDirectives) {
       .map(g => (g.id, Chunk.fromIterable(g.serverList)))
       .toMap
 
+    // some targets for testing compliance queries on non-group targets (just included all special)
+    val systemRuleTargets: List[FullRuleTargetInfo] = {
+      List(
+        PolicyServerTarget(Constants.ROOT_POLICY_SERVER_ID),
+        AllTargetExceptPolicyServers,
+        AllPolicyServers,
+        AllTarget
+      ).map(t => FullRuleTargetInfo(FullOtherTarget(t), t.target, "", isEnabled = true, isSystem = true, security = None))
+    }
+
+    override def getAll()(using qc: QueryContext): IOResult[Seq[NodeGroup]] = nodeGroups.succeed
+
     override def getAllNodeIdsChunk()(using qc: QueryContext): IOResult[Map[NodeGroupId, Chunk[NodeId]]] = {
       nodesByGroup.succeed
     }
@@ -200,7 +212,7 @@ class MockCompliance(mockDirectives: MockDirectives) {
         name = "GroupRoot",
         description = "root of group categories",
         subCategories = Nil,
-        targetInfos = nodeGroups.map(g => {
+        targetInfos = systemRuleTargets ++ nodeGroups.map(g => {
           FullRuleTargetInfo(FullGroupTarget(GroupTarget(g.id), g), g.name, g.description, g.isEnabled, g.isSystem, g.security)
         }),
         isSystem = true,
@@ -216,7 +228,6 @@ class MockCompliance(mockDirectives: MockDirectives) {
 
     def categoryExists(id:                   NodeGroupCategoryId)(using qc: QueryContext): IOResult[Boolean]                = ???
     def getNodeGroupCategory(id:             NodeGroupId)(using qc:         QueryContext): IOResult[NodeGroupCategory]      = ???
-    def getAll()(using qc:                   QueryContext): IOResult[Seq[NodeGroup]] = ???
     def getAllNodeIds()(using qc:            QueryContext): IOResult[Map[NodeGroupId, Set[NodeId]]] = ???
     def getGroupsByCategory(includeSystem: Boolean)(implicit
         qc: QueryContext

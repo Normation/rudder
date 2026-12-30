@@ -2,7 +2,6 @@ module Groups.Init exposing (..)
 
 import Compliance.Html exposing (buildComplianceBar)
 import Compliance.Utils exposing (defaultComplianceFilter)
-import Dict exposing (Dict)
 import Groups.ApiCalls exposing (..)
 import Groups.DataTypes exposing (..)
 import Groups.ViewUtils exposing (..)
@@ -36,7 +35,7 @@ init flags =
                 >> .csvExport
 
         initModel =
-            Model flags.contextPath Loading initUI initCategory Dict.empty initTable exportCsvOptions
+            Model flags.contextPath Loading initUI initCategory NoGroupsCompliance initTable exportCsvOptions
 
         listInitActions =
             [ getGroupsTree initModel (not flags.hasGroupToDisplay)
@@ -52,30 +51,33 @@ initTable =
     let
         complianceToHtml compliance =
             case compliance of
-                Just c ->
+                GroupTableCompliance c ->
                     buildComplianceBar defaultComplianceFilter c.complianceDetails
 
-                Nothing ->
+                NoGroupTableCompliance ->
                     div
                         [ class "skeleton-loading", role "status" ]
                         [ span [] []
                         , span [ class "visually-hidden" ] [ text "Loading..." ]
                         ]
 
-        compareCompliance : Ordering (Maybe ComplianceSummaryValue)
+                NoGroupTableComplianceRights ->
+                    text "No rights"
+
+        compareCompliance : Ordering GroupTableCompliance
         compareCompliance =
             Ordering.byRank
                 (\compliance ->
                     case compliance of
-                        Just _ ->
+                        GroupTableCompliance _ ->
                             2
 
-                        Nothing ->
+                        _ ->
                             1
                 )
                 (\compliance1 compliance2 ->
                     case ( compliance1, compliance2 ) of
-                        ( Just c1, Just c2 ) ->
+                        ( GroupTableCompliance c1, GroupTableCompliance c2 ) ->
                             case ( complianceDataAvailable c1, complianceDataAvailable c2 ) of
                                 ( True, True ) ->
                                     compare c1.compliance c2.compliance

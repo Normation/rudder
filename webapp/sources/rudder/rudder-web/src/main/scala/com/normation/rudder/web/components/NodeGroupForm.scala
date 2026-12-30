@@ -88,6 +88,20 @@ object NodeGroupForm {
       extends RightPanel
   final private case class CategoryForm(category: NodeGroupCategory) extends RightPanel
 
+  private enum ComplianceBar   {
+    case Array(data: Json)
+    case NoReport
+    case NoRights
+  }
+  private object ComplianceBar {
+    extension (self: ComplianceBar)
+      def renderHtml: String = self match {
+        case ComplianceBar.Array(data) => s"buildComplianceBar(${data.toJson})"
+        case ComplianceBar.NoReport    => "\"No report\""
+        case ComplianceBar.NoRights    => "\"No rights\""
+      }
+  }
+
   val htmlId_groupTree           = "groupTree"
   val htmlId_item                = "ajaxItemContainer"
   val htmlId_updateContainerForm = "updateContainerForm"
@@ -299,9 +313,8 @@ class NodeGroupForm(
     _.name
   )
 
-  private def showComplianceForGroup(progressBarSelector: String, optComplianceArray: Option[Json.Arr]) = {
-    val complianceHtml = optComplianceArray.map(js => s"buildComplianceBar(${js.toJson})").getOrElse("\"No report\"")
-    Script(JsRaw(s"""$$("${progressBarSelector}").html(${complianceHtml});"""))
+  private def showComplianceForGroup(progressBarSelector: String, bar: ComplianceBar) = {
+    Script(JsRaw(s"""$$("${progressBarSelector}").html(${bar.renderHtml});"""))
   }
 
   private def showFormNodeGroup(nodeGroup: NodeGroup)(using qc: QueryContext): CssSel = {
@@ -578,16 +591,21 @@ class NodeGroupForm(
     intro ++ tabProperties
   }
 
-  private def loadComplianceBar(isGlobalCompliance: Boolean)(using qc: QueryContext): Option[Json.Arr] = {
-    val target = nodeGroup match {
-      case Left(value)  => value
-      case Right(value) => GroupTarget(value.id)
-    }
-    for {
-      compliance <-
+  private def loadComplianceBar(isGlobalCompliance: Boolean)(using qc: QueryContext): ComplianceBar = {
+    if (checkRights(AuthorizationType.Compliance.Read)) {
+      val target     = nodeGroup match {
+        case Left(value)  => value
+        case Right(value) => GroupTarget(value.id)
+      }
+      val compliance =
         complianceService.getNodeGroupCompliance(target, level = Some(1), isGlobalCompliance = isGlobalCompliance).toBox.toOption
-    } yield {
-      ComplianceLevelSerialisation.ComplianceLevelToJs(compliance.compliance).toJsArray
+      compliance match {
+        case Some(byNodeGroup) =>
+          ComplianceBar.Array(ComplianceLevelSerialisation.ComplianceLevelToJs(byNodeGroup.compliance).toJsArray)
+        case None              => ComplianceBar.NoReport
+      }
+    } else {
+      ComplianceBar.NoRights
     }
   }
 

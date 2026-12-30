@@ -49,6 +49,10 @@ import com.normation.rudder.config.ReasonBehavior
 import com.normation.rudder.config.UserPropertyService
 import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.nodes.*
+import com.normation.rudder.domain.policies.GroupTarget
+import com.normation.rudder.domain.policies.NonGroupRuleTarget
+import com.normation.rudder.domain.policies.RuleTarget
+import com.normation.rudder.domain.policies.SimpleTarget
 import com.normation.rudder.domain.properties.FailedNodePropertyHierarchy
 import com.normation.rudder.domain.properties.SuccessNodePropertyHierarchy
 import com.normation.rudder.domain.properties.Visibility.Displayed
@@ -412,12 +416,10 @@ class GroupsApi(
       given qc: QueryContext = authzToken.qc
 
       (for {
-        precision <- ComplianceUtils.extractPercentPrecision(req.params)
-        targets    = req.params.getOrElse("groups", scala.List.empty).flatMap { nodeGroups =>
-                       nodeGroups.split(",").toList.flatMap(ComplianceUtils.parseSimpleTargetOrNodeGroupId(_).toOption)
-                     }
+        precision   <- ComplianceUtils.extractPercentPrecision(req.params)
+        targetFilter = TargetFilter.parse(req)
 
-        group <- complianceService.getNodeGroupComplianceSummary(targets, precision)
+        group <- complianceService.getNodeGroupComplianceSummary(targetFilter, precision)
       } yield {
         given l: Int = 1 // it's a summary
 
@@ -654,6 +656,44 @@ class GroupsApi(
       val cc = authzToken.qc.newCC(reason)
       block(cc)
     }
+  }
+}
+
+/**
+ * Query param filter for "groups" in group compliance summary endpoint.
+ * The 'All' case can only know about non-special, so we can still have remaining special ones
+ */
+enum TargetFilter {
+  case All(others: List[NonGroupRuleTarget])
+  case Targets(targets: List[SimpleTarget])
+}
+
+object TargetFilter {
+  def parse(req: Req): TargetFilter = {
+    // values in "groups" are really targets, except for special values. We default to a group id otherwise
+    val targets = req.params.getOrElse("groups", List.empty).flatMap(_.split(",").toList)
+    if (targets.contains("all")) TargetFilter.All(targets.filterNot(_ == "all").flatMap(parseNonGroupRuleTarget))
+    else TargetFilter.Targets(targets.flatMap(ComplianceUtils.parseSimpleTargetOrNodeGroupId(_).toOption))
+  }
+
+  extension (self: TargetFilter)
+    def partitionTargets: (List[NonGroupRuleTarget], List[NodeGroupId]) = {
+      self match {
+        case TargetFilter.All(others)      => (others, List.empty)
+        case TargetFilter.Targets(targets) =>
+          targets.partitionMap {
+            case GroupTarget(groupId) => Right(groupId)
+            case t: NonGroupRuleTarget => Left(t)
+          }
+      }
+    }
+}
+
+private def parseNonGroupRuleTarget(str: String): Option[NonGroupRuleTarget] = {
+  // reject some subtypes as there is no parser for the subtype
+  RuleTarget.unserOne(str).toOption.flatMap {
+    case target: NonGroupRuleTarget => Some(target)
+    case _:      GroupTarget        => None
   }
 }
 
