@@ -153,7 +153,7 @@ impl PlannedPackage {
             if installed.contains_key(i.as_ref()) {
                 continue;
             }
-            let name = SafePackageName::try_from(i.as_ref())?;
+            let name = SafePackageName::from_str(i.as_ref())?;
             // Skip already inserted packages
             if !visited.insert(name.clone()) {
                 continue;

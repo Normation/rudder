@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2023 Normation SAS
 
-use std::{collections::HashMap, fmt::Display, io::BufWriter, path::Path, process::Command};
+use std::{
+    collections::HashMap, fmt::Display, io::BufWriter, path::Path, process::Command, str::FromStr,
+};
 
 use anyhow::bail;
 use serde::{Deserialize, Serialize};
@@ -64,14 +66,14 @@ impl TryFrom<String> for SafePackageName {
     type Error = anyhow::Error;
 
     fn try_from(s: String) -> Result<Self, Self::Error> {
-        SafePackageName::try_from(s.as_str())
+        s.parse()
     }
 }
 
-impl TryFrom<&str> for SafePackageName {
-    type Error = anyhow::Error;
+impl FromStr for SafePackageName {
+    type Err = anyhow::Error;
 
-    fn try_from(s: &str) -> Result<Self, Self::Error> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         fn valid_char(c: char) -> bool {
             let v = ['_', '-'];
             c.is_ascii_alphanumeric() || v.contains(&c)
@@ -213,7 +215,6 @@ mod tests {
     use super::*;
     use rstest::rstest;
     use std::path::Path;
-    use std::str::FromStr;
 
     #[rstest]
     #[case("rudder-plugin-system-updates")]
@@ -221,7 +222,7 @@ mod tests {
     #[case("my_plugin-name")]
     #[case("-------my-plugin")]
     fn package_name_accepts_good_names(#[case] s: &str) {
-        assert!(SafePackageName::try_from(s).is_ok());
+        assert!(SafePackageName::from_str(s).is_ok());
         let json = format!(r#""{}""#, s);
         serde_json::from_str::<SafePackageName>(&json).unwrap();
     }
@@ -238,7 +239,7 @@ mod tests {
     #[case("foo\\bar")]
     #[case("foo\\-bar")]
     fn package_name_rejects_bad_names(#[case] s: &str) {
-        assert!(SafePackageName::try_from(s).is_err());
+        assert!(SafePackageName::from_str(s).is_err());
         let json = format!(r#""{}""#, s);
         assert!(serde_json::from_str::<SafePackageName>(&json).is_err())
     }
@@ -247,7 +248,7 @@ mod tests {
     fn safe_package_name_path() {
         let m = Metadata {
             package_type: archive::PackageType::Plugin,
-            name: SafePackageName::try_from("rudder-plugin-dsc").unwrap(),
+            name: SafePackageName::from_str("rudder-plugin-dsc").unwrap(),
             version: versions::ArchiveVersion::from_str("8.0.0~beta2-2.1").unwrap(),
             description: None,
             build_date: String::from("2023-09-14T14:31:35+00:00"),

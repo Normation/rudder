@@ -136,7 +136,7 @@ mod tests {
             Plugin {
                 metadata: Metadata {
                     package_type: archive::PackageType::Plugin,
-                    name: SafePackageName::try_from("rudder-plugin-aix").unwrap(),
+                    name: SafePackageName::from_str("rudder-plugin-aix").unwrap(),
                     version: versions::ArchiveVersion::from_str("8.0.0~beta2-2.1").unwrap(),
                     description: None,
                     build_date: String::from("2023-09-14T14:31:35+00:00"),
@@ -154,7 +154,7 @@ mod tests {
             Plugin {
                 metadata: Metadata {
                     package_type: archive::PackageType::Plugin,
-                    name: SafePackageName::try_from("rudder-plugin-aix").unwrap(),
+                    name: SafePackageName::from_str("rudder-plugin-aix").unwrap(),
                     version: versions::ArchiveVersion::from_str("8.0.0~rc1-2.1").unwrap(),
                     description: None,
                     build_date: String::from("2023-10-13T09:44:54+00:00"),
@@ -174,7 +174,7 @@ mod tests {
             Plugin {
                 metadata: Metadata {
                     package_type: archive::PackageType::Plugin,
-                    name: SafePackageName::try_from("rudder-plugin-vault").unwrap(),
+                    name: SafePackageName::from_str("rudder-plugin-vault").unwrap(),
                     version: versions::ArchiveVersion::from_str("8.0.0~rc1-2.1-nightly").unwrap(),
                     description: None,
                     build_date: String::from("2023-10-07T20:38:18+00:00"),

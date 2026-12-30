@@ -1,4 +1,4 @@
-FROM rust:1.100.0-trixie
+FROM rust:1.101.0-trixie
 LABEL ci=rudder/relay/sources/relayd/Dockerfile
 
 ARG USER_ID=1000

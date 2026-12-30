@@ -28,7 +28,7 @@ edition = "2024"
 homepage = "https://www.rudder.io"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/Normation/rudder"
-rust-version = "1.100.0"
+rust-version = "1.101.0"
 
 [profile.dev]
 # Disabling debug information speeds up builds a bunch,
@@ -37,3 +37,4 @@ debug = 0
 
 [profile.release]
 strip = true
+trim-paths = "object"
