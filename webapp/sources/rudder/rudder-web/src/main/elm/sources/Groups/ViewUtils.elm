@@ -4,14 +4,14 @@ import Compliance.Utils exposing (getAllComplianceValues)
 import Dict exposing (Dict, get)
 import GroupCompliance.DataTypes exposing (GroupId)
 import Groups.DataTypes exposing (..)
-import Html exposing (Attribute, Html, div, i, li, span, table, tbody, td, th, thead, tr, ul)
-import Html.Attributes exposing (class, style)
+import Html exposing (Attribute, Html, button, div, i, li, span, table, tbody, td, text, th, thead, tr, ul)
+import Html.Attributes exposing (attribute, class, disabled, style)
 import List.Extra
 import Maybe
 import Maybe.Extra
 import NaturalOrdering
 import Round
-import Rudder.Table exposing (buildOptions)
+import Rudder.Table exposing (CsvExportOptions, buildOptions)
 import Ui.Datatable exposing (Category, SortOrder(..), SubCategories(..), getAllCats, getAllElems)
 
 
@@ -93,7 +93,7 @@ getGroupLink contextPath id =
     contextPath ++ """/secure/nodeManager/groups#{\"""" ++ anchorKey ++ """":\"""" ++ id ++ """"}"""
 
 
-{-| Recomputes the groups table when some data arrives every so often.
+{-| Recomputes the groups table and its CSV export options when some data arrives every so often.
 -}
 updateGroupsTableData : Model -> Model
 updateGroupsTableData model =
@@ -137,8 +137,52 @@ updateGroupsTableData model =
     in
     { model
         | groupsTable = Rudder.Table.updateData data model.groupsTable
-        , csvExportOptions = options.csvExport
+        , csvExportOptions = toCsvExportOptions data
     }
+
+
+toCsvExportOptions : List GroupWithCompliance -> CsvExportOptions GroupWithCompliance Msg
+toCsvExportOptions groups =
+    let
+        {-
+           For some reason, table data is not loaded if the user loads the elm app in the state where
+           a given group's details are displayed on the right pane, e.g.
+           by opening the link rudder/secure/nodeManager/groups#{"groupId":"all-nodes-with-cfengine-agent"}
+           (i.e. without visiting rudder/secure/nodeManager/groups, and clicking on the group from the table or the tree).
+           The "isDisabled" condition ensures that the export button is enabled if and only if table data is available.
+        -}
+        isDisabled =
+            List.isEmpty groups
+
+        withExport =
+            if isDisabled then
+                buildOptions.withCsvExportHtml { entryToStringList = entryToStringList, html = disabledCsvExportButton }
+
+            else
+                buildOptions.withCsvExport { entryToStringList = entryToStringList }
+    in
+    buildOptions.newOptions |> withExport |> .csvExport
+
+
+disabledCsvExportButton : Html msg
+disabledCsvExportButton =
+    div
+        [ class "btn-group" ]
+        [ button
+            [ disabled True
+            , attribute "data-bs-toggle" "tooltip"
+            , attribute "data-bs-placement" "bottom"
+            , attribute
+                "data-bs-original-title"
+                "The groups tree was not loaded. Close the group details view on the right pane in order to load the groups tree."
+            , style "pointer-events" "auto"
+            , attribute "aria-label" "Export CSV"
+            , class "btn btn-primary export-dropdown-toggle dropdown-toggle"
+            ]
+            [ span [ class "me-2 fa fa-file-download" ] []
+            , span [ class "me-2" ] [ text "Export CSV" ]
+            ]
+        ]
 
 
 entryToStringList : GroupWithCompliance -> List String
