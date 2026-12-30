@@ -30,7 +30,9 @@
 //!   paths that go through it, like `/etc/mtab` or `/dev/stdin`.
 //! - The final file must be a regular file.
 //! - New files are created with `O_CREAT | O_EXCL`.
-//! - Paths containing `..` are rejected, but `..` is allowed in the target of symlinks.
+//! - `..` is resolved like the kernel does: it is the parent of the directory that has been reached,
+//!   after following symlinks. With [`TrustPolicy::Strict`], it is only allowed in the target of
+//!   symlinks.
 //!
 //! ## Shared directories
 //!
@@ -76,7 +78,6 @@
 //! | Follow another user's symlink in a shared directory, to a file of the same user | Depends on `fs.protected_symlinks` | Refused, unless it belongs to the owner of the directory |
 //! | Write to a hard-linked file, or follow a hard-linked symlink, in a shared directory | Allowed | Refused |
 //! | Symlinks located in procfs | Followed | Refused |
-//! | `..` in the path | Allowed | Refused |
 //!
 //! Outside of shared directories, for example in the home directory of a user, files and symlinks are
 //! accepted under the same ownership rules as CFEngine.
@@ -149,8 +150,8 @@ use std::{
 
 use rustix::{
     fs::{
-        CWD, FileType, Mode, OFlags, PROC_SUPER_MAGIC, Stat, fcntl_setfl, fstat, fstatfs,
-        ftruncate, openat, readlinkat,
+        AtFlags, CWD, FileType, Mode, OFlags, PROC_SUPER_MAGIC, Stat, fcntl_setfl, fstat, fstatfs,
+        fsync, ftruncate, openat, readlinkat, renameat, statat, unlinkat,
     },
     io::Errno,
     process::{fchdir, getegid, geteuid},
@@ -236,7 +237,7 @@ pub enum SafeFsError {
     NotDirectory(PathBuf),
     #[error("invalid path component in {0:?}")]
     InvalidPathComponent(PathBuf),
-    #[error("{0:?} was modified concurrently while being opened")]
+    #[error("{0:?} was modified concurrently")]
     Raced(PathBuf),
     #[error("invalid open options: {0}")]
     InvalidOptions(&'static str),
@@ -630,6 +631,22 @@ fn open_by_name(
     Ok(fd)
 }
 
+/// Create a file, and fail with `EEXIST` if there is already anything at `name`.
+fn create_exclusive(
+    dir: &OwnedFd,
+    name: &OsStr,
+    access: OFlags,
+    mode: u32,
+) -> Result<OwnedFd, Errno> {
+    let flags = access
+        | OFlags::CREATE
+        | OFlags::EXCL
+        | OFlags::NOFOLLOW
+        | OFlags::CLOEXEC
+        | OFlags::NOCTTY;
+    openat(dir, name, flags, Mode::from_raw_mode(mode))
+}
+
 fn create_file(
     dir: &OwnedFd,
     name: &OsStr,
@@ -637,13 +654,7 @@ fn create_file(
     opts: &SafeOpenOptions,
     euid: u32,
 ) -> Result<OwnedFd, SafeFsError> {
-    let flags = opts.access_flags()
-        | OFlags::CREATE
-        | OFlags::EXCL
-        | OFlags::NOFOLLOW
-        | OFlags::CLOEXEC
-        | OFlags::NOCTTY;
-    let fd = match openat(dir, name, flags, Mode::from_raw_mode(opts.mode)) {
+    let fd = match create_exclusive(dir, name, opts.access_flags(), opts.mode) {
         Ok(fd) => fd,
         Err(Errno::EXIST) => return Err(SafeFsError::Raced(shown.to_owned())),
         Err(e) => return Err(io_error(shown)(e)),
@@ -674,6 +685,10 @@ fn walk(
         match comp {
             Component::Normal(name) => pending.push_back(Step::Name(name.to_owned())),
             Component::CurDir | Component::RootDir => {}
+            Component::ParentDir if opts.policy == TrustPolicy::CfengineCompatible => {
+                pending.push_back(Step::Parent)
+            }
+            // Our own paths do not need `..`, so this is probably a path traversal
             Component::ParentDir | Component::Prefix(_) => {
                 return Err(SafeFsError::InvalidPathComponent(path.to_owned()));
             }
@@ -814,6 +829,169 @@ fn walk(
     }
 }
 
+/// An open directory, to work on its entries without resolving its path again.
+///
+/// The path is checked once, when opening the directory. All operations then apply to this
+/// directory, even if its path has since been replaced by something else.
+///
+/// Entries are designated by their name, which cannot contain `/` or be `..`. The operations never
+/// follow symlinks.
+///
+/// # Example
+///
+/// Replace a file atomically:
+///
+/// ```
+/// use std::io::Write;
+/// use rudder_module_type::safefs::{SafeDir, TrustPolicy};
+///
+/// # use std::os::unix::fs::PermissionsExt;
+/// # let tmp = tempfile::tempdir()?;
+/// # std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o700))?;
+/// let dir = SafeDir::open(tmp.path(), TrustPolicy::Strict)?;
+/// // Use an unpredictable name if other users can write to the directory
+/// let mut file = dir.create_new("state.json.tmp", 0o600)?;
+/// file.write_all(b"{}")?;
+/// file.sync_all()?;
+/// dir.rename(&file, "state.json.tmp", "state.json")?;
+/// dir.sync()?;
+/// # assert_eq!(std::fs::read(tmp.path().join("state.json"))?, b"{}");
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Debug)]
+pub struct SafeDir {
+    /// Opened with `O_PATH`
+    fd: OwnedFd,
+    /// Only for error messages
+    path: PathBuf,
+    policy: TrustPolicy,
+    euid: u32,
+}
+
+impl SafeDir {
+    pub fn open<P: AsRef<Path>>(path: P, policy: TrustPolicy) -> Result<Self, SafeFsError> {
+        Self::open_as(path.as_ref(), policy, geteuid().as_raw())
+    }
+
+    fn open_as(path: &Path, policy: TrustPolicy, euid: u32) -> Result<Self, SafeFsError> {
+        let fd = walk(path, &SafeOpenOptions::new(policy), WalkTarget::Dir, euid)?;
+        Ok(Self {
+            fd,
+            path: path.to_owned(),
+            policy,
+            euid,
+        })
+    }
+
+    /// Open the directory containing `path`, and give the name of `path` in this directory.
+    ///
+    /// The entry itself is not checked, and may not exist.
+    pub fn open_parent(path: &Path, policy: TrustPolicy) -> Result<(Self, &OsStr), SafeFsError> {
+        // `Path::file_name` ignores them
+        if requires_directory(path) {
+            return Err(SafeFsError::InvalidPathComponent(path.to_owned()));
+        }
+        let (Some(name), Some(parent)) = (path.file_name(), path.parent()) else {
+            return Err(SafeFsError::PathHasNoFilename(path.to_owned()));
+        };
+        // The parent of a bare file name is empty
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        Ok((Self::open(parent, policy)?, name))
+    }
+
+    /// Create a file, open for reading and writing.
+    ///
+    /// Fails with [`ErrorKind::AlreadyExists`](std::io::ErrorKind::AlreadyExists) if there is
+    /// already an entry with this name, including a dangling symlink.
+    ///
+    /// Only the permission bits of `mode` are used, and they are restricted by the umask.
+    pub fn create_new<N: AsRef<OsStr>>(&self, name: N, mode: u32) -> Result<File, SafeFsError> {
+        let (name, path) = self.entry(name.as_ref())?;
+        let mode = mode & 0o777;
+        check_create_mode(self.policy, mode)?;
+        create_exclusive(&self.fd, name, OFlags::RDWR, mode)
+            .map(File::from)
+            .map_err(io_error(&path))
+    }
+
+    /// Rename `file`, whose current name is `from`, atomically replacing `to` if it exists.
+    ///
+    /// `file` is usually the result of [`create_new`](Self::create_new). With
+    /// [`TrustPolicy::Strict`], it must be accepted by the policy.
+    ///
+    /// If `to` is a symlink, it is replaced, and its target is left untouched.
+    ///
+    /// Fails with [`SafeFsError::Raced`] if `from` or `to` is not `file`, before or after the rename.
+    /// Users who can rename the entries of the directory, like its owner, can replace `from` at the
+    /// last moment. They could as well replace `to` later, but this ensures that success means that
+    /// `file` has been put in place. If this is detected after the rename, `to` has already been
+    /// replaced.
+    pub fn rename<F: AsRef<OsStr>, T: AsRef<OsStr>>(
+        &self,
+        file: &File,
+        from: F,
+        to: T,
+    ) -> Result<(), SafeFsError> {
+        let (from, from_path) = self.entry(from.as_ref())?;
+        let (to, to_path) = self.entry(to.as_ref())?;
+        let expected = fstat_at_path(file, &from_path)?;
+        if self.policy == TrustPolicy::Strict {
+            check_strict(&expected, &from_path, self.euid)?;
+        }
+        self.check_entry(from, &expected, &from_path)?;
+        self.rename_and_check(&expected, (from, &from_path), (to, &to_path))
+    }
+
+    /// `from` can have been replaced since it was checked, so check what has been renamed.
+    fn rename_and_check(
+        &self,
+        expected: &Stat,
+        (from, from_path): (&OsStr, &Path),
+        (to, to_path): (&OsStr, &Path),
+    ) -> Result<(), SafeFsError> {
+        renameat(&self.fd, from, &self.fd, to).map_err(io_error(from_path))?;
+        self.check_entry(to, expected, to_path)
+    }
+
+    /// Check that `name` is the `expected` file.
+    fn check_entry(&self, name: &OsStr, expected: &Stat, path: &Path) -> Result<(), SafeFsError> {
+        match statat(&self.fd, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(actual) => check_same_file(expected, &actual, path),
+            Err(Errno::NOENT) => Err(SafeFsError::Raced(path.to_owned())),
+            Err(e) => Err(io_error(path)(e)),
+        }
+    }
+
+    /// Remove a file or a symlink.
+    pub fn remove_file<N: AsRef<OsStr>>(&self, name: N) -> Result<(), SafeFsError> {
+        let (name, path) = self.entry(name.as_ref())?;
+        unlinkat(&self.fd, name, AtFlags::empty()).map_err(io_error(&path))
+    }
+
+    /// Flush the directory to disk, for example to make a [`rename`](Self::rename) durable.
+    pub fn sync(&self) -> Result<(), SafeFsError> {
+        // `O_PATH` descriptors do not support `fsync`
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        openat(&self.fd, ".", flags, Mode::empty())
+            .and_then(fsync)
+            .map_err(io_error(&self.path))
+    }
+
+    /// Check that `name` is an entry of this directory, and give its path for error messages.
+    fn entry<'a>(&self, name: &'a OsStr) -> Result<(&'a OsStr, PathBuf), SafeFsError> {
+        let path = self.path.join(name);
+        match name.as_bytes() {
+            b"" | b"." | b".." => Err(SafeFsError::InvalidPathComponent(path)),
+            bytes if bytes.contains(&b'/') => Err(SafeFsError::InvalidPathComponent(path)),
+            _ => Ok((name, path)),
+        }
+    }
+}
+
 /// Change the current working directory.
 ///
 /// This affects the whole process, including the other threads.
@@ -836,14 +1014,8 @@ fn walk(
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 pub fn safe_chdir<P: AsRef<Path>>(path: P, policy: TrustPolicy) -> Result<(), SafeFsError> {
-    let path = path.as_ref();
-    let fd = walk(
-        path,
-        &SafeOpenOptions::new(policy),
-        WalkTarget::Dir,
-        geteuid().as_raw(),
-    )?;
-    fchdir(fd).map_err(io_error(path))
+    let dir = SafeDir::open(path, policy)?;
+    fchdir(&dir.fd).map_err(io_error(&dir.path))
 }
 
 #[cfg(test)]
@@ -1018,26 +1190,66 @@ mod tests {
     }
 
     #[test]
-    fn rejects_parent_dir_component() {
+    fn strict_rejects_parent_dir_component() {
         let tmp = tmp();
         create_dir(&tmp, "dir", 0o700);
         create_file(&tmp, "file", 0o600);
-        let err = compatible()
-            .open(tmp.path().join("dir/../file"))
-            .unwrap_err();
+        let err = strict().open(tmp.path().join("dir/../file")).unwrap_err();
         assert!(matches!(err, SafeFsError::InvalidPathComponent(_)));
     }
 
     #[test]
-    fn chdir_enters_directory() {
+    fn resolves_parent_dir_components_like_the_kernel() {
         let tmp = tmp();
-        let dir = create_dir(&tmp, "dir", 0o700);
-        let saved = std::env::current_dir().unwrap();
-        safe_chdir(&dir, TrustPolicy::CfengineCompatible).unwrap();
-        let cwd = std::env::current_dir().unwrap();
-        std::env::set_current_dir(saved).unwrap();
-        assert_eq!(cwd, dir.canonicalize().unwrap());
+        create_dir(&tmp, "other", 0o700);
+        create_dir(&tmp, "other/dir", 0o700);
+        create_link(&tmp, "link", "other/dir");
+        // Where we would go by only removing the last component of the path
+        fs::write(tmp.path().join("file"), "wrong").unwrap();
+        create_file(&tmp, "other/file", 0o600);
+
+        for name in ["link/../file", "other/dir/../file", "link/../../other/file"] {
+            let path = tmp.path().join(name);
+            assert_eq!(fs::read(&path).unwrap(), b"data", "{name}");
+            assert_eq!(content(compatible().open(&path).unwrap()), "data", "{name}");
+        }
+        // The parent of the root is the root
+        compatible().open("/../etc/passwd").unwrap();
+
+        for name in [
+            "missing/../file",
+            "file/../file",
+            "other/dir/..",
+            "other/..",
+        ] {
+            let path = tmp.path().join(name);
+            fs::read(&path).unwrap_err();
+            compatible().open(&path).unwrap_err();
+            compatible()
+                .write(true)
+                .create(true)
+                .open(&path)
+                .unwrap_err();
+        }
     }
+
+    #[test]
+    fn parent_dir_component_does_not_bypass_the_symlink_check() {
+        let tmp = tmp();
+        // Owned by root
+        let link = create_link(&tmp, "link", "/etc");
+        untrust(&link);
+        let err = compatible()
+            .open_as(&link.join("../etc/passwd"), other_user())
+            .unwrap_err();
+        assert!(
+            matches!(err, SafeFsError::SymLinkOwnerMismatch { .. }),
+            "{err}"
+        );
+    }
+
+    // The nominal case of `safe_chdir` is tested by its example, which runs in its own process: changing
+    // the current directory here would break the other tests using relative paths.
 
     #[test]
     fn chdir_rejects_file() {
@@ -1373,9 +1585,279 @@ mod tests {
     fn directories_do_not_need_read_permission() {
         let tmp = tmp();
         let dir = create_dir(&tmp, "dir", 0o300);
-        let result = walk(&dir, &compatible(), WalkTarget::Dir, geteuid().as_raw());
+        let result = SafeDir::open(&dir, TrustPolicy::CfengineCompatible);
         // Allow removing the directory
         fs::set_permissions(&dir, Permissions::from_mode(0o700)).unwrap();
         result.unwrap();
+    }
+
+    fn open_dir(path: &Path) -> SafeDir {
+        SafeDir::open(path, TrustPolicy::CfengineCompatible).unwrap()
+    }
+
+    fn replace(dir: &SafeDir, name: &str) {
+        let mut file = dir.create_new("new", 0o640).unwrap();
+        file.write_all(b"new").unwrap();
+        dir.rename(&file, "new", name).unwrap();
+        dir.sync().unwrap();
+    }
+
+    #[test]
+    fn dir_replaces_file() {
+        let tmp = tmp();
+        let path = create_file(&tmp, "file", 0o600);
+        let dir = open_dir(tmp.path());
+        replace(&dir, "file");
+        assert_eq!(fs::read(&path).unwrap(), b"new");
+
+        dir.remove_file("file").unwrap();
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn dir_replaces_symlink_and_not_its_target() {
+        let tmp = tmp();
+        let target = create_file(&tmp, "target", 0o600);
+        let link = create_link(&tmp, "link", "target");
+        let dir = open_dir(tmp.path());
+        replace(&dir, "link");
+        assert_eq!(fs::read(&link).unwrap(), b"new");
+        assert_eq!(fs::read(&target).unwrap(), b"data");
+
+        let link = create_link(&tmp, "other", "target");
+        dir.remove_file("other").unwrap();
+        assert!(!link.is_symlink());
+        assert!(target.exists());
+    }
+
+    #[test]
+    fn dir_is_not_affected_by_a_replacement_of_its_path() {
+        let tmp = tmp();
+        let path = create_dir(&tmp, "dir", 0o700);
+        let moved = tmp.path().join("moved");
+        let victim = create_dir(&tmp, "victim", 0o700);
+        let victim_file = create_file(&tmp, "victim/file", 0o600);
+
+        let dir = open_dir(&path);
+        fs::rename(&path, &moved).unwrap();
+        symlink(&victim, &path).unwrap();
+        replace(&dir, "file");
+
+        assert_eq!(fs::read(moved.join("file")).unwrap(), b"new");
+        assert_eq!(fs::read(victim_file).unwrap(), b"data");
+        assert_eq!(fs::read_dir(victim).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn dir_applies_the_trust_policy() {
+        let tmp = tmp();
+        // Owned by root
+        let link = create_link(&tmp, "link", "/etc");
+        untrust(&link);
+        let err = SafeDir::open_as(&link, TrustPolicy::CfengineCompatible, other_user());
+        assert!(matches!(
+            err.unwrap_err(),
+            SafeFsError::SymLinkOwnerMismatch { .. }
+        ));
+
+        let writable = create_dir(&tmp, "writable", 0o777);
+        let err = SafeDir::open(&writable, TrustPolicy::Strict).unwrap_err();
+        assert!(matches!(err, SafeFsError::WritableByOthers { .. }));
+
+        let file = create_file(&tmp, "file", 0o600);
+        let err = SafeDir::open(&file, TrustPolicy::Strict).unwrap_err();
+        assert!(matches!(err, SafeFsError::NotDirectory(_)));
+    }
+
+    #[test]
+    fn dir_does_not_create_over_an_existing_entry() {
+        let tmp = tmp();
+        let file = create_file(&tmp, "file", 0o600);
+        create_link(&tmp, "link", "file");
+        create_link(&tmp, "dangling", "missing");
+        let dir = open_dir(tmp.path());
+        for name in ["file", "link", "dangling"] {
+            let err = dir.create_new(name, 0o600).unwrap_err();
+            assert!(matches!(
+                err,
+                SafeFsError::Io { path, error }
+                    if path == tmp.path().join(name) && error.kind() == ErrorKind::AlreadyExists
+            ));
+        }
+        assert_eq!(fs::read(file).unwrap(), b"data");
+        assert!(!tmp.path().join("missing").exists());
+    }
+
+    #[test]
+    fn dir_creates_files_with_mode() {
+        let tmp = tmp();
+        let dir = SafeDir::open(tmp.path(), TrustPolicy::Strict).unwrap();
+        let file = dir.create_new("file", 0o4600).unwrap();
+        assert_eq!(file.metadata().unwrap().mode() & 0o7777, 0o600);
+
+        let err = dir.create_new("writable", 0o620).unwrap_err();
+        assert!(matches!(err, SafeFsError::InvalidOptions(_)));
+        assert!(!tmp.path().join("writable").exists());
+    }
+
+    #[test]
+    fn dir_only_accepts_names() {
+        let tmp = tmp();
+        create_file(&tmp, "file", 0o600);
+        create_dir(&tmp, "dir", 0o700);
+        create_file(&tmp, "dir/file", 0o600);
+        let dir = open_dir(tmp.path());
+        let file = File::open(tmp.path().join("file")).unwrap();
+        for name in ["", ".", "..", "/file", "dir/file", "../file", "file/"] {
+            for result in [
+                dir.create_new(name, 0o600).map(|_| ()),
+                dir.rename(&file, name, "to"),
+                dir.rename(&file, "file", name),
+                dir.remove_file(name),
+            ] {
+                let err = result.unwrap_err();
+                assert!(
+                    matches!(err, SafeFsError::InvalidPathComponent(_)),
+                    "{name}: {err}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn dir_only_renames_the_given_file() {
+        let tmp = tmp();
+        let dst = create_file(&tmp, "dst", 0o600);
+        let dir = open_dir(tmp.path());
+        let file = dir.create_new("new", 0o600).unwrap();
+        for replace in [
+            |path: &Path| fs::write(path, "planted"),
+            |path: &Path| symlink("/etc/passwd", path),
+            |_: &Path| Ok(()),
+        ] {
+            let path = tmp.path().join("new");
+            fs::remove_file(&path).ok();
+            replace(&path).unwrap();
+            let err = dir.rename(&file, "new", "dst").unwrap_err();
+            assert!(matches!(err, SafeFsError::Raced(_)), "{err}");
+        }
+        assert_eq!(fs::read(dst).unwrap(), b"data");
+    }
+
+    #[test]
+    fn dir_detects_a_replacement_after_the_first_check() {
+        let tmp = tmp();
+        let dir = open_dir(tmp.path());
+        let file = dir.create_new("new", 0o600).unwrap();
+        let expected = fstat_at_path(&file, Path::new("new")).unwrap();
+        let (from, to) = (tmp.path().join("new"), tmp.path().join("dst"));
+        let rename = || {
+            dir.rename_and_check(
+                &expected,
+                (OsStr::new("new"), &from),
+                (OsStr::new("dst"), &to),
+            )
+        };
+
+        rename().unwrap();
+        assert_eq!(fs::metadata(&to).unwrap().ino(), expected.st_ino);
+
+        // `file` is now `dst`, and another file has the name of the source
+        fs::write(&from, "planted").unwrap();
+        let err = rename().unwrap_err();
+        assert!(
+            matches!(&err, SafeFsError::Raced(path) if *path == to),
+            "{err}"
+        );
+        // The other file was really renamed
+        assert_eq!(fs::read(&to).unwrap(), b"planted");
+        assert!(!from.exists());
+    }
+
+    /// Supplements the previous test with real concurrency.
+    #[test]
+    fn dir_detects_a_replacement_during_rename() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let tmp = tmp();
+        let path = |name: &str| tmp.path().join(name);
+        let dir = open_dir(tmp.path());
+        let file = dir.create_new("original", 0o600).unwrap();
+        let inode = file.metadata().unwrap().ino();
+        let done = AtomicBool::new(false);
+        let mut successes = 0;
+        // Number of times the destination was not the file after a success
+        let mut wrong = 0;
+        std::thread::scope(|s| {
+            // Alternate between the file and another one
+            s.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    fs::hard_link(path("original"), path("a")).unwrap();
+                    fs::rename(path("a"), path("new")).unwrap();
+                    fs::write(path("b"), "planted").unwrap();
+                    fs::rename(path("b"), path("new")).unwrap();
+                    // Does nothing when both are the same file
+                    fs::remove_file(path("a")).ok();
+                }
+            });
+            for _ in 0..20_000 {
+                if dir.rename(&file, "new", "dst").is_ok() {
+                    successes += 1;
+                    if fs::metadata(path("dst")).unwrap().ino() != inode {
+                        wrong += 1;
+                    }
+                }
+            }
+            done.store(true, Ordering::Relaxed);
+        });
+        // Otherwise nothing was tested
+        assert_ne!(successes, 0);
+        assert_eq!(wrong, 0, "out of {successes} successes");
+    }
+
+    #[test]
+    fn dir_strict_does_not_rename_untrusted_file() {
+        let planted = in_tmp(|path| fs::write(path, "planted"));
+        let name = planted.path().file_name().unwrap();
+        let file = File::open(planted.path()).unwrap();
+        let dir = SafeDir::open_as(Path::new("/tmp"), TrustPolicy::Strict, other_user()).unwrap();
+        let err = dir
+            .rename(&file, name, "safefs_test_never_created")
+            .unwrap_err();
+        assert!(matches!(err, SafeFsError::NotOwned { .. }), "{err}");
+        assert!(planted.path().exists());
+    }
+
+    #[test]
+    fn dir_opens_parent() {
+        let tmp = tmp();
+        let open = |path: &Path| {
+            SafeDir::open_parent(path, TrustPolicy::CfengineCompatible)
+                .map(|(dir, name)| (dir.path, name.to_owned()))
+        };
+
+        let (dir, name) = open(&tmp.path().join("file")).unwrap();
+        assert_eq!(
+            (dir.as_path(), name.as_os_str()),
+            (tmp.path(), "file".as_ref())
+        );
+        let (dir, name) = open(Path::new("file")).unwrap();
+        assert_eq!(
+            (dir.as_path(), name.as_os_str()),
+            (Path::new("."), "file".as_ref())
+        );
+
+        for path in [
+            "",
+            ".",
+            "..",
+            "/",
+            "/tmp/",
+            "/tmp/file/",
+            "/tmp/file/.",
+            "/tmp/..",
+        ] {
+            open(Path::new(path)).unwrap_err();
+        }
     }
 }

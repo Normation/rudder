@@ -239,8 +239,9 @@ impl Template {
                 }
 
                 // Write the file
+                // Only the outer message is reported, and the cause does not contain any content
                 atomic_write(output_file, output.as_bytes())
-                    .with_context(|| format!("Failed to write file {output_file_d}"))?;
+                    .map_err(|e| anyhow!("Failed to write file {output_file_d}: {e:#}"))?;
 
                 let source_desc = if let Some(p) = &p.template_path {
                     &format!("template '{}'", p.display())
@@ -305,6 +306,7 @@ impl ModuleType0 for Template {
                 &r,
                 match &res {
                     Ok(report) => report.to_string(),
+                    // Not the causes, as they can contain parts of the template
                     Err(e) => e.to_string(),
                 },
             )
@@ -359,6 +361,44 @@ pub fn entry() -> Result<(), anyhow::Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Run the module, and give the content of its report file.
+    fn report(path: &Path, template: &str, show_content: bool) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let report_file = dir.path().join("report.log");
+        let data = serde_json::json!({
+            "path": path,
+            "engine": "mustache",
+            "template_path": "",
+            "template_string": template,
+            "datastate_path": "",
+            "data": {},
+            "show_content": show_content,
+            "report_file": report_file,
+        });
+        let Value::Object(data) = data else {
+            unreachable!()
+        };
+        let parameters = Parameters::new("root".to_string(), data, dir.path().to_path_buf());
+        Template::new()
+            .check_apply(PolicyMode::Enforce, &parameters)
+            .unwrap_err();
+        std::fs::read_to_string(report_file).unwrap()
+    }
+
+    #[test]
+    fn it_does_not_report_parts_of_the_template() {
+        let dir = tempfile::tempdir().unwrap();
+        let report = report(&dir.path().join("out"), "{{#secret_name}}", false);
+        assert!(!report.contains("secret_name"), "{report}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn it_reports_why_a_file_was_not_written() {
+        let report = report(Path::new("/proc/self/cwd/out"), "content", false);
+        assert!(report.contains("symbolic link in procfs"), "{report}");
+    }
 
     #[test]
     fn test_deserialize_data_from_json() {
