@@ -386,27 +386,24 @@ class CloseNodeConfiguration(expectedReportsRepository: UpdateExpectedReportsRep
   }
 }
 
-// when the node is a policy server, delete directive/rule/group related to it
+// Delete directive/rule/group related to a policy server. It is done for all nodes: a simple node can still have some of them,
+// when it was a relay and its demotion failed.
 class DeletePolicyServerPolicies(policyServerManagement: PolicyServerManagementService) extends PostNodeDeleteAction {
   override def run(
       nodeId: NodeId,
       info:   Option[CoreNodeFact],
       status: Set[InventoryStatus]
   )(implicit cc: ChangeContext): UIO[Unit] = {
-    // we can avoid to do LDAP requests if we are sure the node wasn't a policy server
-    info.map(_.rudderSettings.isPolicyServer) match {
-      case Some(false) =>
-        ZIO.unit
-      case _           =>
-        NodeLoggerPure.Delete.debug(s"  - delete relay related policies in LDAP'${nodeId.value}'") *>
-        policyServerManagement
-          .deleteRelaySystemObjects(nodeId)
-          .catchAll(err => {
-            NodeLoggerPure.Delete.error(
-              s"Error when deleting system objects (groups, directives, rules) related to relay server for node ${(nodeId, info).name}: ${err.fullMsg}"
-            )
-          })
-    }
+    NodeLoggerPure.Delete.debug(s"  - delete relay related policies in LDAP'${nodeId.value}'") *>
+    policyServerManagement
+      .deleteRelaySystemObjects(nodeId)(using
+        ChangeContext.newForRudder(Some(s"Automatic deletion of system objects due to deletion of node ${nodeId.value}"))
+      )
+      .catchAll(err => {
+        NodeLoggerPure.Delete.error(
+          s"Error when deleting system objects (groups, directives, rules) related to relay server for node ${(nodeId, info).name}: ${err.fullMsg}"
+        )
+      })
   }
 }
 
