@@ -158,7 +158,7 @@ view model =
                                 , span [] [ text ". Welcome!" ]
                                 ]
                             , div [ class "wizard-btn-group" ]
-                                [ button [ class "btn btn-default", type_ "button", onClick SaveAction ] [ text "I will configure my license later" ]
+                                [ button [ class "btn btn-default", type_ "button", onClick FinishSetup ] [ text "I will configure my license later" ]
                                 , button [ class "btn btn-success", type_ "button", onClick (ChangeActiveSection (model.activeSection + 1)) ] [ text "Let's configure my license" ]
                                 ]
                             ]
@@ -218,7 +218,12 @@ view model =
                                         []
                                     ]
                                 , div [ class "wizard-btn-group sm-width" ]
-                                    [ button [ class "btn btn-success", type_ "button", onClick (ChangeActiveSection (model.activeSection + 1)) ] [ text "Continue" ] -- "Skip, I will create my account later"
+                                    [ button
+                                        [ class "btn btn-success mb-2"
+                                        , type_ "button"
+                                        , onClick SubmitLicenseCredentials
+                                        ]
+                                        [ text "Save license credentials" ]
                                     ]
                                 ]
                             ]
@@ -283,7 +288,7 @@ view model =
                                 , span [] [ text "." ]
                                 ]
                             , div [ class "wizard-btn-group" ]
-                                [ button [ class "btn btn-success", type_ "button", onClick SaveAction ] [ text "Save", i [ class "fa fa-save" ] [] ]
+                                [ button [ class "btn btn-success", type_ "button", onClick FinishSetup ] [ text "Save", i [ class "fa fa-save" ] [] ]
                                 ]
                             ]
 
