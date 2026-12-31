@@ -180,7 +180,6 @@ class RemoveNodeServiceImpl(
       case _                               => {
         for {
           // the tenant law is decided before any effect on the node: hooks, storage, clean-up actions.
-          // An absent node has no tenant: its clean-up actions run without decision.
           decision <-
             tenantCheckLogic.decideDelete((qc: QueryContext) ?=> nodeFactRepo.get(nodeId)(using qc, SelectNodeStatus.Any))
           optInfo   = decision.map(_.value)
@@ -193,6 +192,9 @@ class RemoveNodeServiceImpl(
                         }
                       }))
           _        <- DeletionResult.resolve(res.toList)
+          // An unknown node can still have entries in the storage, and clean-up actions run for it too.
+          // The repository decides if that ID can be deleted, and by whom.
+          _        <- ZIO.when(decision.isEmpty)(nodeFactRepo.delete(nodeId))
           // in all cases, run postNodeDeletionAction
           _        <- NodeLoggerPure.Delete.debug(s"-> execute clean-up actions for node '${nodeId.value}'")
           actions  <- postNodeDeleteActions.get

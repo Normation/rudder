@@ -127,6 +127,7 @@ Typical symptom-level patches, and what they usually indicate:
 | the same fix in a third place | duplicated business logic (rule 4) |
 | a null/empty guard before a computation | an optional that should never have been optional (rule 1) |
 | a re-sort / re-dedup / re-filter "just in case" | an invariant not carried by the type (rule 1) |
+| a check that callers must run before they act | the operation that owns the data does not enforce it, or a path goes around that operation (rule 5) |
 
 This is a process obligation, not only a coding one. When the root cause is larger
 than the reported bug, or riskier to change (a public contract, a hot path, an old release
@@ -176,6 +177,10 @@ hidden surprises.
   for "maybe absent", a sum type for several cases. Not hidden behind an exception.
 - **No hidden constraints, dependencies or side effects.** If it does I/O or can fail, the
   type says so.
+- **No obligation on callers in a comment.** "The caller must check that…" or "call this
+  before…" is a rule the compiler does not enforce, so one caller will miss it. Enforce it
+  in the operation that owns the data, or ask for an argument that can't be built without
+  the check.
 - **Total functions** where you can: defined for every value of their input types; push
   partiality into the types (parsed inputs, explicit result types).
 
@@ -493,6 +498,7 @@ A short self-check before you call a task done — these map to the rules above:
 - Did I write a control structure the framework already provides — and if I kept it,
   does a comment give one of the three accepted reasons? (8)
 - Does every signature I wrote tell the whole truth? (5)
+- Does anything I wrote work only if its caller does something first? (3, 5)
 - Can a reviewer understand each function from its signature and names alone, and did I
   leave anything they must read that the task did not need? (the code is for the human
   who reads it)

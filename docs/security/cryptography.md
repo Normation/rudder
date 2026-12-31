@@ -73,6 +73,14 @@ to the 9.2 branches unless stated otherwise.
   server). The cryptographic binding between UUID and key is:
   - the `UID` field of the agent certificate subject (HTTPS, S/MIME), and
   - the key stored with the node in the LDAP inventory once accepted (`CertifiedKey`).
+
+  The UUID is compared exactly, case included, by Apache, relayd and the agents. The
+  webapp keeps the case of the first registration, requires the certificate `UID` to be
+  the same text, and refuses a UUID that differs only by case from a pending or accepted
+  node (`CoreNodeFactRepository.refuseCaseVariant`), because LDAP ignores case. If LDAP
+  already holds such UUIDs at startup, both nodes become `ignored`, again at each startup
+  until an administrator deletes the accepted one, and Rudder does not start if the UUID
+  is the one of the root server.
 - The **root server** is the only trust anchor for policies. A relay is trusted for
   what its own key signs (it is a node) and as a forwarding hop.
 - A **user** is identified by login (local file or external backend) and, for the API,

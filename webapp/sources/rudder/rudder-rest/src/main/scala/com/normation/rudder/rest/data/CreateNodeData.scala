@@ -44,6 +44,7 @@ import com.normation.inventory.domain.*
 import com.normation.inventory.domain.AgentType.CfeCommunity
 import com.normation.inventory.domain.AgentType.Dsc
 import com.normation.inventory.domain.VmType.*
+import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.nodes.NodeState
 import com.normation.rudder.domain.policies.PolicyMode
 import com.normation.rudder.domain.properties.GenericProperty
@@ -251,7 +252,10 @@ object Validation {
   /*
    * Validate user provided node details and create the corresponding inventory
    */
-  def toNodeTemplate(nodeDetails: Rest.NodeDetails): ValidatedNel[NodeValidationError, NodeTemplate] = {
+  def toNodeTemplate(
+      nodeDetails:        Rest.NodeDetails,
+      knownPolicyServers: Set[NodeId]
+  ): ValidatedNel[NodeValidationError, NodeTemplate] = {
     val os = getos(
       nodeDetails.os.`type`,
       nodeDetails.os.name,
@@ -266,7 +270,7 @@ object Validation {
         AgentInfo(AgentType.CfeCommunity, None, UnverifiedToken("placeholder-value - not a real key"), Set.empty).validNel
     }
 
-    (checkId(nodeDetails.id.toLowerCase), checkStatus(nodeDetails.status)).mapN(Tuple2(_, _)) andThen {
+    (checkId(nodeDetails.id), checkStatus(nodeDetails.status)).mapN(Tuple2(_, _)) andThen {
       case (id, status) =>
         val machine = {
           val tpe = (nodeDetails.machineType, nodeDetails.machine) match {
@@ -284,7 +288,7 @@ object Validation {
         }
 
         (
-          checkSummary(nodeDetails, id, PendingInventory, os),
+          checkSummary(nodeDetails, id, PendingInventory, os, knownPolicyServers),
           checkedAgent,
           checkPolicyMode(status, nodeDetails.policyMode),
           checkState(status, nodeDetails.state)
@@ -338,6 +342,9 @@ object Validation {
       val msg: String =
         s"Only ID matching the shape of an UUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx) are authorized but '${x}' provided"
     }
+    final case class PolicyServer(x: NodeId)  extends NodeValidationError {
+      val msg: String = s"'${x.value}' is not a known policy server (case matters)"
+    }
     case object Hostname                      extends NodeValidationError { val msg = "Hostname can't be empty" }
     final case class Status(x: String)        extends NodeValidationError {
       val msg: String = s"Node 'status' must be one of ${names(allStatus)(_.name)} but '${x}' provided"
@@ -370,28 +377,37 @@ object Validation {
   }
 
   // only check shape alike bd645dfe-b4ce-4475-8d52-b7cfa106e333
-  // but with any chars in [a-z0-9]
-  val idregex:             Pattern                                   = """[a-z0-9]{8}-([a-z0-9]{4}-){3}[a-z0-9]{12}""".r.pattern
+  // but with any chars in [a-zA-Z0-9]. The case is kept: the agent uses that exact ID.
+  val idregex:             Pattern                                   = """[a-zA-Z0-9]{8}-([a-zA-Z0-9]{4}-){3}[a-zA-Z0-9]{12}""".r.pattern
   def checkId(id: String): ValidatedNel[NodeValidationError, NodeId] = {
     if (idregex.matcher(id).matches()) NodeId(id).validNel
     else NodeValidationError.UUID(id).invalidNel
   }
 
-  def checkPolicyId(id: String): Validation[NodeId] = if (id == "root") NodeId("root").validNel else checkId(id)
-
   def checkHostname(h: String): Validation[String] = if (h.nonEmpty) h.validNel else NodeValidationError.Hostname.invalidNel
 
-  def checkSummary(nodeDetails: NodeDetails, id: NodeId, status: InventoryStatus, os: OsDetails): Validation[NodeSummary] = {
+  // a node whose policy server is not known never gets policies
+  def checkPolicyServer(id: Option[String], knownPolicyServers: Set[NodeId]): Validation[NodeId] = {
+    val policyServerId = id.fold(Constants.ROOT_POLICY_SERVER_ID)(NodeId(_))
+    if (knownPolicyServers.contains(policyServerId)) policyServerId.validNel
+    else NodeValidationError.PolicyServer(policyServerId).invalidNel
+  }
+
+  def checkSummary(
+      nodeDetails:        NodeDetails,
+      id:                 NodeId,
+      status:             InventoryStatus,
+      os:                 OsDetails,
+      knownPolicyServers: Set[NodeId]
+  ): Validation[NodeSummary] = {
     val root = os.os match {
       case _: WindowsType => "administrator"
       case _ => "root"
     }
 
-    val policyServerId = nodeDetails.policyServerId.getOrElse("root")
-
     (
       checkHostname(nodeDetails.hostname),
-      checkPolicyId(policyServerId.toLowerCase),
+      checkPolicyServer(nodeDetails.policyServerId, knownPolicyServers),
       nodeDetails.agentKey.flatMap(_.status) match {
         case None    => UndefinedKey.validNel
         case Some(x) => checkKeyStatus(x)

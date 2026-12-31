@@ -459,7 +459,9 @@ response:
 description: Create node with some validation errors
 # - case 1: invalid uuid,
 # - case 2: already exists,
-# - case 3: OK (so we check that we actually report errors on all case but accept valid ones)
+# - case 3: differs only by case from an existing one,
+# - case 4: policy server not known: missing, `root` in another case, and a node that is not a policy server,
+# - case 5: OK, with a relay as policy server (so we check that we actually report errors on all case but accept valid ones)
 method: PUT
 url: /api/latest/nodes
 headers:
@@ -495,9 +497,69 @@ body: >-
       "ipAddresses": []
     },
     {
+      "id": "378740D3-C4A9-4474-8485-478E7E52DB53",
+      "hostname": "node5.hostname.local",
+      "status": "accepted",
+      "os": {
+        "type": "linux",
+        "name": "debian",
+        "version": "9.5",
+        "fullName": "Debian GNU/Linux 9 (stretch)",
+        "servicePack": "string"
+      },
+      "properties": [],
+      "ipAddresses": []
+    },
+    {
+      "id": "378740d3-c4a9-4474-8485-478e7e52db61",
+      "hostname": "node6.hostname.local",
+      "status": "accepted",
+      "policyServerId": "8f0f4f5c-0000-4474-8485-478e7e52db61",
+      "os": {
+        "type": "linux",
+        "name": "debian",
+        "version": "9.5",
+        "fullName": "Debian GNU/Linux 9 (stretch)",
+        "servicePack": "string"
+      },
+      "properties": [],
+      "ipAddresses": []
+    },
+    {
+      "id": "378740d3-c4a9-4474-8485-478e7e52db62",
+      "hostname": "node6.hostname.local",
+      "status": "accepted",
+      "policyServerId": "ROOT",
+      "os": {
+        "type": "linux",
+        "name": "debian",
+        "version": "9.5",
+        "fullName": "Debian GNU/Linux 9 (stretch)",
+        "servicePack": "string"
+      },
+      "properties": [],
+      "ipAddresses": []
+    },
+    {
+      "id": "378740d3-c4a9-4474-8485-478e7e52db63",
+      "hostname": "node6.hostname.local",
+      "status": "accepted",
+      "policyServerId": "node1",
+      "os": {
+        "type": "linux",
+        "name": "debian",
+        "version": "9.5",
+        "fullName": "Debian GNU/Linux 9 (stretch)",
+        "servicePack": "string"
+      },
+      "properties": [],
+      "ipAddresses": []
+    },
+    {
       "id": "378740d3-c4a9-4474-8485-478e7e52db54",
       "hostname": "node4.hostname.local",
       "status": "accepted",
+      "policyServerId": "node-dsc",
       "os": {
         "type": "linux",
         "name": "debian",
@@ -528,6 +590,24 @@ response:
           },
           {
             "378740d3-c4a9-4474-8485-478e7e52db53" : "[save inventory] Error during node ID check: that ID already exists"
+          },
+          {
+            "378740D3-C4A9-4474-8485-478E7E52DB53" : "[save inventory] Error when saving node: Inconsistency: Security: node ID '378740D3-C4A9-4474-8485-478E7E52DB53' is refused because it differs only by case from the ID of existing node '378740d3-c4a9-4474-8485-478e7e52db53'. Check which system uses that ID. If the change is legitimate, delete node '378740d3-c4a9-4474-8485-478e7e52db53' in Rudder, then send a new inventory and accept the node again"
+          },
+          {
+            "378740d3-c4a9-4474-8485-478e7e52db61": [
+              "[validation] '8f0f4f5c-0000-4474-8485-478e7e52db61' is not a known policy server (case matters)"
+            ]
+          },
+          {
+            "378740d3-c4a9-4474-8485-478e7e52db62": [
+              "[validation] 'ROOT' is not a known policy server (case matters)"
+            ]
+          },
+          {
+            "378740d3-c4a9-4474-8485-478e7e52db63": [
+              "[validation] 'node1' is not a known policy server (case matters)"
+            ]
           }
         ]
       }
