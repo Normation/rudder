@@ -11,7 +11,7 @@ use rudder_module_type::diff::diff;
 
 use anyhow::{Context, Result, anyhow, bail};
 use rudder_commons::{
-    fs::{atomic_write, atomic_write_private, read_if_exists},
+    fs::{atomic_write, atomic_write_private, open, read_if_exists},
     text_encoding,
 };
 use rudder_module_type::cfengine::called_from_agent;
@@ -24,7 +24,7 @@ use serde_json::Value;
 use std::fmt::Display;
 use std::{
     borrow::Cow,
-    fs::read_to_string,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -172,7 +172,7 @@ impl Template {
         let template_data = if let Some(ref v) = p.data {
             v
         } else if let Some(ref datastate_path) = p.datastate_path {
-            let data = read_to_string(datastate_path).with_context(|| {
+            let data = io::read_to_string(open(datastate_path)?).with_context(|| {
                 format!(
                     "Failed to read datastate file: '{}'",
                     datastate_path.to_string_lossy()
@@ -392,7 +392,7 @@ mod tests {
     }
 
     fn report(work_dir: &Path) -> String {
-        read_to_string(work_dir.join("report.log")).unwrap()
+        fs::read_to_string(work_dir.join("report.log")).unwrap()
     }
 
     fn backups(work_dir: &Path) -> Vec<PathBuf> {

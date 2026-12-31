@@ -11,6 +11,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow = "1"
+rudder_commons = { path = "../../rudder-commons" }
 rudder_module_type = { path = "../../rudder-module-type" }
 serde = { version = "1.0.220", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

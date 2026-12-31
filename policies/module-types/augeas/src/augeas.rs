@@ -10,6 +10,7 @@ use crate::{
 use anyhow::{Context, bail};
 use bytesize::ByteSize;
 use raugeas::{Flags, SaveMode};
+use rudder_commons::fs::{atomic_write_private, open_if_exists};
 use rudder_module_type::cli::{FileError, FileRange};
 use rudder_module_type::{
     CheckApplyResult, Outcome, PolicyMode, backup::Backup, diff::diff, rudder_debug, rudder_error,
@@ -17,8 +18,8 @@ use rudder_module_type::{
 };
 use std::{
     borrow::Cow,
-    env, fs,
-    os::unix::fs::MetadataExt,
+    env,
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -133,42 +134,44 @@ impl Augeas {
         let mut report = String::new();
         let mut is_err = false;
 
-        let already_exists = p.path.exists();
         let path_str = p.path.display().to_string();
         let path_relative = path_str.strip_prefix("/").unwrap_or(path_str.as_str());
 
-        let current_content = if already_exists {
-            Some(fs::read_to_string(&p.path)?)
-        } else {
-            None
-        };
-
-        if already_exists {
-            // Avoid memory exhaustion by not loading the file if it is too big.
-            // NOTE: this is not a security feature, as we don't defend against TOCTOU attacks.
-            let size = p.path.metadata()?.size();
-            let b_size = ByteSize::b(size);
-            if b_size > p.max_file_size {
+        let current_content = if let Some(file) = open_if_exists(&p.path)? {
+            let size = ByteSize::b(file.metadata()?.len());
+            if size > p.max_file_size {
                 bail!(
-                    "File is too big to be loaded: {path_str} ({b_size} > {})",
+                    "File is too big to be loaded: {path_str} ({size} > {})",
+                    p.max_file_size
+                );
+            }
+            // Augeas loads by path separately. Bound our snapshot even if the file grows.
+            let mut bytes = Vec::new();
+            file.take(p.max_file_size.as_u64().saturating_add(1))
+                .read_to_end(&mut bytes)
+                .with_context(|| format!("Failed to read {path_str}"))?;
+            if bytes.len() as u64 > p.max_file_size.as_u64() {
+                bail!(
+                    "File is too big to be loaded: {path_str} (limit {})",
                     p.max_file_size
                 );
             }
             rudder_debug!("Target {path_str} already exists");
+            Some(String::from_utf8(bytes).with_context(|| format!("Invalid UTF-8 in {path_str}"))?)
         } else if policy_mode == PolicyMode::Audit {
             rudder_error!("Target {path_str} does not exist");
-            // Short-circuit the check.
             bail!("Audit target file '{path_str}' does not exist");
         } else {
             rudder_debug!("Target {path_str} does not exist");
-        }
+            None
+        };
 
         if let Some(l) = p.lens.as_deref() {
             rudder_debug!("Using lens: {l}");
 
             aug.transform(l, p.path.as_os_str(), false)?;
         }
-        if already_exists {
+        if current_content.is_some() {
             aug.load_file(p.path.as_os_str())?;
         }
 
@@ -275,7 +278,7 @@ impl Augeas {
 
             // We have run the script once. Now let's check for idempotency by running it again.
             // TODO: find a way to do it on new files too. Currently preview does not work on new files.
-            if already_exists {
+            if current_content.is_some() {
                 let content_after1 = match interpreter.preview(&p.path)? {
                     Some(v) => v,
                     None => bail!("No file associated with path ({})", p.path.display()),
@@ -338,7 +341,7 @@ impl Augeas {
                 // Make a rudder backup of the file
                 if modified && let (Some(b), Some(c)) = (backup_dir, &current_content) {
                     let backup_file = Backup::BeforeEdit.backup_file(p.path.as_path());
-                    fs::write(b.join(backup_file), c)?;
+                    atomic_write_private(&b.join(backup_file), c.as_bytes())?;
                 }
             }
         }
@@ -346,7 +349,7 @@ impl Augeas {
         // FIXME audit mode should report non compliance
 
         if let Some(r) = p.report_file {
-            fs::write(r, &report)?;
+            atomic_write_private(&r, report.as_bytes())?;
         }
 
         // Error cases
@@ -457,22 +460,27 @@ mod tests {
 
         fs::write(&f, "hello\n").unwrap();
 
+        let backups = tempdir().unwrap();
+        let mut params = arguments(
+            format!("set /files{}/1 \"world\"", f.display()),
+            f.clone(),
+            Some(lens.to_string()),
+            None,
+        );
+        params.max_file_size = ByteSize::b(6);
         let r = augeas
-            .handle_check_apply(
-                arguments(
-                    format!("set /files{}/1 \"world\"", f.display()),
-                    f.clone(),
-                    Some(lens.to_string()),
-                    None,
-                ),
-                PolicyMode::Enforce,
-                None,
-            )
+            .handle_check_apply(params, PolicyMode::Enforce, Some(backups.path()))
             .unwrap();
         assert_eq!(
             r,
             Outcome::repaired(format!("File {} modified", f.display()))
         );
+        let backup = fs::read_dir(backups.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs::read(backup.path()).unwrap(), b"hello\n");
         let content = read_to_string(&f).unwrap();
         assert_eq!(content.trim(), "world");
         fs::remove_dir_all(d).unwrap();
