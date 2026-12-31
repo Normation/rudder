@@ -4,7 +4,7 @@
 use base64::prelude::*;
 use minijinja::{Error, ErrorKind};
 use regex::Regex;
-use rudder_module_type::encoding::unicode_file_to_string;
+use rudder_commons::fs::read_text_file;
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
 use shlex::try_quote;
@@ -125,14 +125,8 @@ pub fn regex_replace(
 /// are accepted, as the looked-up file is user-provided.
 pub fn lookup(kind: String, path: String) -> Result<String, Error> {
     match kind.as_str() {
-        "file" => unicode_file_to_string(&path).map_err(|e| {
-            // `anyhow::Error` is not a `std::error::Error`, so inline the cause chain
-            // instead of attaching it as a source.
-            Error::new(
-                ErrorKind::InvalidOperation,
-                format!("cannot read file: {path}: {e:#}"),
-            )
-        }),
+        "file" => read_text_file(Path::new(&path))
+            .map_err(|e| Error::new(ErrorKind::InvalidOperation, format!("{e:#}"))),
         other => Err(Error::new(
             ErrorKind::InvalidOperation,
             format!("unsupported lookup type: '{other}' (only 'file' is supported)"),
