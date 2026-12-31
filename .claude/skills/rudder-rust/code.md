@@ -105,6 +105,23 @@ Implement the `ModuleType0` trait; the method that matters is
 - Writing in audit mode is both a correctness **and a security** bug — audit must be
   side-effect-free. Thread `mode` through every path that could mutate state.
 
+### Module file I/O
+
+Module types should use `rudder_commons::{fs, text_encoding}` when applicable.
+
+- Use `fs::read_text_file(path)` for UTF-8 with or without a BOM and UTF-16LE with a BOM.
+  For an already opened reader, use `fs::read_text(reader)` so the path is resolved only once.
+- Use `fs::read_if_exists(path)` for a managed file that may be absent. For a diff and
+  backup, decode the same buffer with `text_encoding::decode(&bytes)` and back up the
+  original bytes to preserve the encoding and BOM.
+- On Linux, both path readers use CFEngine-compatible trust checks. Elsewhere they use
+  standard path resolution. For stricter Linux checks, open with
+  `fs::safefs::SafeOpenOptions::new(TrustPolicy::Strict)` and pass the handle to `fs::read_text`.
+- Use `fs::atomic_write` when replacing a file with fresh permissions is appropriate.
+  Use `fs::atomic_write_private` for reports and backups (Unix mode `0600` before umask).
+  Both sync the file before replacement and the parent directory afterward on Unix.
+  For a specific output encoding, call `text_encoding::encode` before writing.
+
 ## Testing
 
 - **Unit tests inline** in `#[cfg(test)] mod tests`; **integration tests** in the crate's

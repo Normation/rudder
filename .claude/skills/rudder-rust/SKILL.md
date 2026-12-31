@@ -20,6 +20,9 @@ run on all of them: gate OS-specific behaviour explicitly with `#[cfg(...)]` rat
 assuming Unix, and don't bake in arch assumptions (pointer width, endianness, x86-only
 intrinsics). If you can't test a target locally, at least `cargo check --target ...` it.
 
+For module file I/O, prefer the [shared filesystem and encoding helpers](code.md#module-file-io)
+in `rudder_commons` whenever their path, encoding and replacement semantics fit.
+
 Concrete Windows pitfalls: build paths with `Path`/`PathBuf`, never hardcoded `/` separators
 or `/`-rooted absolute paths; don't assume Unix permission/ownership bits, a `root` user,
 `/tmp`, `/proc`, or `\n` line endings; shelling out differs (`cmd`/PowerShell vs `sh`) and env

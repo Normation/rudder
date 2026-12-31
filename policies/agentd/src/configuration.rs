@@ -7,7 +7,7 @@
 
 use anyhow::{Context, Result};
 use log::{error, warn};
-use rudder_module_type::encoding::unicode_file_to_string;
+use rudder_commons::fs::read_text_file;
 use serde::Deserialize;
 use serde_inline_default::serde_inline_default;
 use std::collections::HashMap;
@@ -125,8 +125,7 @@ impl Configuration {
     /// Parse a single configuration file and return a configuration object
     pub fn from_file(path: &Path) -> Result<Self> {
         let path_display = path.display();
-        let content = unicode_file_to_string(path)
-            .with_context(|| format!("Configuration file {} could not be read", path_display))?;
+        let content = read_text_file(path)?;
         Configuration::from_str(&content, &path_display.to_string())
     }
     /// Parse a configuration string and return a configuration object
@@ -156,9 +155,7 @@ impl Configuration {
 
 /// Read agent uuid file
 pub fn read_uuid(path: &Path) -> Result<Uuid> {
-    let content = unicode_file_to_string(path)
-        .with_context(|| format!("UUID file {} could not be read", path.display()))?;
-    // parse with serde
+    let content = read_text_file(path)?;
     let uuid = Uuid::parse_str(content.trim())
         .with_context(|| format!("UUID file {} invalid", path.display()))?;
     Ok(uuid)

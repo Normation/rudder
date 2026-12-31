@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2022 Normation SAS
 
+pub mod fs;
 pub mod logs;
 pub mod methods;
 pub mod report;
+pub mod text_encoding;
 
 use anyhow::{Error, Result, anyhow, bail};
 use serde::{Deserialize, Deserializer, Serialize};
