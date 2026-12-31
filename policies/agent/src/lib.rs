@@ -180,127 +180,41 @@ pub fn run() -> Result<ExitCode> {
             AgentAction::Disable(x) => agent_disable::run(&state, &x),
             AgentAction::Enable(x) => agent_enable::run(&state, &x),
             AgentAction::Info(x) => agent_info::run(&state, &x),
-            AgentAction::Check(args) => {
-                let args = ["agent", "check"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
-            AgentAction::Diff(args) => {
-                let args = ["agent", "diff"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
+            AgentAction::Check(args) => legacy::run_agent(&state.paths.legacy_cli, "check", args),
+            AgentAction::Diff(args) => legacy::run_agent(&state.paths.legacy_cli, "diff", args),
             AgentAction::FactoryReset(args) => {
-                let args = ["agent", "factory-reset"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
+                legacy::run_agent(&state.paths.legacy_cli, "factory-reset", args)
             }
-            AgentAction::Health(args) => {
-                let args = ["agent", "health"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
+            AgentAction::Health(args) => legacy::run_agent(&state.paths.legacy_cli, "health", args),
             AgentAction::History(args) => {
-                let args = ["agent", "history"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
+                legacy::run_agent(&state.paths.legacy_cli, "history", args)
             }
             AgentAction::Inventory(args) => {
-                let args = ["agent", "inventory"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
+                legacy::run_agent(&state.paths.legacy_cli, "inventory", args)
             }
-            AgentAction::Log(args) => {
-                let args = ["agent", "log"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
+            AgentAction::Log(args) => legacy::run_agent(&state.paths.legacy_cli, "log", args),
             AgentAction::Modified(args) => {
-                let args = ["agent", "modified"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
+                legacy::run_agent(&state.paths.legacy_cli, "modified", args)
             }
             AgentAction::PolicyServer(args) => {
-                let args = ["agent", "policy-server"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
+                legacy::run_agent(&state.paths.legacy_cli, "policy-server", args)
             }
-            AgentAction::Reset(args) => {
-                let args = ["agent", "reset"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
+            AgentAction::Reset(args) => legacy::run_agent(&state.paths.legacy_cli, "reset", args),
             AgentAction::Restore(args) => {
-                let args = ["agent", "restore"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
+                legacy::run_agent(&state.paths.legacy_cli, "restore", args)
             }
-            AgentAction::Run(args) => {
-                let args = ["agent", "run"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
+            AgentAction::Run(args) => legacy::run_agent(&state.paths.legacy_cli, "run", args),
             AgentAction::ServerKeysReset(args) => {
-                let args = ["agent", "server-key-reset"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
+                legacy::run_agent(&state.paths.legacy_cli, "server-keys-reset", args)
             }
             AgentAction::SetForceAudit(args) => agent_set_force_audit::run(&state, &args),
             AgentAction::Start(args) => agent_start::run(&state, &args),
             AgentAction::Stop(args) => agent_stop::run(&state, &args),
             AgentAction::Status(args) => agent_status::run(&state, &args),
             AgentAction::UnsetForceAudit(args) => agent_unset_force_audit::run(&state, &args),
-            AgentAction::Update(args) => {
-                let args = ["agent", "update"]
-                    .into_iter()
-                    .map(OsString::from)
-                    .chain(args.args)
-                    .collect();
-                legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-            }
+            AgentAction::Update(args) => legacy::run_agent(&state.paths.legacy_cli, "update", args),
             AgentAction::Version(args) => agent_version::run(&state, &args),
         },
-        Commands::Legacy(args) => {
-            legacy::run(&state.paths.legacy_cli, &legacy::LegacyArgs { args })
-        }
+        Commands::Legacy(args) => legacy::run(&state.paths.legacy_cli, &args),
     }
 }

@@ -1,20 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
-pub mod cert_pinning;
-pub mod cert_validation;
-
-use cert_pinning::CertPinning;
-use cert_validation::CertValidation;
-
-use crate::{AgentState, Host, OutputArgs, PolicyServer, Proxy};
+use crate::{
+    AgentState, ClientAuthentication, OutputArgs, Proxy, ServerAuthentication, TrustStore,
+};
 use anyhow::{Context, Result, bail};
 use clap::Args;
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::ffi::OsString;
 use std::process::Command;
-use std::str::FromStr;
 use tracing::debug;
 
 #[derive(Args, Debug)]
@@ -55,52 +51,64 @@ pub struct RudderClientArgs {
     pub output: OutputArgs,
 }
 
-pub enum CommunicationMode {
-    /// Default HTTPS mode. The server certificate is not CA-validated (--insecure)
-    /// and is checked against a pinned public key hash after the first policy download.
-    /// The client is not authenticated by default for the first message. It then
-    /// use DAV credentials from the policies after the first update.
-    /// It can optionally present its node certificate with `-c` or a DAV credentials override using `-u`
-    CertPinning(CertPinning),
-    /// HTTPS with client cert and server certificate verified by system truststore
-    /// The client use a different certificate/key than the node one.
-    CertValidation(CertValidation),
-    /// HTTPS with client cert and server cert verified by custom rudder distributed CA
-    /// The client use a different certificate/key than the node one.
-    CertValidationWithCustomCA(CertValidation),
+/// Apply the command line options to the configured client authentication
+fn client_authentication(
+    options: &RudderClientArgs,
+    state: &AgentState,
+    server: &ServerAuthentication,
+    configured: ClientAuthentication,
+) -> ClientAuthentication {
+    if let ServerAuthentication::CaValidated(_) = server {
+        if options.dav_credentials.is_some() || options.use_client_cert {
+            // Not failing as the inventory is forcing them
+            debug!("The rudder client options '-u' and '-c' have no effect in cert validated mode")
+        }
+        configured
+    } else if options.use_client_cert {
+        ClientAuthentication::ClientCert(state.client_cert())
+    } else if let Some(credentials) = &options.dav_credentials {
+        ClientAuthentication::Password(credentials.as_str().into())
+    } else {
+        configured
+    }
 }
 
-impl CommunicationMode {
-    pub fn as_curl_args(&self) -> Vec<&OsStr> {
-        match self {
-            CommunicationMode::CertPinning(cp) => cp.as_curl_args(),
-            CommunicationMode::CertValidation(cv)
-            | CommunicationMode::CertValidationWithCustomCA(cv) => cv.as_curl_args(),
+fn client_authentication_args(client: &ClientAuthentication) -> Result<Vec<&OsStr>> {
+    Ok(match client {
+        ClientAuthentication::Password(credentials) => vec![
+            OsStr::new("--user"),
+            OsStr::new(credentials.expose_secret()),
+        ],
+        ClientAuthentication::NotAuthenticated => vec![],
+        ClientAuthentication::ClientCert(client_cert) => {
+            client_cert.ensure_exists()?;
+            vec![
+                OsStr::new("--cert"),
+                client_cert.cert_path.as_os_str(),
+                OsStr::new("--key"),
+                client_cert.key_path.as_os_str(),
+            ]
         }
-    }
+    })
+}
 
-    pub fn new(options: &RudderClientArgs, state: &AgentState) -> Result<Self> {
-        let policy_params = state.policy_params().load()?;
-        let cert_validation = if let Some(x) = &policy_params {
-            x.policy_server_cert_validation()?
-        } else {
-            None
-        };
-        let r = match (cert_validation, state.paths.policy_server_ca.exists()) {
-            (Some(true), true) => {
-                let cv = CertValidation::new(options, state)?;
-                CommunicationMode::CertValidationWithCustomCA(cv)
-            }
-            (Some(true), false) => {
-                let cv = CertValidation::new(options, state)?;
-                CommunicationMode::CertValidation(cv)
-            }
-            (_, _) => {
-                let cp = CertPinning::new(options, state, &policy_params)?;
-                CommunicationMode::CertPinning(cp)
-            }
-        };
-        Ok(r)
+fn server_authentication_args(server: &ServerAuthentication) -> Vec<&OsStr> {
+    match server {
+        // Pinning replaces the validation by a CA
+        ServerAuthentication::Pinned(hash) => vec![
+            OsStr::new("--pinnedpubkey"),
+            OsStr::new(hash),
+            OsStr::new("--insecure"),
+        ],
+        ServerAuthentication::NotAuthenticated => vec![OsStr::new("--insecure")],
+        ServerAuthentication::CaValidated(TrustStore::System) => vec![],
+        ServerAuthentication::CaValidated(TrustStore::CustomCA(ca_path)) => vec![
+            OsStr::new("--cacert"),
+            ca_path.as_os_str(),
+            // Without it curl also looks in the default trust store
+            OsStr::new("--capath"),
+            ca_path.as_os_str(),
+        ],
     }
 }
 
@@ -121,34 +129,6 @@ pub struct CurlOutput {
     pub headers: HashMap<String, serde_json::Value>,
 }
 
-fn get_effective_policy_server_port_and_proxy(
-    state: &AgentState,
-) -> Result<(PolicyServer, Option<u16>, Option<Proxy>)> {
-    let mut ps: PolicyServer = state.policy_server().load()?.context(
-        "No policy server configured, please run 'rudder agent policy-server' and retry",
-    )?;
-    let mut port: Option<u16> = None;
-    let mut proxy = None;
-    if let Some(ac) = state.agent_conf().load()? {
-        // The server config from agent.conf takes priority
-        if let Some(server) = ac.server {
-            ps.host = Host::from_str(&server)?;
-        }
-        // The HTTPS port config from agent.conf is the default
-        if let Some(p) = ac.https_port {
-            port = Some(p);
-        }
-        // Read proxy
-        proxy = ac.https_proxy;
-    };
-    if port.is_none()
-        && let Some(rudder_json) = state.policy_params().load()?
-    {
-        port = rudder_json.https_policy_distribution_port()?;
-    }
-    Ok((ps, port, proxy))
-}
-
 pub fn call_curl(state: &AgentState, options: &RudderClientArgs) -> Result<CurlOutput> {
     // Sanity check
     if options.curl_args.contains(&OsString::from("--output")) {
@@ -159,21 +139,12 @@ pub fn call_curl(state: &AgentState, options: &RudderClientArgs) -> Result<CurlO
         .node_id()
         .load()?
         .context("No node id configured, please run 'rudder agent check' and retry")?;
-    let (policy_server, port, proxy) = get_effective_policy_server_port_and_proxy(state)?;
-    let url = if let Some(p) = port {
-        format!("https://{}:{}{}", policy_server.host, p, options.endpoint)
-    } else {
-        format!("https://{}{}", policy_server.host, options.endpoint)
-    };
+    let (network, security) = state.client_settings()?;
 
-    let proxy_args = match &proxy {
-        None => {
-            vec!["--noproxy", "*"]
-        }
-        Some(Proxy::Url(s)) => {
-            vec!["--proxy", s.as_str()]
-        }
-        _ => vec![],
+    let proxy_args = match &network.https_proxy {
+        None => vec!["--noproxy", "*"],
+        Some(Proxy::Url(url)) => vec!["--proxy", url.as_str()],
+        Some(Proxy::System) => vec![],
     };
 
     // Build the CLI
@@ -195,10 +166,19 @@ pub fn call_curl(state: &AgentState, options: &RudderClientArgs) -> Result<CurlO
         curl.arg("--insecure");
     }
     curl.args(proxy_args);
-    curl.args(CommunicationMode::new(options, state)?.as_curl_args());
+    let client_authentication = client_authentication(
+        options,
+        state,
+        &security.server_authentication,
+        security.client_authentication,
+    );
+    curl.args(client_authentication_args(&client_authentication)?);
+    curl.args(server_authentication_args(&security.server_authentication));
     curl.args(&options.curl_args);
-    curl.args([url]);
+    curl.arg(network.url(&options.endpoint));
 
+    // This can log the WebDAV password, which is acceptable at debug level: it is not a strong
+    // secret, as it is common to all nodes, and it is being deprecated.
     debug!("Running curl command:{curl:?}");
     let output = &curl.output().context("Failed to run the curl binary")?;
     debug!("{:#?}", output);

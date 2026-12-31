@@ -2,9 +2,10 @@
 // SPDX-FileCopyrightText: 2025 Normation SAS
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fmt;
+use std::path::PathBuf;
 use std::str::FromStr;
-use std::{collections::BTreeMap, path::PathBuf};
 use toml::{Table, Value};
 use tracing::debug;
 
@@ -27,8 +28,9 @@ impl fmt::Display for RawValue {
 }
 
 #[derive(Debug, Clone, Deserialize, PartialEq, Serialize)]
-#[serde(untagged)]
+#[serde(from = "String", into = "String")]
 pub enum Proxy {
+    /// Use the proxy configured on the system
     System,
     Url(String),
 }
@@ -36,15 +38,30 @@ pub enum Proxy {
 impl FromStr for Proxy {
     type Err = anyhow::Error;
 
-    fn from_str(s: &str) -> std::prelude::v1::Result<Self, Self::Err> {
-        Ok(match s {
-            "system" => Proxy::System,
-            _ => Proxy::Url(s.to_string()),
-        })
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self::from(s.to_owned()))
     }
 }
 
-#[derive(Deserialize, Serialize, Debug)]
+impl From<String> for Proxy {
+    fn from(s: String) -> Self {
+        match s.as_str() {
+            "system" => Proxy::System,
+            _ => Proxy::Url(s),
+        }
+    }
+}
+
+impl From<Proxy> for String {
+    fn from(proxy: Proxy) -> Self {
+        match proxy {
+            Proxy::System => "system".to_string(),
+            Proxy::Url(url) => url,
+        }
+    }
+}
+
+#[derive(Default, Deserialize, Serialize, Debug, PartialEq)]
 pub struct AgentConf {
     #[serde(default)]
     pub cert_validation: bool,
@@ -62,19 +79,6 @@ pub struct AgentConf {
     pub other: BTreeMap<String, RawValue>,
 }
 
-impl Default for AgentConf {
-    fn default() -> Self {
-        AgentConf {
-            cert_validation: false,
-            https_port: None,
-            https_proxy: None,
-            https_only: true,
-            inventory: Some("fusion".to_string()),
-            server: None,
-            other: BTreeMap::new(),
-        }
-    }
-}
 impl AgentConf {
     /// Parse the configuration file as Key = Value lines.
     /// Ignore comments
@@ -147,18 +151,11 @@ impl AgentConf {
         Ok(())
     }
 }
+
 impl FromStr for AgentConf {
     type Err = anyhow::Error;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match toml::from_str(s) {
-            Ok(ac) => Ok(ac),
-            Err(_) => {
-                debug!(
-                    "The agent configuration content is not a valid TOML. Trying key=value parsing."
-                );
-                Self::load_as_legacy(s)
-            }
-        }
+        Self::load(s)
     }
 }
 
@@ -172,6 +169,7 @@ impl fmt::Display for AgentConf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     #[test]
     fn parses_toml_format() {
@@ -276,5 +274,20 @@ inventory=fusion
         assert_eq!(a.https_proxy, None);
         assert_eq!(a.inventory, Some("fusion".to_string()));
         assert_eq!(a.server, None);
+    }
+
+    #[test]
+    fn missing_and_empty_files_are_equivalent() {
+        assert_eq!(AgentConf::default(), AgentConf::load("").unwrap());
+    }
+
+    #[rstest]
+    #[case::toml("https_proxy = \"system\"")]
+    #[case::legacy("https_proxy=system")]
+    fn parses_system_proxy(#[case] content: &str) {
+        let a = AgentConf::load(content).unwrap();
+        assert_eq!(a.https_proxy, Some(Proxy::System));
+        // Value expected by the Windows agent
+        assert_eq!(serde_json::to_value(&a).unwrap()["https_proxy"], "system");
     }
 }

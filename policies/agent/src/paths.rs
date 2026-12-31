@@ -46,7 +46,7 @@ impl Paths {
             http_key: opt.join("etc/ssl/agent-http.key"),
             agent_cert: opt.join("etc/ssl/agent.cert"),
             agent_key: var.join("cfengine-community/ppkeys/localhost.priv"),
-            legacy_cli: opt.join("bin/legacy-rudder"),
+            legacy_cli: opt.join("bin/rudder-legacy"),
             cf_execd_data: Some(var.join("tmp/cf-execd.data")),
             last_update_flag: var.join("cfengine-community/last_successful_inputs_update"),
             last_inventory_flag: var.join("tmp/inventory_sent"),

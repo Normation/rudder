@@ -8,6 +8,6 @@ fn main() -> ExitCode {
             println!("{:?}", e);
             ExitCode::FAILURE
         }
-        Ok(_) => ExitCode::SUCCESS,
+        Ok(code) => code,
     }
 }

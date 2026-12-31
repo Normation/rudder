@@ -65,7 +65,11 @@ impl AgentTestRunner {
             root,
             build_info: Some(build_info),
             policy_params: Some(policy_params),
-            agent_conf: AgentConf::default(),
+            agent_conf: AgentConf {
+                https_only: true,
+                inventory: Some("fusion".to_string()),
+                ..Default::default()
+            },
             uuid: Some(NodeId::from_str("d3b25067-6e8c-4323-94db-5b1f1c35241a")?),
             policy_server: None,
             disable: false,
