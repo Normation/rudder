@@ -46,7 +46,7 @@ dependencies = [
  "clap",
  "humantime-serde",
  "log 0.4.35",
- "rudder_module_type",
+ "rudder_commons",
  "serde",
  "serde-inline-default",
  "serde_json",
@@ -4196,6 +4196,7 @@ version = "0.0.0-dev"
 dependencies = [
  "anyhow",
  "clap",
+ "rudder_commons",
  "rudder_module_type",
  "rust-ini",
  "serde",
@@ -4244,6 +4245,7 @@ dependencies = [
  "minijinja-contrib",
  "mustache",
  "regex",
+ "rudder_commons",
  "rudder_commons_test",
  "rudder_module_type",
  "serde",
@@ -4372,10 +4374,14 @@ dependencies = [
  "nom 8.0.0",
  "pretty_assertions",
  "regex",
+ "rustix 1.1.6",
  "serde",
  "serde_json",
  "serde_yaml",
+ "skip_bom",
  "tempfile",
+ "thiserror 2.0.21",
+ "uuid",
  "walkdir",
 ]
 
@@ -4412,13 +4418,9 @@ dependencies = [
  "pretty_assertions",
  "rudder_cli",
  "rudder_commons",
- "rustix 1.1.6",
  "serde",
  "serde_json",
  "similar",
- "skip_bom",
- "tempfile",
- "thiserror 2.0.21",
  "uuid",
 ]
 

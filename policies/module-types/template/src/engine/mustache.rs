@@ -3,8 +3,9 @@
 
 use crate::engine::{Mode, TemplateEngine};
 use anyhow::{Context, Result};
-use rudder_module_type::encoding::unicode_file_to_string;
+use rudder_commons::fs::read_text_file;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::path::Path;
 
 pub(crate) struct MustacheEngine;
@@ -23,12 +24,11 @@ impl TemplateEngine for MustacheEngine {
     ) -> Result<String> {
         let template = match (template_path, template_string) {
             // The lib has a `compile_path` method, but it requires a mustache file extension.
-            (Some(p), _) => &unicode_file_to_string(p)
-                .with_context(|| format!("Failed to read template {}", p.display()))?,
-            (_, Some(s)) => s,
+            (Some(p), _) => Cow::Owned(read_text_file(p)?),
+            (_, Some(s)) => Cow::Borrowed(s),
             _ => unreachable!(),
         };
-        let compiled = mustache::compile_str(template)
+        let compiled = mustache::compile_str(&template)
             .with_context(|| "Failed to compile mustache template")?;
         compiled
             .render_to_string(data)

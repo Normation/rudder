@@ -90,7 +90,7 @@
 //!
 //! ```no_run
 //! use std::io::Read;
-//! use rudder_module_type::safefs::{SafeOpenOptions, TrustPolicy};
+//! use rudder_commons::fs::safefs::{SafeOpenOptions, TrustPolicy};
 //!
 //! let mut content = String::new();
 //! SafeOpenOptions::new(TrustPolicy::Strict)
@@ -103,7 +103,7 @@
 //!
 //! ```no_run
 //! use std::io::Write;
-//! use rudder_module_type::safefs::{SafeOpenOptions, TrustPolicy};
+//! use rudder_commons::fs::safefs::{SafeOpenOptions, TrustPolicy};
 //!
 //! let mut file = SafeOpenOptions::new(TrustPolicy::Strict)
 //!     .write(true)
@@ -118,7 +118,7 @@
 //! Handle a rejected path:
 //!
 //! ```no_run
-//! use rudder_module_type::safefs::{SafeFsError, SafeOpenOptions, TrustPolicy};
+//! use rudder_commons::fs::safefs::{SafeFsError, SafeOpenOptions, TrustPolicy};
 //!
 //! match SafeOpenOptions::new(TrustPolicy::Strict).open("/tmp/some/file") {
 //!     Ok(_file) => { /* use the file */ }
@@ -274,7 +274,7 @@ fn io_error(path: &Path) -> impl FnOnce(Errno) -> SafeFsError {
 /// ```
 /// # use std::os::unix::fs::PermissionsExt;
 /// use std::io::{Read, Write};
-/// use rudder_module_type::safefs::{SafeOpenOptions, TrustPolicy};
+/// use rudder_commons::fs::safefs::{SafeOpenOptions, TrustPolicy};
 ///
 /// # let dir = tempfile::tempdir()?;
 /// # std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700))?;
@@ -382,7 +382,7 @@ impl SafeOpenOptions {
 /// use std::fs::Permissions;
 /// use std::io::Write;
 /// use std::os::unix::fs::PermissionsExt;
-/// use rudder_module_type::safefs::{safe_open, TrustPolicy};
+/// use rudder_commons::fs::safefs::{safe_open, TrustPolicy};
 ///
 /// # let dir = tempfile::tempdir()?;
 /// # std::fs::set_permissions(dir.path(), Permissions::from_mode(0o700))?;
@@ -843,7 +843,7 @@ fn walk(
 ///
 /// ```
 /// use std::io::Write;
-/// use rudder_module_type::safefs::{SafeDir, TrustPolicy};
+/// use rudder_commons::fs::safefs::{SafeDir, TrustPolicy};
 ///
 /// # use std::os::unix::fs::PermissionsExt;
 /// # let tmp = tempfile::tempdir()?;
@@ -1000,12 +1000,12 @@ impl SafeDir {
 ///
 /// ```
 /// use std::fs::Permissions;
-/// use std::os::unix::fs::PermissionsExt;
-/// use rudder_module_type::safefs::{safe_chdir, TrustPolicy};
+/// use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+/// use rudder_commons::fs::safefs::{safe_chdir, TrustPolicy};
 ///
 /// # let dir = tempfile::tempdir()?;
 /// # std::fs::set_permissions(dir.path(), Permissions::from_mode(0o700))?;
-/// # std::fs::create_dir(dir.path().join("work"))?;
+/// # std::fs::DirBuilder::new().mode(0o700).create(dir.path().join("work"))?;
 /// safe_chdir(dir.path().join("work"), TrustPolicy::Strict)?;
 /// assert_eq!(
 ///     std::env::current_dir()?,

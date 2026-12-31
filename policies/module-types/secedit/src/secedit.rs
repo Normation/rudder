@@ -1,6 +1,9 @@
 use anyhow::{Context, Result, anyhow, bail};
 use ini::{EscapePolicy, Ini, ParseOption, WriteOption};
-use rudder_module_type::encoding::{Encoding, unicode_file_to_string, write_file};
+use rudder_commons::{
+    fs::{atomic_write, read_text_file},
+    text_encoding::{self, Encoding},
+};
 use rudder_module_type::parameters::Parameters;
 use rudder_module_type::{
     CheckApplyResult, ModuleType0, ModuleTypeMetadata, Outcome, PolicyMode, ProtocolResult,
@@ -114,7 +117,8 @@ impl Secedit {
 
         // `secedit.exe /import` expects a UTF-16LE file.
         let config = temp_dir.path().join("config.ini");
-        write_file(&data, &config, Encoding::UTF16LE)?;
+        let bytes = text_encoding::encode(&data, Encoding::Utf16LeWithBom);
+        atomic_write(&config, &bytes)?;
 
         let db = temp_dir
             .path()
@@ -194,7 +198,7 @@ fn get_default_config() -> Result<Ini> {
     };
     let defltbase = Path::new("C:\\Windows\\inf\\defltbase.inf");
 
-    let content = unicode_file_to_string(defltbase)?;
+    let content = read_text_file(defltbase)?;
 
     let cleaned = content.trim_end_matches(['\r', '\n', '\x1A']);
     let default = Ini::load_from_str_opt(cleaned, opt)?;
@@ -203,7 +207,7 @@ fn get_default_config() -> Result<Ini> {
 }
 
 fn parse_config(path: &Path) -> Result<Ini> {
-    let data = unicode_file_to_string(path)?;
+    let data = read_text_file(path)?;
     let opt = ParseOption {
         enabled_escape: false,
         enabled_quote: false,
@@ -237,7 +241,7 @@ fn invoke_with_args(args: Vec<&str>) -> Result<()> {
     if !output.status.success() {
         let msg = String::from_utf8_lossy(&output.stdout);
         let log_file = Path::new("C:\\Windows\\security\\logs\\scesrv.log");
-        let log = unicode_file_to_string(log_file)?;
+        let log = read_text_file(log_file)?;
         bail!("{msg}\nlog:\n{log}");
     }
 
