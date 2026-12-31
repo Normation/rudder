@@ -57,7 +57,7 @@ bundle agent directory_absent(path, recursive)
         delete        => tidy,
         file_select   => all,
         depth_search  => recurse_with_base("inf"),
-        classes       => classes_generic_two("${report_data.method_id}_inside", "${class_prefix}_inside");
+        classes       => classes_generic("${report_data.method_id}_inside");
 
     pass1::
       "${path}/."
