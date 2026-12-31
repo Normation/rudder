@@ -105,6 +105,29 @@ class RemoveNodeTenantTest extends Specification {
     }
   }
 
+  // its possible remaining entries in the storage have no known tenant
+  "The deletion of an unknown ID" should {
+    val unknown = NodeId("unknown-node")
+
+    "be refused to an actor limited to some tenants, before any effect" in {
+      cleanedUp.set(Nil).runNow
+      val res = mockNodes.removeNodeService.removeNodePure(unknown)(using zoneB).either.runNow
+      (res must beLeft) and (cleanedUp.get.runNow must beEmpty)
+    }
+
+    "not name the node of another tenant when the ID differs only by case from it" in {
+      val other = MockNodes.node2.id
+      val res   = mockNodes.removeNodeService.removeNodePure(NodeId(other.value.toUpperCase))(using zoneB).either.runNow
+      (res must beLeft) and (res.left.map(_.fullMsg) must beLeft(not(contain(other.value))))
+    }
+
+    "clean up for an actor with access to all tenants" in {
+      cleanedUp.set(Nil).runNow
+      val res = mockNodes.removeNodeService.removeNodePure(unknown)(using admin).either.runNow
+      (res must beRight(None)) and (cleanedUp.get.runNow must beEqualTo(List(unknown)))
+    }
+  }
+
   "A pending node refusal" should {
     val pending  = MockNodes.pendingNode1.id
     mockNodes.nodeFactRepo.setSecurityTag(pending, Some(SecurityTag.ByTenants(Chunk(TenantId("zoneB")))))(using admin).runNow

@@ -27,6 +27,43 @@ trait PropertiesRepository {
 - Security context (e.g. `QueryContext` carrying tenant scoping) is part of the
   signature where access must be restricted (see [`600`](600-security-in-depth.md)).
 
+## The repository owns the consistency of its data
+
+A developer who writes a service must not have to remember a rule of the data: every path
+to the storage goes through the repository, and the repository enforces the rule.
+
+- **Each write enforces all the invariants itself.** The check is a private method of the
+  implementation. A `checkXxx(id): IOResult[Unit]` in the trait means that callers have to
+  think of it.
+- **A service calls the repository first, then runs its other effects** (groups, files,
+  hooks, notifications). This includes the objects that the repository does not know: it
+  is the one that says so.
+- **Other effects use what the repository returned**, not the identifier received as input.
+  When it knows no such object, there is nothing to return, but it has accepted the ID.
+- **When an effect must come before the write** (a pre-deletion hook), the repository or
+  the domain law returns a decision, and the effect runs from that decision. In 9.2 and
+  later, `TenantCheckLogic.decideDelete` does that.
+
+```scala
+// no: the next service that deletes a node will miss the check
+for {
+  _ <- nodeFactRepo.checkId(id)
+  _ <- cleanUpGroups(id)
+  _ <- nodeFactRepo.delete(id)
+} yield ()
+
+// yes: `delete` refuses the ID, and nothing else runs
+for {
+  deleted <- nodeFactRepo.delete(id)
+  _       <- cleanUpGroups(deleted)
+} yield ()
+```
+
+Origin: a node ID that differs only by case from a known one is refused by
+`CoreNodeFactRepository`. The removal of a node ran its clean-up actions for an ID that the
+repository did not know, without asking it, so removing `ROOT` deleted the system rules of
+`root` (#30469).
+
 ## Split read and write at the interface (`Ro*` / `Wo*`)
 
 Separate read-only and write-only operations into distinct traits, prefixed

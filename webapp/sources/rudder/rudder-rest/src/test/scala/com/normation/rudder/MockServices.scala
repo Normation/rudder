@@ -62,6 +62,7 @@ import com.normation.rudder.domain.nodes.NodeGroupCategory
 import com.normation.rudder.domain.nodes.NodeGroupCategoryId
 import com.normation.rudder.domain.nodes.NodeGroupId
 import com.normation.rudder.domain.nodes.NodeGroupUid
+import com.normation.rudder.domain.nodes.NodeKind
 import com.normation.rudder.domain.nodes.NodeState
 import com.normation.rudder.domain.policies.*
 import com.normation.rudder.domain.reports.*
@@ -279,8 +280,11 @@ class MockCompliance(mockDirectives: MockDirectives) {
         cc: ChangeContext
     ): IOResult[NodeFactChangeEventCC] = ???
     def changeStatus(nodeId: NodeId, into: InventoryStatus)(implicit cc: ChangeContext): IOResult[NodeFactChangeEventCC] = ???
-    def delete(nodeId:                NodeId)(implicit cc: ChangeContext): IOResult[NodeFactChangeEventCC] = ???
-    override def setNodeState(nodeId: NodeId, state:       NodeState)(implicit cc: ChangeContext): IOResult[NodeFactChangeEventCC] = ???
+    def changeKind(nodeId: NodeId, kind: NodeKind)(andThen: CoreNodeFact => IOResult[Unit])(implicit
+        cc: ChangeContext
+    ): IOResult[NodeFactChangeEventCC] = ???
+    def delete(nodeId: NodeId)(implicit cc: ChangeContext): IOResult[NodeFactChangeEventCC] = ???
+    override def setNodeState(nodeId: NodeId, state: NodeState)(implicit cc: ChangeContext): IOResult[NodeFactChangeEventCC] = ???
   }
 
   // We want to ignore rules that are defined in `MockRules` because they may target all nodes and pollute our compliance tests
