@@ -56,10 +56,24 @@ object TimingDebugLoggerPure extends NamedZioLogger {
   override def loggerName: String = "debug_timing"
 }
 
+private class SoftwareByNode(val software: Map[SoftwareUuid, Software], val byNode: Map[NodeId, Chunk[Software]]) {
+  def missing(idsByNode: Map[NodeId, Chunk[SoftwareUuid]]): Set[SoftwareUuid] = {
+    idsByNode.values.flatten.toSet -- software.keySet
+  }
+
+  // nodes and their missing software are added together: a node can only be linked to known software
+  def add(idsByNode: Map[NodeId, Chunk[SoftwareUuid]], fetched: Seq[Software]): SoftwareByNode = {
+    val allSoftware = software ++ fetched.map(s => (s.id, s))
+    val nodes       = idsByNode.map { case (node, ids) => (node, ids.flatMap(allSoftware.get)) }
+    new SoftwareByNode(allSoftware, byNode ++ nodes)
+  }
+}
+
 class ReadOnlySoftwareDAOImpl(
-    inventoryDitService: InventoryDitService,
-    ldap:                LDAPConnectionProvider[RoLDAPConnection],
-    mapper:              InventoryMapper
+    inventoryDitService:     InventoryDitService,
+    ldap:                    LDAPConnectionProvider[RoLDAPConnection],
+    mapper:                  InventoryMapper,
+    softwareByNodeBatchSize: Int
 ) extends ReadOnlySoftwareDAO {
 
   private def search(con: RoLDAPConnection, ids: Seq[SoftwareUuid]): IOResult[Seq[Software]] = {
@@ -116,49 +130,48 @@ class ReadOnlySoftwareDAOImpl(
   }
 
   /**
-   * softwares
+   * Nodes are read by batches, and each software is fetched only once for the whole call.
    */
   override def getSoftwareByNode(nodeIds: Set[NodeId], status: InventoryStatus): IOResult[Map[NodeId, Seq[Software]]] = {
+    val nodesDn     = inventoryDitService.getDit(status).NODES.dn
+    val softwareDit = inventoryDitService.getDit(AcceptedInventory).SOFTWARE.SOFT
 
-    val dit      = inventoryDitService.getDit(status)
-    val orFilter = BuildFilter.OR(nodeIds.toSeq.map(x => EQ(A_NODE_UUID, x.value))*)
-    (for {
-      con         <- ldap
-      n3          <- currentTimeMillis
-      nodeEntries <- con.searchOne(dit.NODES.dn, orFilter, Seq(A_NODE_UUID, A_SOFTWARE_DN)*)
-      n4          <- currentTimeMillis
-      _           <- TimingDebugLoggerPure.debug(s"Fetching ${nodeEntries.size} nodes entries in ${n4 - n3} ms")
+    def softwareIds(nodeEntry: LDAPEntry): Chunk[SoftwareUuid] = {
+      for {
+        dn <- nodeEntry.valuesForChunk(A_SOFTWARE_DN)
+        id <- softwareDit.idFromDN(new DN(dn)).toOption
+      } yield id
+    }
 
-      softwareByNode = (for {
-                         e  <- nodeEntries
-                         id <- e(A_NODE_UUID)
-                         vs  = for {
-                                 dn <- e.valuesForChunk(A_SOFTWARE_DN)
-                                 s  <- inventoryDitService.getDit(AcceptedInventory).SOFTWARE.SOFT.idFromDN(new DN(dn)).toOption
-                               } yield {
-                                 s
-                               }
-                       } yield {
-                         (NodeId(id), vs)
-                       }).toMap
-      n5            <- currentTimeMillis
-      _             <- TimingDebugLoggerPure.debug(s"Fetching ${softwareByNode.size} software by nodes in ${n5 - n4} ms") // 17s
-
-      softwareIds = softwareByNode.values.flatten.toSeq
-      n6         <- currentTimeMillis
-      _          <- TimingDebugLoggerPure.debug(s"Converting softwareByNode to softwareIds in ${n6 - n5} ms")
-
-      software <- search(con, softwareIds)
-      n7       <- currentTimeMillis
-      _        <- TimingDebugLoggerPure.debug(s"Searching softwares in ${n7 - n6} ms")
-
-    } yield {
-      val softMap = software.map(s => (s.id, s)).toMap
-      softwareByNode.map {
-        case (node, ids) =>
-          (node, ids.flatMap(s => softMap.get(s)))
+    def softwareIdsByNode(con: RoLDAPConnection, batch: Set[NodeId]): IOResult[Map[NodeId, Chunk[SoftwareUuid]]] = {
+      val orFilter = OR(batch.toSeq.map(x => EQ(A_NODE_UUID, x.value))*)
+      con.searchOne(nodesDn, orFilter, A_NODE_UUID, A_SOFTWARE_DN).map { entries =>
+        entries.flatMap(e => e(A_NODE_UUID).map(id => (NodeId(id), softwareIds(e)))).toMap
       }
-    })
+    }
+
+    // one LDAP connection by batch, to not hold one during the whole call
+    def addBatch(acc: SoftwareByNode, batch: Set[NodeId]): IOResult[SoftwareByNode] = {
+      for {
+        con       <- ldap
+        idsByNode <- softwareIdsByNode(con, batch)
+        fetched   <- search(con, acc.missing(idsByNode).toSeq)
+      } yield {
+        acc.add(idsByNode, fetched)
+      }
+    }
+
+    for {
+      t0     <- currentTimeMillis
+      result <-
+        ZIO.foldLeft(nodeIds.grouped(softwareByNodeBatchSize).to(Iterable))(new SoftwareByNode(Map.empty, Map.empty))(addBatch)
+      t1     <- currentTimeMillis
+      _      <- TimingDebugLoggerPure.debug(
+                  s"Fetched ${result.software.size} software for ${result.byNode.size} nodes in ${t1 - t0} ms"
+                )
+    } yield {
+      result.byNode
+    }
   }
 
   def getAllSoftwareIds(): IOResult[Set[SoftwareUuid]] = {

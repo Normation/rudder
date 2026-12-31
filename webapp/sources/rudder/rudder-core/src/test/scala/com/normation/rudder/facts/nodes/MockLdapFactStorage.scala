@@ -112,7 +112,7 @@ class MockLdapFactStorage {
   val inventoryMapper             = new InventoryMapper(inventoryDitService, pendingDIT, acceptedDIT)
   val ldapMapper                  = new LDAPEntityMapper(rudderDit, nodeDit, null, inventoryMapper)
   val ldapFullInventoryRepository = new FullInventoryRepositoryImpl(inventoryDitService, inventoryMapper, ldap, 100)
-  val softwareGet                 = new ReadOnlySoftwareDAOImpl(inventoryDitService, ldapRo, inventoryMapper)
+  val softwareGet                 = new ReadOnlySoftwareDAOImpl(inventoryDitService, ldapRo, inventoryMapper, 50)
   val softwareSave                = new NameAndVersionIdFinder("check_name_and_version", ldapRo, inventoryMapper, acceptedDIT)
 
   // bulk version
