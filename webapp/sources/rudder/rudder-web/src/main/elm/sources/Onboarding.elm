@@ -29,15 +29,6 @@ subscriptions model =
     Sub.none
 
 
-noGlobalLicense : LicenseGlobal
-noGlobalLicense =
-    { licensees = Nothing
-    , startDate = Nothing
-    , endDates = Nothing
-    , maxNodes = Nothing
-    }
-
-
 pluginsRequiringLicense : List Plugin -> List PluginWithLicense
 pluginsRequiringLicense fullPluginsList =
     fullPluginsList
@@ -55,23 +46,22 @@ pluginsRequiringLicense fullPluginsList =
             )
 
 
-applySettingsToForm : AccountSettings -> AccountForm
-applySettingsToForm settings =
-    let
-        validAccountSettings s =
-            not (String.Extra.isBlank s.username) && not (String.Extra.isBlank s.password)
-    in
-    (if validAccountSettings settings then
-        AccountFormValid
-
-     else
-        AccountFormInvalid
-    )
-        settings
-
-
 validateAccountForm : (AccountSettings -> AccountSettings) -> AccountForm -> AccountForm
 validateAccountForm updateAccountSettings accountForm =
+    let
+        applySettingsToForm settings =
+            let
+                validAccountSettings s =
+                    not (String.Extra.isBlank s.username) && not (String.Extra.isBlank s.password)
+            in
+            (if validAccountSettings settings then
+                AccountFormValid
+
+             else
+                AccountFormInvalid
+            )
+                settings
+    in
     case accountForm of
         AccountFormEmpty ->
             updateAccountSettings { username = "", password = "" } |> applySettingsToForm
@@ -99,17 +89,8 @@ updateAccountFormPassword password =
 undoSavingFormState : Model -> Model
 undoSavingFormState model =
     case model.currentTab of
-        ConfigureLicense accountForm ->
-            let
-                form =
-                    case accountForm of
-                        AccountFormSaving accountSettings ->
-                            applySettingsToForm accountSettings
-
-                        _ ->
-                            accountForm
-            in
-            { model | currentTab = ConfigureLicense form }
+        ConfigureLicense (AccountFormSaving accountSettings) ->
+            { model | currentTab = ConfigureLicense (validateAccountForm identity (AccountFormValid accountSettings)) }
 
         _ ->
             model
