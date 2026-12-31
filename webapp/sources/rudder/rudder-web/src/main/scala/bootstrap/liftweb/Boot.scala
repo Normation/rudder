@@ -85,7 +85,6 @@ import java.util.Locale
 import net.liftweb.common.*
 import net.liftweb.http.*
 import net.liftweb.http.js.JE.JsRaw
-import net.liftweb.http.provider.HTTPRequest
 import net.liftweb.sitemap.*
 import net.liftweb.sitemap.Loc.*
 import net.liftweb.util.TimeHelpers.*
@@ -724,28 +723,9 @@ class Boot extends Loggable {
 
     ////////// END OF SECURITY SETTINGS //////////
 
-    /*
-     * For development, we override the default local calculator
-     * to allow explicit locale switch with just the addition
-     * of &locale=en at the end of urls
-     */
-    val DefaultLocale = Locale.ROOT
-    LiftRules.localeCalculator = { (request: Box[HTTPRequest]) =>
-      request match {
-        case Empty | Failure(_, _, _) => DefaultLocale
-        case Full(r)                  =>
-          r.param("locale") match {
-            case Nil      => DefaultLocale
-            case loc :: _ =>
-              logger.debug("Switch to locale: " + loc)
-              loc.split("_").toList match {
-                case Nil                  => DefaultLocale
-                case lang :: Nil          => Locale.of(lang)
-                case lang :: country :: _ => Locale.of(lang, country)
-              }
-          }
-      }
-    }
+    // Rudder is not localized. The locale must not depend on the request: Lift uses it in template paths
+    // and cache keys, and its default calculator reads it from the Accept-Language header.
+    LiftRules.localeCalculator = _ => Locale.ROOT
 
     // All the following gives access to Rudder pages and snippets, and is related to the sitemap
     // format: off
