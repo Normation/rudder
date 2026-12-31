@@ -2,11 +2,12 @@
 // SPDX-FileCopyrightText: 2021-2025 Normation SAS
 
 use crate::engine::{Mode, TemplateEngine};
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Result, anyhow};
 use minijinja::UndefinedBehavior;
+use rudder_commons::fs::read_text_file;
 use rudder_module_type::cli::{FileError, FileRange};
-use rudder_module_type::encoding::unicode_file_to_string;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::path::Path;
 
 mod filters;
@@ -84,12 +85,11 @@ impl TemplateEngine for MiniJinjaEngine {
 
         let (template_name, template) = match (template_path, template_string) {
             (Some(p), _) => {
-                let template = unicode_file_to_string(p)
-                    .with_context(|| format!("Failed to read template {}", p.display()))?;
+                let template = Cow::Owned(read_text_file(p)?);
                 let template_name = p.file_name().unwrap().to_string_lossy().into_owned();
                 (template_name, template)
             }
-            (_, Some(s)) => ("inline".to_string(), s.to_string()),
+            (_, Some(s)) => ("inline".to_string(), Cow::Borrowed(s)),
             _ => unreachable!(),
         };
 

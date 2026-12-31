@@ -20,6 +20,16 @@ walkdir = "2"
 log = "0.4"
 regex = "1"
 
+thiserror = "2"
+skip_bom = "0.5.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+uuid = { version = "1.19.0", features = ["v4"] }
+rustix = { version = "1.1.6", features = ["fs", "process"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+tempfile = "3"
+
 [dev-dependencies]
 pretty_assertions = "1"
 tempfile = "3"

@@ -10,15 +10,14 @@ use rudder_module_type::ProtocolResult;
 use rudder_module_type::diff::diff;
 
 use anyhow::{Context, Result, anyhow, bail};
+use rudder_commons::{
+    fs::{atomic_write, atomic_write_private, read_if_exists},
+    text_encoding,
+};
 use rudder_module_type::cfengine::called_from_agent;
-use rudder_module_type::encoding::decode_unicode;
 use rudder_module_type::{
     CheckApplyResult, ModuleType0, ModuleTypeMetadata, Outcome, PolicyMode, ValidateResult,
-    atomic_file_write::{atomic_write, write_private},
-    backup::Backup,
-    file::read_if_exists,
-    parameters::Parameters,
-    rudder_debug, run_module,
+    backup::Backup, parameters::Parameters, rudder_debug, run_module,
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -201,7 +200,7 @@ impl Template {
         let already_correct = if let Some(current) = &current {
             // The managed file is user-facing: accept a BOM or UTF-16LE so we can
             // still compare (and repair) files not written by us.
-            content = decode_unicode(current, &output_file_d.to_string())
+            content = text_encoding::decode(current)
                 .with_context(|| format!("Failed to read file {output_file_d}"))?;
             if content == output {
                 true
@@ -312,7 +311,7 @@ impl ModuleType0 for Template {
                 // Not the causes, as they can contain parts of the template
                 Err(e) => e.to_string(),
             };
-            write_private(&r, report.as_bytes()).context(format!(
+            atomic_write_private(&r, report.as_bytes()).context(format!(
                 "Could not write the module report file to '{}'",
                 r.display()
             ))?;
@@ -344,7 +343,7 @@ fn compute_diff_or_warning(
 
 fn backup_file(output_file: &Path, content: &[u8], backup_dir: &Path) -> Result<()> {
     let backup_file = backup_dir.join(Backup::BeforeEdit.backup_file(output_file));
-    write_private(&backup_file, content)
+    atomic_write_private(&backup_file, content)
         .with_context(|| format!("Failed to write file {}", backup_file.display()))?;
 
     Ok(())

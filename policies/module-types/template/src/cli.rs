@@ -6,7 +6,7 @@ use crate::{Engine, compute_diff_or_warning};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use rudder_module_type::encoding::unicode_file_to_string;
+use rudder_commons::fs::read_text_file;
 use serde_json::Value;
 use std::fs;
 use std::fs::read_to_string;
@@ -59,14 +59,12 @@ impl Cli {
 
         let already_present = cli.out.exists();
 
-        let mut content = String::new();
-        let already_correct = if already_present {
-            content = unicode_file_to_string(&cli.out)
-                .with_context(|| format!("Failed to read file {}", cli.out.display()))?;
-            content == output
+        let content = if already_present {
+            read_text_file(&cli.out)?
         } else {
-            false
+            String::new()
         };
+        let already_correct = already_present && content == output;
 
         let reported_diff = compute_diff_or_warning(
             &content,
