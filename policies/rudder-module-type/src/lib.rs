@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::parameters::Parameters;
 
 pub mod cfengine;
+pub mod file;
 pub mod os_release;
 pub mod parameters;
 pub mod runner;
@@ -352,9 +353,8 @@ pub mod diff {
 
 pub mod encoding {
     use anyhow::{Context, Result, bail};
-    use skip_bom::{BomType, SkipEncodingBom};
-    use std::fs::File;
-    use std::io::Read;
+    use skip_bom::{BomType, BomsBytesTest};
+    use std::borrow::Cow;
     use std::path::Path;
 
     use crate::atomic_file_write;
@@ -364,28 +364,37 @@ pub mod encoding {
     // Other formats could be added easily.
     pub fn unicode_file_to_string<P: AsRef<Path>>(path: P) -> Result<String> {
         let name = path.as_ref().to_string_lossy();
+        let content =
+            std::fs::read(&path).with_context(|| format!("File '{name}' could not be read"))?;
+        Ok(decode_unicode(&content, &name)?.into_owned())
+    }
 
-        let file = File::open(&path).with_context(|| format!("File '{name}' could not be open"))?;
+    /// Same as [`unicode_file_to_string`], for content which is already in memory.
+    ///
+    /// UTF8 content is not copied. `name` is only used in error messages.
+    pub fn decode_unicode<'a>(content: &'a [u8], name: &str) -> Result<Cow<'a, str>> {
+        let (bom, content) = match BomType::try_find_bytes_bom(content, BomType::all()) {
+            BomsBytesTest::Complete {
+                bom_type,
+                additional_bytes,
+            } => (bom_type, additional_bytes),
+            // The content is shorter than any BOM it could start with (an empty file in particular).
+            // Treat it as plain UTF-8.
+            BomsBytesTest::Incomplete => (None, content),
+        };
 
-        let mut reader = SkipEncodingBom::new(BomType::all(), file);
-        let mut buf = Vec::new();
-        reader
-            .read_to_end(&mut buf)
-            .with_context(|| format!("Error reading file {name}"))?;
-
-        match reader.bom_found() {
-            Some(Some(BomType::UTF16LE)) => match buf.as_chunks::<2>() {
+        match bom {
+            Some(BomType::UTF16LE) => match content.as_chunks::<2>() {
                 (chunks, []) => char::decode_utf16(chunks.iter().copied().map(u16::from_le_bytes))
                     .collect::<Result<_, _>>()
+                    .map(Cow::Owned)
                     .with_context(|| format!("Invalid UTF16 file '{name}'")),
                 _ => bail!("Invalid UTF16 file '{name}': missing byte"),
             },
-            // `None` means the reader could not conclude, which happens when the file is
-            // shorter than any BOM (an empty file in particular). Treat it as plain UTF-8.
-            Some(Some(BomType::UTF8)) | Some(None) | None => {
-                String::from_utf8(buf).with_context(|| format!("Invalid UTF8 file '{name}'"))
-            }
-            Some(Some(bom)) => {
+            Some(BomType::UTF8) | None => str::from_utf8(content)
+                .map(Cow::Borrowed)
+                .with_context(|| format!("Invalid UTF8 file '{name}'")),
+            Some(bom) => {
                 bail!("Could not decode file '{name}': unsupported encoding '{bom:?}'")
             }
         }
@@ -447,9 +456,10 @@ pub mod encoding {
 
         #[test]
         fn test_unicode_file_to_string_short_files() {
-            // Too short for a BOM to be detected, but still valid UTF-8.
+            // Too short for a BOM to be detected, but still valid UTF-8. `+` is also the start of the
+            // UTF-7 BOM.
             let dir = tempfile::tempdir().unwrap();
-            for content in ["", "a"] {
+            for content in ["", "a", "+"] {
                 let path = dir.path().join("short.txt");
                 std::fs::write(&path, content).unwrap();
                 assert_eq!(unicode_file_to_string(&path).unwrap(), content);
@@ -493,11 +503,27 @@ pub mod atomic_file_write {
     /// The result is always a new file, with the permissions of any new file: nothing is copied from
     /// the replaced file, as it can have been created by another user.
     ///
-    /// The path of the directory is resolved by [`safefs`](crate::safefs), with
-    /// [`TrustPolicy::CfengineCompatible`](crate::safefs::TrustPolicy::CfengineCompatible). In
-    /// particular, paths going through untrusted symlinks are refused.
-    #[cfg(target_os = "linux")]
+    /// On Linux, the path of the directory is resolved by `safefs`, with
+    /// `TrustPolicy::CfengineCompatible`. In particular, paths going through untrusted symlinks are
+    /// refused.
     pub fn atomic_write(dst: &Path, content: &[u8]) -> Result<()> {
+        // Same mode as `File::create`, restricted by the umask
+        replace(dst, content, 0o666, true)
+    }
+
+    /// Same as [`atomic_write`], for content that other users must not read, like reports and backups.
+    ///
+    /// On Unix, only the owner can access the file. As it is a new file, a user who has already opened
+    /// the previous one cannot read the new content.
+    ///
+    /// It is not flushed to disk, as reports are written at each run: the content can be lost if the
+    /// system crashes.
+    pub fn write_private(dst: &Path, content: &[u8]) -> Result<()> {
+        replace(dst, content, 0o600, false)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn replace(dst: &Path, content: &[u8], mode: u32, sync: bool) -> Result<()> {
         use crate::safefs::{SafeDir, TrustPolicy};
         use uuid::Uuid;
 
@@ -510,11 +536,10 @@ pub mod atomic_file_write {
         // creation by using it first.
         let tmp_name = format!(".{}.rudder_tmp", Uuid::new_v4());
 
-        // Same mode as `File::create`, restricted by the umask
-        let mut tmp_file = dir.create_new(&tmp_name, 0o666)?;
+        let mut tmp_file = dir.create_new(&tmp_name, mode)?;
         let result = tmp_file
             .write_all(content)
-            .and_then(|()| tmp_file.sync_all())
+            .and_then(|()| if sync { tmp_file.sync_all() } else { Ok(()) })
             .map_err(anyhow::Error::from)
             .and_then(|()| Ok(dir.rename(&tmp_file, &tmp_name, name)?));
         if result.is_err() {
@@ -523,30 +548,33 @@ pub mod atomic_file_write {
         }
         result?;
 
-        // Ensure the directory entry is flushed to disk
-        dir.sync()?;
+        if sync {
+            // Ensure the directory entry is flushed to disk
+            dir.sync()?;
+        }
         Ok(())
     }
 
-    /// Replace the content of `dst`, or create it. Readers see either the old or the new content.
     #[cfg(not(target_os = "linux"))]
-    pub fn atomic_write(dst: &Path, content: &[u8]) -> Result<()> {
+    #[cfg_attr(not(unix), allow(unused_variables))]
+    fn replace(dst: &Path, content: &[u8], mode: u32, sync: bool) -> Result<()> {
         let mut builder = tempfile::Builder::new();
         builder.suffix(".rudder_tmp");
-        // Same mode as `File::create`, restricted by the umask
         #[cfg(unix)]
-        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(mode));
 
         let mut tmp_file = builder.tempfile_in(dst.parent().unwrap_or(Path::new(".")))?;
         tmp_file.write_all(content)?;
-        tmp_file.as_file().sync_all()?;
+        if sync {
+            tmp_file.as_file().sync_all()?;
+        }
         tmp_file.persist(dst)?;
 
         // Ensure the directory entry is flushed to disk.
         // Windows does not allow opening a directory as a file, and `MoveFileEx` is
         // already durable there, so this is Unix-only.
         #[cfg(unix)]
-        if let Some(parent) = dst.parent() {
+        if sync && let Some(parent) = dst.parent() {
             std::fs::File::open(parent)?.sync_all()?;
         }
         Ok(())
@@ -612,6 +640,30 @@ pub mod atomic_file_write {
             atomic_write(&dst, b"content").unwrap();
 
             assert_eq!(fs::metadata(dst).unwrap().permissions(), expected);
+        }
+
+        #[cfg(unix)]
+        #[test]
+        fn private_content_is_only_accessible_to_the_owner() {
+            use std::{fs::Permissions, io::Read, os::unix::fs::PermissionsExt};
+
+            let dir = tempfile::tempdir().unwrap();
+            let existing = dir.path().join("existing");
+            fs::write(&existing, "old").unwrap();
+            fs::set_permissions(&existing, Permissions::from_mode(0o644)).unwrap();
+            // Another user can have opened it before
+            let mut reader = fs::File::open(&existing).unwrap();
+
+            for path in [existing, dir.path().join("new")] {
+                write_private(&path, b"private").unwrap();
+                assert_eq!(fs::read(&path).unwrap(), b"private");
+                let mode = fs::metadata(&path).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600, "{}", path.display());
+            }
+
+            let mut seen = String::new();
+            reader.read_to_string(&mut seen).unwrap();
+            assert_eq!(seen, "old");
         }
 
         #[test]
