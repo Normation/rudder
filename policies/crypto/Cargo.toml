@@ -1,0 +1,20 @@
+[package]
+name = "rudder_crypto"
+version = "0.0.0-dev"
+description = "Management of the agent keys and certificates, shared by the agent and the relay"
+authors.workspace = true
+edition.workspace = true
+homepage.workspace = true
+repository.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = "1"
+base64ct = { version = "1.8", features = ["alloc"] }
+openssl = "0.10"
+zeroize = "1"
+
+[dev-dependencies]
+pretty_assertions = "1"
+tempfile = "3"
