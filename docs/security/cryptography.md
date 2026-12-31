@@ -71,9 +71,13 @@ than they are:
 - RSA keys below 2048 bits are refused;
 - encrypted private keys are refused: a separate operation removes the legacy constant
   passphrases, and must run first;
-- an existing private key that cannot be used is an error, never replaced by a new one.
+- an existing private key that cannot be used is an error, never replaced by a new one;
+- on Linux, a file that another user owns or could have modified is not trusted: a private
+  key is refused, a public key or certificate is replaced. Nothing is written in a
+  directory that another user owns or could have modified. A private key that others can
+  only read is kept, and its mode set to `600`.
 
-It does not check the owner and permissions of these files yet.
+On Windows, it does not check or set file permissions yet.
 
 See its [design notes](../../policies/crypto/DESIGN.md).
 

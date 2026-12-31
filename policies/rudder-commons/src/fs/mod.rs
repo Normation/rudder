@@ -14,7 +14,7 @@
 
 mod atomic;
 pub mod safefs;
-pub use atomic::{atomic_write, atomic_write_private};
+pub use atomic::{atomic_write, atomic_write_private, atomic_write_strict};
 
 use crate::text_encoding;
 use anyhow::{Context, Result};

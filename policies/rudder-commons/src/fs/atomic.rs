@@ -17,7 +17,7 @@ use std::path::Path;
 /// refused.
 pub fn atomic_write(dst: &Path, content: &[u8]) -> Result<()> {
     // Same mode as `File::create`, restricted by the umask
-    replace(dst, content, 0o666)
+    replace(dst, content, 0o666, false)
 }
 
 /// Same as [`atomic_write`], for content that other users must not read, like reports and backups.
@@ -25,16 +25,32 @@ pub fn atomic_write(dst: &Path, content: &[u8]) -> Result<()> {
 /// On Unix, only the owner can access the file. As it is a new file, a user who has already opened
 /// the previous one cannot read the new content.
 pub fn atomic_write_private(dst: &Path, content: &[u8]) -> Result<()> {
-    replace(dst, content, 0o600)
+    replace(dst, content, 0o600, false)
+}
+
+/// Same as [`atomic_write`], for files that belong to Rudder.
+///
+/// On Linux, the path of the directory is resolved with `TrustPolicy::Strict`: directories that
+/// other users could modify are refused.
+///
+/// On Unix, the file is created with `mode`, restricted by the umask. On Linux, a mode that allows
+/// group or others to write is refused.
+pub fn atomic_write_strict(dst: &Path, content: &[u8], mode: u32) -> Result<()> {
+    replace(dst, content, mode, true)
 }
 
 #[cfg(target_os = "linux")]
-fn replace(dst: &Path, content: &[u8], mode: u32) -> Result<()> {
+fn replace(dst: &Path, content: &[u8], mode: u32, strict: bool) -> Result<()> {
     use crate::fs::safefs::{SafeDir, TrustPolicy};
     use uuid::Uuid;
 
-    // The destination can legitimately be in a directory owned by any user
-    let (dir, name) = SafeDir::open_parent(dst, TrustPolicy::CfengineCompatible)?;
+    let policy = if strict {
+        TrustPolicy::Strict
+    } else {
+        // The destination can legitimately be in a directory owned by any user
+        TrustPolicy::CfengineCompatible
+    };
+    let (dir, name) = SafeDir::open_parent(dst, policy)?;
     // Not `tempfile`, as it works with paths: it would resolve the directory again to create, rename
     // and remove the file, and follow a symlink which has replaced it since it was checked.
     //
@@ -60,7 +76,7 @@ fn replace(dst: &Path, content: &[u8], mode: u32) -> Result<()> {
 
 #[cfg(not(target_os = "linux"))]
 #[cfg_attr(not(unix), allow(unused_variables))]
-fn replace(dst: &Path, content: &[u8], mode: u32) -> Result<()> {
+fn replace(dst: &Path, content: &[u8], mode: u32, _strict: bool) -> Result<()> {
     let mut builder = tempfile::Builder::new();
     builder.suffix(".rudder_tmp");
     #[cfg(unix)]
@@ -164,6 +180,30 @@ mod tests {
         let mut seen = String::new();
         reader.read_to_string(&mut seen).unwrap();
         assert_eq!(seen, "old");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn strict_write_refuses_directories_others_can_modify() {
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        fs::set_permissions(dir.path(), Permissions::from_mode(0o700)).unwrap();
+        let dst = dir.path().join("key");
+        atomic_write_strict(&dst, b"old", 0o600).unwrap();
+        let mode = fs::metadata(&dst).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+
+        // Refused, even if the directory is safe
+        atomic_write_strict(&dst, b"new", 0o660).unwrap_err();
+
+        fs::set_permissions(dir.path(), Permissions::from_mode(0o770)).unwrap();
+        atomic_write_strict(&dst, b"new", 0o600).unwrap_err();
+        assert_eq!(fs::read(&dst).unwrap(), b"old");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+
+        atomic_write(&dst, b"new").unwrap();
+        assert_eq!(fs::read(&dst).unwrap(), b"new");
     }
 
     #[test]

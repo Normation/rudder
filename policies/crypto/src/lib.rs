@@ -7,5 +7,6 @@
 //! [`identity::ensure`] is the entry point to get a node's files right.
 
 pub mod certificate;
+mod file;
 pub mod identity;
 pub mod key;
