@@ -131,9 +131,6 @@ fn it_repairs_by_removing_a_non_empty_directory_when_recursive() {
 }
 
 #[test]
-// Windows only skips the removal in audit mode for an empty directory: with
-// recursive=true, a non-empty directory is removed in audit mode.
-#[cfg_attr(feature = "test-windows", should_panic)] // Todo bug fix
 fn it_errors_and_keeps_a_non_empty_directory_in_audit_mode_when_recursive() {
     let workdir = init_test();
     let dir = workdir.path().join("non_empty_dir");
