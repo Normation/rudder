@@ -2,6 +2,7 @@ mod cli;
 use crate::cli::Cli;
 use anyhow::{Context, Result, bail};
 use indexmap::IndexMap;
+use rudder_commons::fs::atomic_write_private;
 use rudder_module_type::rudder_info;
 use rudder_module_type::{
     CheckApplyResult, ModuleType0, ModuleTypeMetadata, Outcome, PolicyMode, ValidateResult,
@@ -13,9 +14,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use std::io::ErrorKind;
 use std::{
-    fs::{self, File},
+    fs,
     io::Write,
-    os::unix::{fs::PermissionsExt, process::CommandExt},
+    os::unix::process::CommandExt,
     path::PathBuf,
     process::{Command, Stdio},
     str::from_utf8,
@@ -441,13 +442,9 @@ impl Commands {
         });
 
         if let Some(output_file) = &p.output_to_file {
-            let mut f = File::create(output_file).with_context(|| {
-                format!("Could not create output file '{}'", output_file.display())
-            })?;
-            let mut perm = f.metadata()?.permissions();
-            perm.set_mode(0o600);
-            f.set_permissions(perm)?;
-            write!(f, "{report}")?;
+            atomic_write_private(output_file, &serde_json::to_vec(&report)?).with_context(
+                || format!("Could not write output file '{}'", output_file.display()),
+            )?;
         }
         Ok(report)
     }
@@ -545,6 +542,7 @@ fn strip_trailing_newline(input: &str) -> &str {
 mod tests {
     use super::*;
     use indexmap::indexmap;
+    use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn test_env_vars_deserialization_of_json_inputs() {

@@ -6,10 +6,9 @@ use crate::{Engine, compute_diff_or_warning};
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use rudder_commons::fs::read_text_file;
+use rudder_commons::{fs, text_encoding};
 use serde_json::Value;
-use std::fs;
-use std::fs::read_to_string;
+use std::io;
 use std::path::PathBuf;
 
 #[derive(Parser)]
@@ -47,7 +46,7 @@ pub struct Cli {
 impl Cli {
     pub fn run() -> Result<()> {
         let cli = Cli::parse();
-        let data = read_to_string(&cli.data)
+        let data = io::read_to_string(fs::open(&cli.data)?)
             .with_context(|| format!("Failed to load data {}", cli.data.display()))?;
         if data.is_empty() {
             bail!("The data file '{}' is empty.", cli.data.display());
@@ -57,23 +56,22 @@ impl Cli {
         let renderer = cli.engine.renderer(None)?;
         let output = renderer.render(Some(cli.template.as_path()), None, &value, cli.mode)?;
 
-        let already_present = cli.out.exists();
-
-        let content = if already_present {
-            read_text_file(&cli.out)?
-        } else {
-            String::new()
-        };
-        let already_correct = already_present && content == output;
+        let bytes = fs::read_if_exists(&cli.out)?;
+        let content = bytes
+            .as_deref()
+            .map(text_encoding::decode)
+            .transpose()
+            .with_context(|| format!("Failed to decode {}", cli.out.display()))?;
+        let already_correct = content.as_deref() == Some(output.as_str());
 
         let reported_diff = compute_diff_or_warning(
-            &content,
+            content.as_deref().unwrap_or_default(),
             &output,
             cli.out.to_string_lossy().as_ref(),
             cli.show_content,
         );
 
-        match (already_correct, already_present, cli.audit) {
+        match (already_correct, content.is_some(), cli.audit) {
             (true, _, _) => {
                 println!("Output file '{}' already correct", cli.out.display());
                 return Ok(());
@@ -88,7 +86,7 @@ impl Cli {
                 bail!("Output file '{}' does not exist", cli.out.display());
             }
             (false, ap, false) => {
-                fs::write(&cli.out, output)
+                fs::atomic_write(&cli.out, output.as_bytes())
                     .with_context(|| format!("Failed to write file '{}'", cli.out.display()))?;
 
                 let action = if ap { "Replaced" } else { "Written new" };

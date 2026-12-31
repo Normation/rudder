@@ -10,6 +10,7 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rudder_commons = { path = "../../rudder-commons" }
 rudder_module_type = { path = "../../rudder-module-type" }
 rudder_cli = { path = "../../rudder-cli" }
 quick-xml = { version = "0.42.0", features = ["serialize"] }

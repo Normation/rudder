@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result, bail};
 use rudder_cli::spinner::{self, Spinner};
+use rudder_commons::fs::atomic_write_private;
 use rudder_module_type::{
     CheckApplyResult, ModuleTypeMetadata, PolicyMode, ProtocolResult, ValidateResult,
     parameters::Parameters,
@@ -11,7 +12,7 @@ use rudder_module_type::{ModuleType0, Outcome, rudder_info};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections;
-use std::{fmt, fs};
+use std::fmt;
 
 use crate::choco::{AvailablePackage, ChocoRunner, InstalledPackage, commands};
 use crate::parameters::{
@@ -434,7 +435,7 @@ impl ModuleType0 for ChocoModule {
         let report = Self::summarize(&outcomes);
         if let Some(r) = p.report_file {
             rudder_info!("Writing report");
-            fs::write(&r, report.message.clone()).with_context(|| {
+            atomic_write_private(&r, report.message.as_bytes()).with_context(|| {
                 format!(
                     "Could not write the module report file to '{}'",
                     r.display()

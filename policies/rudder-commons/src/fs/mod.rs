@@ -3,8 +3,8 @@
 
 //! Choose how to open a file before choosing how to interpret its bytes.
 //!
-//! * [`read_text_file`] and [`read_if_exists`] use CFEngine-compatible path
-//!   resolution on Linux and standard filesystem resolution elsewhere.
+//! * [`open`], [`open_if_exists`], [`read_text_file`] and [`read_if_exists`] use
+//!   CFEngine-compatible path resolution on Linux and standard resolution elsewhere.
 //! * On Linux, use `safefs::SafeOpenOptions` to select a stricter policy, then pass
 //!   the opened file to [`read_text`]. Reading that handle avoids resolving a path
 //!   a second time after it has been checked.
@@ -45,45 +45,51 @@ fn open_for_read(path: &Path) -> Result<File, safefs::SafeFsError> {
     safefs::SafeOpenOptions::new(safefs::TrustPolicy::CfengineCompatible).open(path)
 }
 
-/// Open using CFEngine trust checks on Linux and [`File::open`] elsewhere,
-/// then decode the opened file with [`read_text`].
-pub fn read_text_file(path: &Path) -> Result<String> {
-    #[cfg(target_os = "linux")]
-    let file = open_for_read(path);
-    #[cfg(not(target_os = "linux"))]
-    let file = File::open(path);
-    let file = file.with_context(|| format!("Failed to open {}", path.display()))?;
-    read_text(file).with_context(|| format!("Failed to read text from {}", path.display()))
+#[cfg(not(target_os = "linux"))]
+fn open_for_read(path: &Path) -> std::io::Result<File> {
+    File::open(path)
 }
 
-#[cfg(target_os = "linux")]
-/// Read the file as bytes if it exists. On Linux, resolve the path using CFEngine trust checks.
-pub fn read_if_exists(path: &Path) -> Result<Option<Vec<u8>>> {
-    use self::safefs::SafeFsError;
+/// Open for reading with CFEngine trust checks on Linux and [`File::open`] elsewhere.
+/// Use the returned handle for streaming, metadata checks, or bounded reads.
+pub fn open(path: &Path) -> Result<File> {
+    open_for_read(path).with_context(|| format!("Failed to open {}", path.display()))
+}
+
+/// Like [`open`], returning `None` only when opening the path reports `NotFound`.
+pub fn open_if_exists(path: &Path) -> Result<Option<File>> {
     use std::io::ErrorKind;
 
-    let mut file = match open_for_read(path) {
-        Ok(file) => file,
-        Err(SafeFsError::Io { error, .. }) if error.kind() == ErrorKind::NotFound => {
-            return Ok(None);
+    match open_for_read(path) {
+        Ok(file) => Ok(Some(file)),
+        #[cfg(target_os = "linux")]
+        Err(safefs::SafeFsError::Io { error, .. }) if error.kind() == ErrorKind::NotFound => {
+            Ok(None)
         }
-        // Only the outer message is reported, and the cause does not contain any content
-        Err(e) => anyhow::bail!("Failed to read file {}: {e}", path.display()),
+        #[cfg(not(target_os = "linux"))]
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        // Module reports show only the outer message. Keep the refusal reason visible.
+        Err(error) => {
+            let message = format!("Failed to read file {}: {error}", path.display());
+            Err(error).context(message)
+        }
+    }
+}
+
+/// Open with [`open`] and decode the opened file with [`read_text`].
+pub fn read_text_file(path: &Path) -> Result<String> {
+    read_text(open(path)?).with_context(|| format!("Failed to read text from {}", path.display()))
+}
+
+/// Read the original bytes using [`open_if_exists`].
+pub fn read_if_exists(path: &Path) -> Result<Option<Vec<u8>>> {
+    let Some(mut file) = open_if_exists(path)? else {
+        return Ok(None);
     };
     let mut content = Vec::new();
     file.read_to_end(&mut content)
         .with_context(|| format!("Failed to read file {}", path.display()))?;
     Ok(Some(content))
-}
-
-#[cfg(not(target_os = "linux"))]
-/// Read the file as bytes if it exists. On Linux, resolve the path using CFEngine trust checks.
-pub fn read_if_exists(path: &Path) -> Result<Option<Vec<u8>>> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("Failed to read file {}", path.display())),
-    }
 }
 
 #[cfg(all(test, target_os = "linux"))]

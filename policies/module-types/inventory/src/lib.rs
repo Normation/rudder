@@ -21,13 +21,14 @@ pub mod rudder;
 pub mod users;
 pub mod util;
 
-use std::{fs, process::ExitCode};
+use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::Parser;
 use jiff::Zoned;
 use quick_xml::se::Serializer;
 use rudder_cli::logs::{self, OutputFormat};
+use rudder_commons::fs::atomic_write_private;
 use serde::Serialize;
 use sysinfo::{System, Users};
 use tracing::{debug, error, info, instrument, trace};
@@ -81,7 +82,7 @@ pub fn run(cli: &Cli) -> Result<()> {
     let mut ser = Serializer::with_root(&mut out, Some("REQUEST"))?;
     ser.indent(' ', 2);
     inventory.serialize(ser)?;
-    fs::write(&cli.local, out.as_bytes())
+    atomic_write_private(&cli.local, out.as_bytes())
         .with_context(|| format!("Writing the inventory to '{}'", cli.local.display()))?;
     info!(
         "Wrote a {} bytes inventory to '{}'",
