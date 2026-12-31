@@ -61,6 +61,22 @@ to the 10.0 branches unless stated otherwise.
 | Internal service passwords (PostgreSQL, OpenLDAP `rootpw`, WebDAV) | Random 120-bit strings | `/opt/rudder/etc/rudder-passwords.conf`, `rudder-web.properties`; `rootpw` in clear in `slapd.conf` | `rudder-init`, `rudder-server-postinst` | File permissions only | Manual |
 | Initial WebDAV credential | Constant `rudder:rudder` | `/opt/rudder/etc/htpasswd-webdav-initial` | Relay postinst | None: public by design | Never |
 
+### Key management library (`rudder_crypto`)
+
+[rudder] `policies/crypto` creates, checks and repairs the agent private key, public key
+and certificate listed above, with the algorithms, sizes and formats of the Linux agent.
+**No component uses it yet**: the tables above describe the agent scripts. It is stricter
+than they are:
+
+- RSA keys below 2048 bits are refused;
+- encrypted private keys are refused: a separate operation removes the legacy constant
+  passphrases, and must run first;
+- an existing private key that cannot be used is an error, never replaced by a new one.
+
+It does not check the owner and permissions of these files yet.
+
+See its [design notes](../../policies/crypto/DESIGN.md).
+
 ### Identities
 
 - A **node** is identified by its UUID (`/opt/rudder/etc/uuid.hive`, `root` for the root

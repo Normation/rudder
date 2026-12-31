@@ -3,6 +3,7 @@ members = [
            "mcp",
            "policies/agent",
            "policies/agentd",
+           "policies/crypto",
            "policies/rudderc",
            "policies/rudder-module-type",
            "policies/rudder-cli",

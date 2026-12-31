@@ -4390,6 +4390,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rudder_crypto"
+version = "0.0.0-dev"
+dependencies = [
+ "anyhow",
+ "base64ct",
+ "openssl",
+ "pretty_assertions",
+ "tempfile",
+ "zeroize",
+]
+
+[[package]]
 name = "rudder_module_type"
 version = "0.0.0-dev"
 dependencies = [
