@@ -55,41 +55,51 @@ pluginsRequiringLicense fullPluginsList =
             )
 
 
-validateAccountForm : (AccountSettings -> AccountSettings) -> Bool -> AccountForm-> AccountForm
+validateAccountForm : (AccountSettings -> AccountSettings) -> Bool -> AccountForm -> AccountForm
 validateAccountForm updateAccountSettings undoSavingState accountForm =
     let
         validAccountSettings settings =
-            (not (String.Extra.isBlank settings.username)) && (not (String.Extra.isBlank settings.password))
+            not (String.Extra.isBlank settings.username) && not (String.Extra.isBlank settings.password)
 
         applySettingsToForm settings =
-            (if validAccountSettings settings then AccountFormValid else AccountFormInvalid) settings
+            (if validAccountSettings settings then
+                AccountFormValid
+
+             else
+                AccountFormInvalid
+            )
+                settings
     in
     case accountForm of
         AccountFormEmpty ->
             AccountFormEmpty
 
         AccountFormInvalid accountSettings ->
-            (updateAccountSettings accountSettings) |> applySettingsToForm
+            updateAccountSettings accountSettings |> applySettingsToForm
 
         AccountFormValid accountSettings ->
-            (updateAccountSettings accountSettings) |> applySettingsToForm
+            updateAccountSettings accountSettings |> applySettingsToForm
 
         AccountFormSaving accountSettings ->
             let
-                updatedSettings = updateAccountSettings accountSettings
+                updatedSettings =
+                    updateAccountSettings accountSettings
             in
-            if undoSavingState then updatedSettings |> applySettingsToForm
-            else AccountFormSaving updatedSettings
+            if undoSavingState then
+                updatedSettings |> applySettingsToForm
+
+            else
+                AccountFormSaving updatedSettings
 
 
 updateAccountFormUsername : String -> AccountForm -> AccountForm
 updateAccountFormUsername username =
-    validateAccountForm (\settings -> {settings | username = username}) False
+    validateAccountForm (\settings -> { settings | username = username }) False
 
 
 updateAccountFormPassword : String -> AccountForm -> AccountForm
 updateAccountFormPassword password =
-    validateAccountForm (\settings -> {settings | password = password}) False
+    validateAccountForm (\settings -> { settings | password = password }) False
 
 
 undoSavingFormState : Model -> Model
