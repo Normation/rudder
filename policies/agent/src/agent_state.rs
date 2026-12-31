@@ -12,6 +12,14 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use tracing::debug;
 
+mod network;
+mod security;
+
+pub use network::NetworkSettings;
+pub use security::{
+    ClientAuthentication, ClientCert, SecuritySettings, ServerAuthentication, Transport, TrustStore,
+};
+
 /// Generic type to read/write flag files
 #[derive(Debug, Clone)]
 pub struct FlagFile(PathBuf);
@@ -145,6 +153,23 @@ impl AgentState {
         TextFile::new(&self.paths.build_info)
     }
 
+    /// Resolve both settings from the same contents of agent.conf and rudder.json.
+    pub fn client_settings(&self) -> Result<(NetworkSettings, SecuritySettings)> {
+        let policy_server = self.policy_server().load()?.context(
+            "No policy server configured, please run 'rudder agent policy-server' and retry",
+        )?;
+        let conf = self.agent_conf().load()?.unwrap_or_default();
+        let params = self.policy_params().load()?;
+        let network = NetworkSettings::resolve(policy_server, &conf, params.as_ref())?;
+        let security = SecuritySettings::resolve(&self.paths, &conf, params.as_ref())?;
+        Ok((network, security))
+    }
+
+    /// The certificate to use when it is explicitly requested, whatever the security settings
+    pub fn client_cert(&self) -> ClientCert {
+        ClientCert::find(&self.paths)
+    }
+
     pub fn disable(&self) -> FlagFile {
         FlagFile(self.paths.disable_agent.clone())
     }
@@ -179,5 +204,31 @@ mod tests {
     fn missing_file_is_none() {
         let file = TextFile::<NodeId>::new(&PathBuf::from("/path/that/does/not/exist"));
         assert!(file.load().unwrap().is_none())
+    }
+
+    #[test]
+    fn resolves_client_settings_from_local_and_policy_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AgentState::new(Paths {
+            policy_server: dir.path().join("policy_server.dat"),
+            agent_conf: dir.path().join("agent.conf"),
+            rudder_json: dir.path().join("rudder.json"),
+            ..Paths::unix()
+        });
+        fs::write(&state.paths.policy_server, "policy.example.com").unwrap();
+        fs::write(&state.paths.agent_conf, "server=local\nhttps_only=true").unwrap();
+        fs::write(
+            &state.paths.rudder_json,
+            r#"{"HTTPS_POLICY_DISTRIBUTION_PORT":"4443","POLICY_SERVER_KEY_HASH":"test-pin"}"#,
+        )
+        .unwrap();
+
+        let (network, security) = state.client_settings().unwrap();
+        assert_eq!(network.url("/test"), "https://local:4443/test");
+        assert_eq!(security.transport, Transport::HttpsOnly);
+        assert_eq!(
+            security.server_authentication,
+            ServerAuthentication::Pinned("test-pin".to_owned())
+        );
     }
 }
