@@ -4,7 +4,7 @@
 //! X.509 certificates. The agent certificate binds a node id (the `UID` of its subject)
 //! to the agent key; under pinning, that binding is all it carries.
 
-use std::{fs, path::Path};
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use openssl::{
@@ -18,10 +18,14 @@ use openssl::{
         extension::{AuthorityKeyIdentifier, BasicConstraints, KeyUsage, SubjectKeyIdentifier},
     },
 };
+use rudder_commons::fs::atomic_write_strict;
 
-use crate::key::{
-    PublicKeyHash,
-    rsa::{self, RsaPrivateKey},
+use crate::{
+    file,
+    key::{
+        PublicKeyHash,
+        rsa::{self, RsaPrivateKey},
+    },
 };
 
 /// How long the agent certificate is valid.
@@ -132,7 +136,7 @@ impl AgentCertificate {
 
     /// A certificate file, for a key of any algorithm.
     fn read_any(path: &Path) -> Result<Self> {
-        let pem = fs::read(path)
+        let pem = file::read(path)
             .with_context(|| format!("reading certificate file '{}'", path.display()))?;
         Self::parse(&pem).with_context(|| format!("parsing certificate file '{}'", path.display()))
     }
@@ -175,9 +179,9 @@ impl AgentCertificate {
         Ok(self.0.to_pem()?)
     }
 
-    /// Writes the certificate to a file, replacing an existing one.
+    /// Writes the certificate to a file, atomically replacing an existing one.
     pub fn write(&self, path: &Path) -> Result<()> {
-        fs::write(path, self.to_pem()?)
+        atomic_write_strict(path, &self.to_pem()?, file::PUBLIC_MODE)
             .with_context(|| format!("writing certificate file '{}'", path.display()))
     }
 }
@@ -399,7 +403,7 @@ mod tests {
 
     #[test]
     fn writes_an_agent_certificate_that_reads_back() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = file::tempdir();
         let path = dir.path().join("agent.cert");
         let certificate = AgentCertificate::create(&agent_key(), "root").unwrap();
         certificate.write(&path).unwrap();

@@ -26,11 +26,11 @@ Does what `check_and_fix_keys` does in `rudder-agent/share/commands/agent-check`
 private key is the node's identity, so the rules differ between it and the files derived
 from it:
 
-| | Missing | Unreadable, encrypted, too small, not the right content | Made for another key or node | Otherwise |
-|---|---|---|---|---|
-| Private key | Created | **Error**, file untouched, nothing derived | | Kept |
-| Public key | Created | Replaced | Replaced | Kept |
-| Certificate | Created | Replaced | Replaced | Kept |
+| | Missing | Others could have modified it, unreadable, encrypted, too small, not the right content | Made for another key or node | Others can read it | Otherwise |
+|---|---|---|---|---|---|
+| Private key | Created | **Error**, file untouched, nothing derived | | Kept, permissions fixed | Kept |
+| Public key | Created | Replaced | Replaced | Kept | Kept |
+| Certificate | Created | Replaced | Replaced | Kept | Kept |
 
 - **An existing private key is never regenerated.** A new key silently changes the node's
   identity, which the server only accepts again through a reset or the node update API. A
@@ -74,16 +74,20 @@ from it:
 comes before or after it is ignored, and is lost when the file is rewritten, unless it is a
 private key in a public key or certificate file: that one is never replaced.
 
-**File access is plain `std` for now.** Before the crate is used on real nodes, where it
-runs as root, it still needs:
+**On Linux, files are only trusted if nobody else could have modified them.** They are read
+and written through `rudder_commons::fs`, with the strict policy of `safefs`: the file and
+all its parent directories must belong to root or to the current user, and must not be
+writable by group or others. Symlinks are followed if they belong to them too. On top of
+this policy:
 
-- a check of the owner and permissions of the files it reads. Until then, it accepts a key
-  or a certificate that another user could have written, and does not report a private key
-  that others can read;
-- not following symlinks;
-- on Windows, a restrictive ACL on the private key, which inherits the one of its
-  directory.
+- a private key must only be accessible to its owner. `RsaPrivateKey::read` refuses it
+  otherwise, and `identity::ensure` fixes its mode, as `agent-check` does. It reports it
+  (`PermissionsFixed`), because the key may have been copied;
+- a private key that others could have *modified* is never fixed, as it may not be the
+  agent's any more. Neither is a directory: nothing is written there;
+- a private key is only created where there is nothing. Other writes replace the file
+  atomically.
 
-Two precautions are taken already, with `std` only, as they protect the private key: it is
-created with mode `0600` on Unix and never over an existing file, and removing its
-passphrase goes through a new file renamed over the old one.
+**Elsewhere, file access is plain `std`.** Before the crate is used on Windows, it still
+needs a restrictive ACL on the private key, which inherits the one of its directory, and a
+check of the files it reads.

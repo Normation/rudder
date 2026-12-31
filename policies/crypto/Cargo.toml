@@ -13,6 +13,7 @@ rust-version.workspace = true
 anyhow = "1"
 base64ct = { version = "1.8", features = ["alloc"] }
 openssl = "0.10"
+rudder_commons = { path = "../rudder-commons" }
 zeroize = "1"
 
 [dev-dependencies]

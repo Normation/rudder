@@ -119,7 +119,9 @@ Module types should use `rudder_commons::{fs, text_encoding}` when applicable.
   `fs::safefs::SafeOpenOptions::new(TrustPolicy::Strict)` and pass the handle to `fs::read_text`.
 - Use `fs::atomic_write` when replacing a file with fresh permissions is appropriate.
   Use `fs::atomic_write_private` for reports and backups (Unix mode `0600` before umask).
-  Both sync the file before replacement and the parent directory afterward on Unix.
+  Use `fs::atomic_write_strict` for Rudder's own files: on Linux, it refuses directories that
+  other users can modify.
+  All sync the file before replacement and the parent directory afterward on Unix.
   For a specific output encoding, call `text_encoding::encode` before writing.
 
 ## Testing

@@ -3,14 +3,7 @@
 
 //! RSA keys: reading, creating and writing key pairs.
 
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
-use std::{
-    fmt,
-    fs::{self, OpenOptions},
-    io::Write,
-    path::Path,
-};
+use std::{fmt, path::Path};
 
 use anyhow::{Context, Error, Result, bail};
 use openssl::{
@@ -20,9 +13,10 @@ use openssl::{
     pkey::{HasPublic, Id, PKey, Private, Public},
     rsa::{Rsa, RsaRef},
 };
+use rudder_commons::fs::atomic_write_strict;
 use zeroize::Zeroizing;
 
-use crate::key::PublicKeyHash;
+use crate::{file, key::PublicKeyHash};
 
 /// Size of an RSA key: the length of its modulus, never below [`Self::MINIMUM`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -126,7 +120,9 @@ pub struct RsaPublicKey(Rsa<Public>);
 
 impl RsaPublicKey {
     pub fn read(path: &Path) -> Result<Self> {
-        Self::from_pem(&read_key_file(path)?)
+        let pem = file::read(path)
+            .with_context(|| format!("reading public key file '{}'", path.display()))?;
+        Self::from_pem(&pem)
             .with_context(|| format!("parsing public key file '{}'", path.display()))
     }
 
@@ -150,9 +146,9 @@ impl RsaPublicKey {
         Ok(self.0.public_key_to_pem_pkcs1()?)
     }
 
-    /// Writes the key to a file, replacing an existing one.
+    /// Writes the key to a file, atomically replacing an existing one.
     pub fn write(&self, path: &Path) -> Result<()> {
-        fs::write(path, self.to_pem()?)
+        atomic_write_strict(path, &self.to_pem()?, file::PUBLIC_MODE)
             .with_context(|| format!("writing public key file '{}'", path.display()))
     }
 }
@@ -184,11 +180,13 @@ impl RsaPrivateKey {
         Ok(Self(Rsa::generate(RsaKeySize::DEFAULT.bits())?))
     }
 
-    /// Reads a private key, which must not be encrypted: see
-    /// [`Self::remove_legacy_passphrase`].
+    /// Reads a private key, which must not be encrypted (see
+    /// [`Self::remove_legacy_passphrase`]), nor accessible to other users.
     pub fn read(path: &Path) -> Result<Self> {
-        Self::from_pem(&read_key_file(path)?)
-            .with_context(|| format!("parsing key file '{}'", path.display()))
+        let pem = file::read_private(path)
+            .with_context(|| format!("reading private key file '{}'", path.display()))?;
+        Self::from_pem(&pem)
+            .with_context(|| format!("parsing private key file '{}'", path.display()))
     }
 
     /// Accepts `RSA PRIVATE KEY` (written by CFEngine) and `PRIVATE KEY`, unencrypted.
@@ -204,19 +202,18 @@ impl RsaPrivateKey {
     /// ones Rudder used, and leaves an unencrypted key untouched. To call before anything
     /// else, as the rest of the crate refuses encrypted keys.
     ///
-    /// The new file is written next to the old one, then renamed over it: a failed write
-    /// leaves the old key in place.
+    /// The file is replaced atomically: a failed write leaves the old key in place.
     pub fn remove_legacy_passphrase(path: &Path) -> Result<()> {
-        let pem = read_key_file(path)?;
+        // Others may be able to read the old file, as the passphrase never hid the key.
+        let pem = file::read(path)
+            .with_context(|| format!("reading private key file '{}'", path.display()))?;
         let Err(error) = Self::from_pem(&pem) else {
             return Ok(());
         };
         let key = Self::decrypt_legacy(&pem, error)
             .with_context(|| format!("removing the passphrase of '{}'", path.display()))?;
-        let unencrypted = path.with_added_extension("unenc");
-        key.write(&unencrypted)?;
-        fs::rename(&unencrypted, path)
-            .with_context(|| format!("replacing key file '{}'", path.display()))
+        atomic_write_strict(path, &key.to_pem()?, file::PRIVATE_MODE)
+            .with_context(|| format!("replacing private key file '{}'", path.display()))
     }
 
     /// Fails with `error`, why the key cannot be read as is, when no passphrase works.
@@ -248,27 +245,13 @@ impl RsaPrivateKey {
     /// Writes the key to a new file, with mode `0600` on Unix. An existing file is never
     /// replaced: it may be the only copy of a key.
     pub fn write(&self, path: &Path) -> Result<()> {
-        let pem = self.to_pem()?;
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        options.mode(0o600);
-        options
-            .open(path)
-            .and_then(|mut file| file.write_all(&pem))
-            .with_context(|| format!("creating key file '{}'", path.display()))
+        file::create_private(path, &self.to_pem()?)
+            .with_context(|| format!("creating private key file '{}'", path.display()))
     }
 
     pub(crate) fn to_pkey(&self) -> Result<PKey<Private>> {
         Ok(PKey::from_rsa(self.0.clone())?)
     }
-}
-
-/// Cleared when dropped, as it may hold a private key.
-fn read_key_file(path: &Path) -> Result<Zeroizing<Vec<u8>>> {
-    fs::read(path)
-        .map(Zeroizing::new)
-        .with_context(|| format!("reading key file '{}'", path.display()))
 }
 
 /// An RSA key of at least [`RsaKeySize::MINIMUM`].
@@ -286,7 +269,7 @@ pub(crate) fn checked<T: HasPublic>(key: PKey<T>) -> Result<Rsa<T>> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::LazyLock;
+    use std::{fs, sync::LazyLock};
 
     use openssl::{
         ec::{EcGroup, EcKey},
@@ -296,6 +279,7 @@ mod tests {
     use pretty_assertions::assert_eq;
 
     use super::*;
+    use crate::file::{tempdir, write_with_mode};
 
     /// Generated with `openssl genrsa -traditional 2048` then `openssl rsa -RSAPublicKey_out`,
     /// the format CFEngine writes.
@@ -453,10 +437,11 @@ TMxj9Ih0Zj0RBqmiIaj3maMCAwEAAQ==
     #[test]
     fn removes_legacy_passphrases() {
         for pem in LEGACY_PASSPHRASES.into_iter().flat_map(encrypted) {
-            let dir = tempfile::tempdir().unwrap();
+            let dir = tempdir();
             let path = dir.path().join("key.priv");
-            fs::write(&path, &pem).unwrap();
+            write_with_mode(&path, &pem, 0o644);
             RsaPrivateKey::remove_legacy_passphrase(&path).unwrap();
+            // Refuses files that others can access.
             assert_eq!(
                 RsaPrivateKey::read(&path).unwrap().info().unwrap(),
                 expected_info()
@@ -468,11 +453,11 @@ TMxj9Ih0Zj0RBqmiIaj3maMCAwEAAQ==
 
     #[test]
     fn passphrase_removal_leaves_other_files_untouched() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempdir();
         let path = dir.path().join("key.priv");
 
         let clear = KEY.private_key_to_pem_pkcs8().unwrap();
-        fs::write(&path, &clear).unwrap();
+        write_with_mode(&path, &clear, 0o600);
         RsaPrivateKey::remove_legacy_passphrase(&path).unwrap();
         assert_eq!(fs::read(&path).unwrap(), clear);
 
@@ -489,7 +474,7 @@ TMxj9Ih0Zj0RBqmiIaj3maMCAwEAAQ==
             ),
             (weak, "below the minimum"),
         ] {
-            fs::write(&path, &pem).unwrap();
+            write_with_mode(&path, &pem, 0o600);
             let err = format!(
                 "{:#}",
                 RsaPrivateKey::remove_legacy_passphrase(&path).unwrap_err()
@@ -530,7 +515,7 @@ TMxj9Ih0Zj0RBqmiIaj3maMCAwEAAQ==
 
     #[test]
     fn read_names_the_file_on_error() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempdir();
         let path = dir.path().join("key.pub");
         for err in [
             RsaPublicKey::read(&path).unwrap_err(),
@@ -563,7 +548,7 @@ TMxj9Ih0Zj0RBqmiIaj3maMCAwEAAQ==
 
     #[test]
     fn writes_a_key_pair_that_reads_back() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempdir();
         let private = dir.path().join("key.priv");
         let public = dir.path().join("key.pub");
         let key = RsaPrivateKey::from_pem(&KEY.private_key_to_pem_pkcs8().unwrap()).unwrap();
@@ -585,19 +570,15 @@ TMxj9Ih0Zj0RBqmiIaj3maMCAwEAAQ==
     #[cfg(unix)]
     #[test]
     fn private_keys_are_only_accessible_by_their_owner() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempdir();
         let path = dir.path().join("key.priv");
         let key = RsaPrivateKey::from_pem(&KEY.private_key_to_pem_pkcs8().unwrap()).unwrap();
         key.write(&path).unwrap();
-        assert_eq!(mode(&path), 0o600);
+        assert_eq!(file::mode(&path), 0o600);
+        RsaPrivateKey::read(&path).unwrap();
 
-        // Removing the passphrase does not keep the mode of the old file.
-        fs::write(&path, &encrypted(b"Cfengine passphrase")[0]).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
-        RsaPrivateKey::remove_legacy_passphrase(&path).unwrap();
-        assert_eq!(mode(&path), 0o600);
+        write_with_mode(&path, key.to_pem().unwrap(), 0o640);
+        let err = format!("{:#}", RsaPrivateKey::read(&path).unwrap_err());
+        assert!(err.contains("group or others can access it"), "{err}");
     }
 }
