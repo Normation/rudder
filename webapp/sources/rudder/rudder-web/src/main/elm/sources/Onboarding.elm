@@ -72,7 +72,7 @@ validateAccountForm updateAccountSettings undoSavingState accountForm =
     in
     case accountForm of
         AccountFormEmpty ->
-            AccountFormEmpty
+            updateAccountSettings { username = "", password = "" } |> applySettingsToForm
 
         AccountFormInvalid accountSettings ->
             updateAccountSettings accountSettings |> applySettingsToForm
