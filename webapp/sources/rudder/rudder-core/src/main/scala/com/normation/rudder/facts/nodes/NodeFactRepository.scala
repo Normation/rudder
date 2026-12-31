@@ -43,6 +43,7 @@ import com.normation.inventory.services.core.ReadOnlySoftwareDAO
 import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.logger.NodeLoggerPure
 import com.normation.rudder.domain.nodes.NodeAndServerIds
+import com.normation.rudder.domain.nodes.NodeKind
 import com.normation.rudder.domain.nodes.NodeState
 import com.normation.rudder.tenants.*
 import com.normation.zio.*
@@ -225,7 +226,8 @@ trait NodeFactRepository {
    * Use "updateInventory` if you want to save in pending, it's likely what you want.
    *
    * Not that the diff is only done on the core properties.
-   * SecurityTag must not be updated with that method, but it can be initially set.
+   * Security tag, status and kind are only used when the node is created. For an existing node they are kept as they are, and
+   * change with `setSecurityTag`, `changeStatus` and `changeKind`.
    */
   def save(
       nodeFact: NodeFact
@@ -263,6 +265,18 @@ trait NodeFactRepository {
    * pending or in accepted.
    */
   def updateInventory(inventory: FullInventory, software: Option[Iterable[Software]])(implicit
+      cc: ChangeContext
+  ): IOResult[NodeFactChangeEventCC]
+
+  /*
+   * Promote a node to relay, or demote a relay to node.
+   * `andThen` holds the changes that go with it (system groups, directives, rules, etc). It runs once the node is saved with its
+   * new kind, and before the change event, because that event starts a policy generation. If it fails, the node keeps its new
+   * kind, the event is sent, and the error is returned.
+   * Nothing is done, `andThen` included, if the node already has that kind.
+   * `andThen` runs with the lock on node changes: it must not wait for another fiber that changes a node.
+   */
+  def changeKind(nodeId: NodeId, kind: NodeKind)(andThen: CoreNodeFact => IOResult[Unit])(implicit
       cc: ChangeContext
   ): IOResult[NodeFactChangeEventCC]
 
@@ -313,6 +327,14 @@ trait NodeFactRepository {
  *
  */
 object CoreNodeFactRepository {
+
+  // the changes of a node fact that `CoreNodeFactRepository#internalSave` writes
+  private enum NodeChange(val id: NodeId) {
+    case Save(node: NodeFact)                                                             extends NodeChange(node.id)
+    case SetTag(nodeId: NodeId, tag: Option[SecurityTag])                                 extends NodeChange(nodeId)
+    case SetKind(nodeId: NodeId, kind: NodeKind, andThen: CoreNodeFact => IOResult[Unit]) extends NodeChange(nodeId)
+  }
+
   val defaultSavePreChecks = {
     def checkRootProperties(node: NodeFact): IOResult[Unit] = {
       // use cats validation
@@ -460,6 +482,7 @@ class CoreNodeFactRepository(
     lock:             ReentrantLock,
     cbTimeout:        zio.Duration = 5.seconds
 ) extends NodeFactRepository {
+  import CoreNodeFactRepository.NodeChange
   import NodeFactChangeEvent.*
 
   // number of accepted, enabled nodes
@@ -734,42 +757,80 @@ class CoreNodeFactRepository(
   }
 
   /*
-   * Save can be used in two fashion: either for setting tenants
-   * or for save. In the second case, we must ensure tenants don't change.
-   * In the first case, we use the existing coreNodeFact for save.
+   * Fail if the ID differs only by case from the one of another known node. LDAP ignores case, so any write or deletion with
+   * that ID would change the entries of the other node.
+   */
+  private def refuseCaseVariant(nodeId: NodeId): IOResult[Unit] = {
+    for {
+      accepted <- acceptedNodes.get
+      pending  <- pendingNodes.get
+      // An accepted ID always wins: at boot, LDAP can hold a pending node with a variant of it.
+      variantOf = {
+        if (accepted.contains(nodeId)) None
+        else {
+          accepted.keysIterator
+            .find(nodeId.isCaseVariantOf)
+            .orElse(if (pending.contains(nodeId)) None else pending.keysIterator.find(nodeId.isCaseVariantOf))
+        }
+      }
+      _        <- ZIO.foreachDiscard(variantOf) { known =>
+                    val advice = {
+                      // root can't be deleted, so there is no legitimate change to describe for it
+                      if (known == Constants.ROOT_POLICY_SERVER_ID) ""
+                      else if (pending.contains(nodeId)) {
+                        s", then delete node '${known.value}' in Rudder, which removes both nodes, and accept the legitimate one again"
+                      } else {
+                        s". If the change is legitimate, delete node '${known.value}' in Rudder, then send a new inventory and " +
+                        s"accept the node again"
+                      }
+                    }
+                    val msg    = {
+                      s"Security: node ID '${nodeId.value}' is refused because it differs only by case from the ID of existing " +
+                      s"node '${known.value}'. Check which system uses that ID${advice}"
+                    }
+                    NodeLoggerPure.Security.error(msg) *> Inconsistency(msg).fail
+                  }
+    } yield ()
+  }
+
+  /*
+   * Write the node fact given by a change, and send the change event. A `Save` on an existing node keeps its security tag, status
+   * and kind: each of them has its own method, with its own checks.
    */
   private def internalSave(
-      node: Either[NodeFact, (NodeId, Option[SecurityTag])]
+      change: NodeChange
   )(implicit cc: ChangeContext, attrs: SelectFacts): IOResult[NodeFactChangeEventCC] = {
     ZIO.scoped(
       for {
         _                   <- lock.withLock
         // here we use system QueryContext to look up the node because we want to know if it exists for real, not
         // get a "none" because it was filtered-out for visibility
-        core                <- get(node.fold(_.id, _._1))(using QueryContext.systemQC)
-        pair                <- (node, core) match {
-                                 // first case: we are saving a new node fact, tenant can be set
-                                 // we keep attrs from request
-                                 case (Left(x), None)          => (x, attrs).succeed
-                                 // second case: updating a node fact,
-                                 // we can only do that without changing tenant (keep existing)
-                                 // we force also keep status
-                                 // we keep attrs from request
-                                 case (Left(x), Some(y))       =>
+        core                <- get(change.id)(using QueryContext.systemQC)
+        _                   <- refuseCaseVariant(change.id)
+        pair                <- (change, core) match {
+                                 // creation: everything comes from the request
+                                 case (NodeChange.Save(x), None)                => (x, attrs).succeed
+                                 case (NodeChange.Save(x), Some(y))             =>
                                    (
                                      x
                                        .modify(_.rudderSettings.security)
                                        .setTo(y.rudderSettings.security)
                                        .modify(_.rudderSettings.status)
-                                       .setTo(y.rudderSettings.status),
+                                       .setTo(y.rudderSettings.status)
+                                       .modify(_.rudderSettings.kind)
+                                       .setTo(y.rudderSettings.kind),
                                      attrs
                                    ).succeed
-                                 // third case: we are updating tenants and we don't have a node fact in the query (just nodeId)
-                                 // => SelectedFacts must be "none"
-                                 case (Right((_, t)), Some(x)) =>
-                                   (NodeFact.fromMinimal(x.modify(_.rudderSettings.security).setTo(t)), SelectFacts.none).succeed
-                                 case (Right((id, _)), None)   =>
+                                 // for other changes we only have the core node fact, so SelectFacts must be "none"
+                                 case (NodeChange.SetTag(_, tag), Some(y))      =>
+                                   (NodeFact.fromMinimal(y.modify(_.rudderSettings.security).setTo(tag)), SelectFacts.none).succeed
+                                 case (NodeChange.SetKind(_, kind, _), Some(y)) =>
+                                   val updated = NodeFact.fromMinimal(y.modify(_.rudderSettings.kind).setTo(kind))
+                                   checkBeforeSave(updated).as((updated, SelectFacts.none))
+                                 case (NodeChange.SetTag(id, _), None)          =>
                                    Inconsistency(s"Error: can not change tenant of missing node with Id '${id.value}'").fail
+                                 case (NodeChange.SetKind(id, _, _), None)      =>
+                                   Inconsistency(s"Error: can not change kind of missing node with Id '${id.value}'").fail
                                }
         (nodeFact, selected) = pair
         es                  <- tenantCheckLogic.manageSave(nodeFact, core.succeed, Container.none) { updated =>
@@ -794,24 +855,49 @@ class CoreNodeFactRepository(
                                    // finally, merge both events and return the final change event and run call backs on it
                                    es = s.updateWith(e).toChangeEvent(up.id, up.rudderSettings.status, cc)
                                    _ <- NodeLoggerPure.Details.Write.trace(s"Saved node event: ${es.event.debugDiff}")
-                                   _ <- runCallbacks(es)
+                                   // update number of active nodes and policy servers
+                                   _ <- updateDerivedCaches()
+                                   _ <- (change match {
+                                          case NodeChange.SetKind(_, _, andThen)         => andThen(up.toCore)
+                                          case _: NodeChange.Save | _: NodeChange.SetTag => ZIO.unit
+                                        }).ensuring(runCallbacks(es))
                                  } yield es
                                }
-        // update number of active nodes and policy servers
-        _                   <- updateDerivedCaches()
       } yield es
     )
+  }
+
+  private def checkBeforeSave(nodeFact: NodeFact): IOResult[Unit] = ZIO.foreachDiscard(savePreChecks)(_(nodeFact))
+
+  override def changeKind(nodeId: NodeId, kind: NodeKind)(andThen: CoreNodeFact => IOResult[Unit])(implicit
+      cc: ChangeContext
+  ): IOResult[NodeFactChangeEventCC] = {
+    if (nodeId == Constants.ROOT_POLICY_SERVER_ID || kind == NodeKind.Root) {
+      Inconsistency(s"Kind '${kind.name}' can't be set on node '${nodeId.value}': the kind of Rudder server can't change").fail
+    } else {
+      ZIO.scoped(
+        for {
+          _     <- lock.withLock
+          node  <- get(nodeId)(using cc.toQC, SelectNodeStatus.Accepted).notOptional(
+                     s"Accepted node with ID '${nodeId.value}' was not found"
+                   )
+          event <- if (node.rudderSettings.kind == kind) {
+                     NodeFactChangeEventCC(NodeFactChangeEvent.Noop(nodeId, SelectFacts.none), cc).succeed
+                   } else internalSave(NodeChange.SetKind(nodeId, kind, andThen))(using cc, SelectFacts.none)
+        } yield event
+      )
+    }
   }
 
   override def setSecurityTag(nodeId: NodeId, tag: Option[SecurityTag])(implicit
       cc: ChangeContext
   ): IOResult[NodeFactChangeEventCC] = {
-    internalSave(Right((nodeId, tag)))(using cc, SelectFacts.none)
+    internalSave(NodeChange.SetTag(nodeId, tag))(using cc, SelectFacts.none)
   }
 
   override def save(nodeFact: NodeFact)(implicit cc: ChangeContext, attrs: SelectFacts): IOResult[NodeFactChangeEventCC] = {
-    ZIO.foreachDiscard(savePreChecks)(_(nodeFact)) *>
-    internalSave(Left(nodeFact))
+    checkBeforeSave(nodeFact) *>
+    internalSave(NodeChange.Save(nodeFact))
   }
 
   override def setNodeState(nodeId: NodeId, state: NodeState)(implicit cc: ChangeContext): IOResult[NodeFactChangeEventCC] = {
@@ -825,7 +911,7 @@ class CoreNodeFactRepository(
             // ignored by-pass consistency check so that we can remove a node form policy generation without deleting it,
             // even if the node is in some inconsistent state. It was already there so that ok.
             // We only authorize that for `Ignored`, not for all `NodeState.isEnabled == false`
-            case NodeState.Ignored => internalSave(Left(NodeFact.fromMinimal(updated)))(using cc, SelectFacts.none)
+            case NodeState.Ignored => internalSave(NodeChange.Save(NodeFact.fromMinimal(updated)))(using cc, SelectFacts.none)
             case _                 => save(updated)
           }
         }
@@ -842,6 +928,7 @@ class CoreNodeFactRepository(
       ZIO.scoped(
         for {
           _ <- lock.withLock
+          _ <- refuseCaseVariant(nodeId)
           _ <- storage.changeStatus(nodeId, into)
           e <-
             for {
@@ -893,6 +980,14 @@ class CoreNodeFactRepository(
         cnf <- tenantCheckLogic
                  .decideDelete((qc: QueryContext) ?=> get(nodeId)(using qc, SelectNodeStatus.Any))
                  .map(_.map(_.value))
+        // an unknown ID can still have entries in the storage, and nothing says which tenant they belong to
+        _   <- ZIO.when(cnf.isEmpty) {
+                 tenantCheckLogic.checkAdmin.chainError(
+                   s"Node with ID '${nodeId.value}' was not found, and its possible remaining entries can't be deleted"
+                 )
+               }
+        // after the tenant decision: the error message names the other node
+        _   <- refuseCaseVariant(nodeId)
         s   <- storage.delete(nodeId)
         e   <- cnf match {
                  case Some(n) =>
@@ -903,6 +998,8 @@ class CoreNodeFactRepository(
                    }
                  case None    => NodeFactChangeEventCC(NodeFactChangeEvent.Noop(nodeId, SelectFacts.all), cc).succeed
                }
+        // storage ignores case, so it also deleted the entries of a pending variant loaded at boot
+        _   <- pendingNodes.update(_.filterNot { case (id, _) => id.isCaseVariantOf(nodeId) })
         _   <- updateDerivedCaches()
         _   <- runCallbacks(e)
       } yield e

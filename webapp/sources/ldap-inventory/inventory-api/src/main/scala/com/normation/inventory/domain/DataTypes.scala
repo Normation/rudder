@@ -153,12 +153,13 @@ object SecurityToken {
           )
           .fail
       case Some((k, v)) =>
-        if (v.trim.equalsIgnoreCase(nodeId.value)) {
+        // relayd and Apache identify the node by the exact text of UID
+        if (v == nodeId.value) {
           ZIO.unit
         } else {
           InventoryError
             .SecurityToken(
-              s"Certificate subject for node '${nodeId.value}' doesn't contain same node ID in 'UID' attribute as inventory node ID: ${formatSubject(subject)}"
+              s"Certificate subject for node '${nodeId.value}' doesn't contain same node ID in 'UID' attribute as inventory node ID (case matters): ${formatSubject(subject)}"
             )
             .fail
         }
