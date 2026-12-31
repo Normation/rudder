@@ -55,21 +55,23 @@ pluginsRequiringLicense fullPluginsList =
             )
 
 
-validateAccountForm : (AccountSettings -> AccountSettings) -> Bool -> AccountForm -> AccountForm
-validateAccountForm updateAccountSettings undoSavingState accountForm =
+applySettingsToForm : AccountSettings -> AccountForm
+applySettingsToForm settings =
     let
-        validAccountSettings settings =
-            not (String.Extra.isBlank settings.username) && not (String.Extra.isBlank settings.password)
-
-        applySettingsToForm settings =
-            (if validAccountSettings settings then
-                AccountFormValid
-
-             else
-                AccountFormInvalid
-            )
-                settings
+        validAccountSettings s =
+            not (String.Extra.isBlank s.username) && not (String.Extra.isBlank s.password)
     in
+    (if validAccountSettings settings then
+        AccountFormValid
+
+     else
+        AccountFormInvalid
+    )
+        settings
+
+
+validateAccountForm : (AccountSettings -> AccountSettings) -> AccountForm -> AccountForm
+validateAccountForm updateAccountSettings accountForm =
     case accountForm of
         AccountFormEmpty ->
             updateAccountSettings { username = "", password = "" } |> applySettingsToForm
@@ -81,25 +83,17 @@ validateAccountForm updateAccountSettings undoSavingState accountForm =
             updateAccountSettings accountSettings |> applySettingsToForm
 
         AccountFormSaving accountSettings ->
-            let
-                updatedSettings =
-                    updateAccountSettings accountSettings
-            in
-            if undoSavingState then
-                updatedSettings |> applySettingsToForm
-
-            else
-                AccountFormSaving updatedSettings
+            updateAccountSettings accountSettings |> AccountFormSaving
 
 
 updateAccountFormUsername : String -> AccountForm -> AccountForm
 updateAccountFormUsername username =
-    validateAccountForm (\settings -> { settings | username = username }) False
+    validateAccountForm (\settings -> { settings | username = username })
 
 
 updateAccountFormPassword : String -> AccountForm -> AccountForm
 updateAccountFormPassword password =
-    validateAccountForm (\settings -> { settings | password = password }) False
+    validateAccountForm (\settings -> { settings | password = password })
 
 
 undoSavingFormState : Model -> Model
@@ -108,7 +102,12 @@ undoSavingFormState model =
         ConfigureLicense accountForm ->
             let
                 form =
-                    validateAccountForm identity True accountForm
+                    case accountForm of
+                        AccountFormSaving accountSettings ->
+                            applySettingsToForm accountSettings
+
+                        _ ->
+                            accountForm
             in
             { model | currentTab = ConfigureLicense form }
 
@@ -176,7 +175,7 @@ update msg model =
         GetPlugins (Ok pluginsWithLicense) ->
             case pluginsWithLicense of
                 NoGlobalLicense ->
-                    ( model, errorNotification "Incorrect license credentials" )
+                    ( model |> undoSavingFormState, errorNotification "Incorrect license credentials" )
 
                 PluginList plugins ->
                     ( { model | currentTab = Success (plugins |> pluginsRequiringLicense) }, Cmd.none )
