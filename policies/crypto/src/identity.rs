@@ -5,15 +5,14 @@
 //! derived from it. [`ensure`] creates and repairs them, as `check_and_fix_keys` does in
 //! `rudder-agent/share/commands/agent-check`.
 
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use rudder_commons::fs::read_if_exists;
 
 use crate::{
     certificate::{AgentCertificate, CertificateInfo, check_node_id},
+    file,
     key::{
         PublicKeyHash,
         rsa::{RsaPrivateKey, RsaPublicKey},
@@ -45,6 +44,8 @@ pub enum PrivateKeyOutcome {
     /// There was none: the node has a new identity, which the server must learn from
     /// the next inventory.
     Created,
+    /// Others could read it, and may have copied it. Now only its owner can.
+    PermissionsFixed,
 }
 
 /// What [`ensure`] did to a file derived from the private key.
@@ -57,7 +58,7 @@ pub enum DerivedFileOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplaceReason {
-    /// It could not be read. The message says why.
+    /// It could not be read, or others could have modified it. The message says why.
     Invalid(String),
     /// It was made for another key.
     KeyMismatch,
@@ -69,10 +70,11 @@ pub enum ReplaceReason {
 /// match it and `node_id`, creating or replacing files as needed.
 ///
 /// The private key is the node's identity, so it is only created when missing: one that
-/// cannot be read, is encrypted or is too small is an error, never silently replaced. The
-/// public key and the certificate are derived from it, so they are rebuilt whenever they
-/// are unreadable or do not match. A replaced file is not backed up: the caller does it
-/// first if it needs to, as `agent check` does for the certificate.
+/// cannot be read, is encrypted, is too small or that others could have modified is an
+/// error, never silently replaced. The public key and the certificate are derived from it,
+/// so they are rebuilt whenever they are unreadable, do not match or could have been
+/// modified by others. A replaced file is not backed up: the caller does it first if it
+/// needs to, as `agent check` does for the certificate.
 ///
 /// On nodes that may still have an encrypted private key, call
 /// [`RsaPrivateKey::remove_legacy_passphrase`] first.
@@ -100,7 +102,14 @@ fn ensure_private_key(path: &Path) -> Result<(RsaPrivateKey, PrivateKeyOutcome)>
         key.write(path)?;
         return Ok((key, PrivateKeyOutcome::Created));
     }
-    Ok((RsaPrivateKey::read(path)?, PrivateKeyOutcome::Kept))
+    let outcome = if file::make_private(path)
+        .with_context(|| format!("checking the permissions of '{}'", path.display()))?
+    {
+        PrivateKeyOutcome::PermissionsFixed
+    } else {
+        PrivateKeyOutcome::Kept
+    };
+    Ok((RsaPrivateKey::read(path)?, outcome))
 }
 
 fn ensure_public_key(
@@ -148,7 +157,8 @@ fn ensure_certificate(
 /// small) or come after what OpenSSL read.
 fn refuse_private_key(path: &Path) -> Result<()> {
     const MARKER: &[u8] = b"PRIVATE KEY-----";
-    let content = fs::read(path).with_context(|| format!("reading '{}'", path.display()))?;
+    // Not the strict policy, as the file may be replaced because it does not follow it.
+    let content = read_if_exists(path)?.unwrap_or_default();
     if content.windows(MARKER.len()).any(|w| w == MARKER) {
         bail!("'{}' holds a private key: move it away", path.display());
     }
@@ -162,7 +172,7 @@ fn exists(path: &Path) -> Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::LazyLock;
+    use std::{fs, sync::LazyLock};
 
     use openssl::{
         pkey::{PKey, Private},
@@ -173,7 +183,10 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::key::rsa::{RsaKeyInfo, RsaKeySize};
+    use crate::{
+        file::{tempdir, write_with_mode},
+        key::rsa::{RsaKeyInfo, RsaKeySize},
+    };
 
     const NODE: &str = "67e00959-ccda-430d-b6c2-ad1f3e89276a";
 
@@ -183,7 +196,7 @@ mod tests {
 
     /// An empty directory, and the paths in it.
     fn empty() -> (TempDir, IdentityFiles) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempdir();
         let files = IdentityFiles {
             private_key: dir.path().join("localhost.priv"),
             public_key: Some(dir.path().join("localhost.pub")),
@@ -195,7 +208,7 @@ mod tests {
     /// A directory holding `KEY` as private key, and nothing else.
     fn with_key() -> (TempDir, IdentityFiles) {
         let (dir, files) = empty();
-        fs::write(&files.private_key, KEY.private_key_to_pem().unwrap()).unwrap();
+        write_with_mode(&files.private_key, KEY.private_key_to_pem().unwrap(), 0o600);
         (dir, files)
     }
 
@@ -292,7 +305,7 @@ mod tests {
             encrypted(&KEY),
         ] {
             let (_dir, files) = empty();
-            fs::write(&files.private_key, &pem).unwrap();
+            write_with_mode(&files.private_key, &pem, 0o600);
             assert!(ensure(&files, NODE).is_err());
             assert_eq!(fs::read(&files.private_key).unwrap(), pem);
             // Nothing is derived from a key that was refused.
@@ -305,14 +318,14 @@ mod tests {
     fn replaces_public_keys_that_do_not_match() {
         let (_dir, files) = with_key();
         let public = files.public_key.as_ref().unwrap();
-        fs::write(public, OTHER_KEY.public_key_to_pem_pkcs1().unwrap()).unwrap();
+        write_with_mode(public, OTHER_KEY.public_key_to_pem_pkcs1().unwrap(), 0o644);
         assert_eq!(
             ensure(&files, NODE).unwrap().public_key,
             Some(DerivedFileOutcome::Replaced(ReplaceReason::KeyMismatch))
         );
         assert_aligned(&files);
 
-        fs::write(public, "garbage").unwrap();
+        write_with_mode(public, "garbage", 0o644);
         assert!(matches!(
             ensure(&files, NODE).unwrap().public_key,
             Some(DerivedFileOutcome::Replaced(ReplaceReason::Invalid(_)))
@@ -327,8 +340,8 @@ mod tests {
             .unwrap()
             .public_key_to_pem()
             .unwrap();
-        fs::write(files.public_key.as_ref().unwrap(), &spki).unwrap();
-        fs::write(&files.certificate, certificate_for(&KEY, NODE)).unwrap();
+        write_with_mode(files.public_key.as_ref().unwrap(), &spki, 0o644);
+        write_with_mode(&files.certificate, certificate_for(&KEY, NODE), 0o644);
         assert_eq!(ensure(&files, NODE).unwrap(), all_kept());
     }
 
@@ -340,7 +353,8 @@ mod tests {
         for pem in [&key, &weak, &encrypted(&OTHER_KEY), &after_a_certificate] {
             let (_dir, files) = with_key();
             for path in [files.public_key.as_ref().unwrap(), &files.certificate] {
-                fs::write(path, pem).unwrap();
+                // The permissions of the file do not change the result.
+                write_with_mode(path, pem, 0o666);
                 let err = format!("{:#}", ensure(&files, NODE).unwrap_err());
                 assert!(err.contains("holds a private key"), "{err}");
                 assert_eq!(&fs::read(path).unwrap(), pem);
@@ -359,7 +373,7 @@ mod tests {
             (certificate_for(&KEY, "root"), ReplaceReason::NodeIdMismatch),
         ] {
             let (_dir, files) = with_key();
-            fs::write(&files.certificate, &pem).unwrap();
+            write_with_mode(&files.certificate, &pem, 0o644);
             assert_eq!(
                 ensure(&files, NODE).unwrap().certificate,
                 DerivedFileOutcome::Replaced(expected)
@@ -368,12 +382,83 @@ mod tests {
         }
 
         let (_dir, files) = with_key();
-        fs::write(&files.certificate, b"garbage").unwrap();
+        write_with_mode(&files.certificate, "garbage", 0o644);
         assert!(matches!(
             ensure(&files, NODE).unwrap().certificate,
             DerivedFileOutcome::Replaced(ReplaceReason::Invalid(_))
         ));
         assert_aligned(&files);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fixes_a_private_key_others_can_read() {
+        let (_dir, files) = with_key();
+        ensure(&files, NODE).unwrap();
+        write_with_mode(&files.private_key, KEY.private_key_to_pem().unwrap(), 0o644);
+        assert_eq!(
+            ensure(&files, NODE).unwrap(),
+            IdentityReport {
+                private_key: PrivateKeyOutcome::PermissionsFixed,
+                ..all_kept()
+            }
+        );
+        assert_eq!(file::mode(&files.private_key), 0o600);
+        assert_eq!(ensure(&files, NODE).unwrap(), all_kept());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn does_not_trust_files_others_could_have_modified() {
+        // They are valid, but the private key may not be the agent's.
+        let (_dir, files) = empty();
+        let key = KEY.private_key_to_pem().unwrap();
+        write_with_mode(&files.private_key, &key, 0o620);
+        let err = format!("{:#}", ensure(&files, NODE).unwrap_err());
+        assert!(err.contains("writable by group or others"), "{err}");
+        assert_eq!(fs::read(&files.private_key).unwrap(), key);
+        assert_eq!(file::mode(&files.private_key), 0o620);
+        assert!(!files.certificate.exists());
+
+        // The others are derived from it, so they can be replaced.
+        let (_dir, files) = with_key();
+        ensure(&files, NODE).unwrap();
+        let public = files.public_key.as_ref().unwrap();
+        for path in [public, &files.certificate] {
+            write_with_mode(path, fs::read(path).unwrap(), 0o666);
+        }
+        let report = ensure(&files, NODE).unwrap();
+        assert_eq!(report.private_key, PrivateKeyOutcome::Kept);
+        for outcome in [report.public_key.unwrap(), report.certificate] {
+            assert!(
+                matches!(
+                    outcome,
+                    DerivedFileOutcome::Replaced(ReplaceReason::Invalid(_))
+                ),
+                "{outcome:?}"
+            );
+        }
+        for path in [public, &files.certificate] {
+            assert_eq!(file::mode(path) & 0o022, 0);
+        }
+        assert_aligned(&files);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn writes_nothing_in_a_directory_others_can_modify() {
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+
+        let (dir, files) = empty();
+        fs::set_permissions(dir.path(), Permissions::from_mode(0o777)).unwrap();
+        assert!(ensure(&files, NODE).is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        // The private key is safe, but not the directory of the certificate.
+        let (_dir, mut files) = with_key();
+        files.certificate = dir.path().join("agent.cert");
+        assert!(ensure(&files, NODE).is_err());
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 
     #[test]

@@ -4403,6 +4403,7 @@ dependencies = [
  "base64ct",
  "openssl",
  "pretty_assertions",
+ "rudder_commons",
  "tempfile",
  "zeroize",
 ]
