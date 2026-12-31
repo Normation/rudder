@@ -199,7 +199,8 @@ class TestCoreNodeFactInventory extends Specification with BeforeAfterAll {
     new ReadOnlySoftwareDAOImpl(
       mockLdapFactStorage.inventoryDitService,
       mockLdapFactStorage.ldapRo,
-      mockLdapFactStorage.inventoryMapper
+      mockLdapFactStorage.inventoryMapper,
+      50
     )
   )
 
