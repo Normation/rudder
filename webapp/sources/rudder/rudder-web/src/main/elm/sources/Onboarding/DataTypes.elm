@@ -41,7 +41,7 @@ type Tab
     = Welcome
     | ConfigureLicense AccountForm
     | NoLicense
-    | Success LicenseGlobal (List PluginWithLicense)
+    | Success (List PluginWithLicense)
 
 
 type alias AccountSettings =
@@ -59,7 +59,7 @@ type AccountForm
 
 type PluginsWithLicense
     = NoGlobalLicense
-    | PluginList LicenseGlobal (List Plugin)
+    | PluginList (List Plugin)
 
 
 type Msg

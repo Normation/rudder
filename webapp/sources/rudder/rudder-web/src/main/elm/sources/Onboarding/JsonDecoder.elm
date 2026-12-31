@@ -51,6 +51,6 @@ decodeGetPluginsWithLicense =
                         NoGlobalLicense
 
                     else
-                        PluginList l (List.map toPlugin plugins)
+                        PluginList (List.map toPlugin plugins)
         )
         decodeGetPluginsInfo

@@ -21,8 +21,8 @@ view model =
         NoLicense ->
             viewSkipLicenseConfiguration model.contextPath
 
-        Success _ plugins ->
-            viewSuccess model plugins
+        Success plugins ->
+            viewSuccess model.zone model.contextPath plugins
 
 
 viewWelcome : Html Msg
@@ -84,7 +84,7 @@ viewConfigureLicense accountForm =
             [ button
                 [ class "btn btn-success mb-2"
                 , onClick SubmitLicenseCredentials
-                , disabled (accountForm |> canSubmitAccountForm |> not)
+                , disabled (canSubmitAccountForm accountForm |> not)
                 ]
                 [ text "Configure license" ]
             , br [] []
@@ -120,14 +120,9 @@ viewSkipLicenseConfiguration ((ContextPath cp) as contextPath) =
         ]
 
 
-viewSuccess : Model -> List PluginWithLicense -> Html Msg
-viewSuccess { zone, contextPath } pluginList =
+viewSuccess : Zone -> ContextPath -> List PluginWithLicense -> Html Msg
+viewSuccess zone ((ContextPath cp) as contextPath) pluginList =
     let
-        cp =
-            case contextPath of
-                ContextPath path ->
-                    path
-
         pluginsTableUncategorized =
             let
                 pluginListElement p =
