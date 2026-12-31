@@ -53,20 +53,19 @@ import com.normation.rudder.ncf.yaml.YamlTechniqueSerializer
 import com.normation.rudder.repository.RoDirectiveRepository
 import com.normation.rudder.repository.xml.TechniqueRevisionRepository
 import com.normation.rudder.rest.{TechniqueApi as API, *}
-import com.normation.rudder.rest.lift.TechniqueApi.JsonDeletedTechniqueCategory
-import com.normation.rudder.rest.lift.TechniqueApi.JsonTechniqueCategory
-import com.normation.rudder.rest.lift.TechniqueApi.JsonTechniqueCategoryAction
-import com.normation.rudder.rest.lift.TechniqueApi.JsonTechniqueCategoryTree
-import com.normation.rudder.rest.lift.TechniqueApi.QueryFormat
+import com.normation.rudder.rest.RudderJsonResponse.ResponseSchema
+import com.normation.rudder.rest.lift.TechniqueApi.*
 import com.normation.rudder.rest.syntax.*
 import com.normation.rudder.tenants.ChangeContext
 import com.normation.utils.FileUtils
 import com.normation.utils.ParseVersion
 import com.normation.utils.StringUuidGenerator
 import com.normation.utils.Version
+import com.softwaremill.quicklens.*
 import net.liftweb.common.*
 import net.liftweb.http.LiftResponse
 import net.liftweb.http.Req
+import net.liftweb.http.provider.servlet.HTTPRequestServlet
 import scala.collection.SortedMap
 import zio.*
 import zio.json.ast.*
@@ -179,6 +178,8 @@ class TechniqueApi(
     uuidGen:                 StringUuidGenerator,
     userPropertyService:     UserPropertyService,
     resourceFileService:     ResourceFileService,
+    techniquePathSanitizer:  TechniquePathSanitizer,
+    maxResourceSize:         Long, // in bytes, for the content of a created resource
     configRepoPath:          String
 ) extends LiftApiModuleProvider[API] {
 
@@ -201,6 +202,8 @@ class TechniqueApi(
       case API.GetResources              => new GetResources[API.GetResources.type](newTechnique = false, schema = API.GetResources)
       case API.GetNewResources           =>
         new GetResources[API.GetNewResources.type](newTechnique = true, schema = API.GetNewResources)
+      case API.DeleteResource            => DeleteResource
+      case API.CreateResource            => CreateResource
       case API.DeleteTechnique           => DeleteTechnique
       case API.GetMethods                => GetMethods
       case API.UpdateMethods             => UpdateMethods
@@ -283,6 +286,147 @@ class TechniqueApi(
       } yield {
         "ok"
       }).toLiftResponseOne(params, schema, _ => Some(draftInfo._1))
+    }
+  }
+
+  case class ResourceInformation(
+      techniqueName:    TechniqueName,
+      techniqueVersion: TechniqueVersion,
+      resourceName:     ResourceName
+  ) derives JsonEncoder
+  object ResourceInformation {
+    def from(id: TechniqueResourceIdByName): ResourceInformation = {
+      ResourceInformation(techniqueName = id.techniqueId.name, techniqueVersion = id.techniqueId.version, resourceName = id.name)
+    }
+  }
+
+  object CreateResource extends LiftApiModule {
+
+    val schema: TwoParam = API.CreateResource
+
+    // The body is read in memory: its size, announced by the client (-1 when unknown), is checked before
+    private def checkContentLength(req: Req): IOResult[Unit] = {
+      val contentLength = req.request match {
+        case servlet: HTTPRequestServlet => servlet.req.getContentLengthLong
+        case _ => -1L
+      }
+      if (contentLength < 0) {
+        Inconsistency("The size of the resource must be given in the 'Content-Length' header").fail
+      } else if (contentLength > maxResourceSize) {
+        Inconsistency(s"The resource is too large: ${contentLength} bytes, the maximum is ${maxResourceSize} bytes").fail
+      } else ZIO.unit
+    }
+
+    override def process(
+        version:      ApiVersion,
+        path:         ApiPath,
+        resourceInfo: (String, String),
+        req:          Req,
+        params:       DefaultParams,
+        authzToken:   AuthzToken
+    ): LiftResponse = {
+      val cc                                = authzToken.qc.newCC()
+      val (techniqueName, techniqueVersion) = resourceInfo
+      import zio.json.*
+      val content                           = {
+        for {
+          rawResourceName <-
+            ZIO
+              .fromOption(req.param("resourceName").toOption)
+              .orElseFail(Unexpected("Missing 'resourceName' parameter"))
+              .map(ResourceName(_))
+          // the content of the resource is the raw body of the request
+          _               <- ZIO.unless(req.contentType.exists(_.toLowerCase.startsWith("application/octet-stream")))(
+                               Inconsistency(
+                                 s"The content of the resource must be sent as 'application/octet-stream', " +
+                                 s"not '${req.contentType.openOr("")}'"
+                               ).fail
+                             )
+          _               <- checkContentLength(req)
+          resourceContent <- req.body match {
+                               case eb: EmptyBox =>
+                                 Unexpected((eb ?~! "error when accessing request body").messageChain).fail
+                               case Full(bytes) if bytes.isEmpty =>
+                                 Inconsistency("The request body is empty: it must be the content of the resource").fail
+                               case Full(bytes)                  => bytes.succeed
+                             }
+          // technique and resource name come from the user: they are checked before any access to the file
+          resource        <- techniquePathSanitizer.resourceFile(techniqueName, techniqueVersion, rawResourceName)
+          // Write the resource on the file system and commit it
+          _               <- techniqueWriter.createResource(resource, resourceContent)(using cc)
+          // Update technique :
+          // - its resources, read again: the created one is in the new metadata
+          // - compile the technique to generate a new metadata with the created resource
+          // - commit
+          // - generate a ModifyEditorTechnique event log
+          // - update the technique lib
+          resources       <- resourceFileService.getResources(resource.technique)
+          _               <- techniqueWriter.writeTechniqueAndUpdateLib(resource.technique.copy(resources = resources))(using cc)
+          json            <- ResourceInformation.from(resource.id).toJsonAST.toIO
+        } yield {
+          (resource.id.name.value, Json.Obj(("resources", Json.Arr(Chunk(json)))))
+        }
+      }
+      content.toLiftResponseOneMap(
+        params,
+        ResponseSchema.fromSchema(schema),
+        {
+          case (resourceName, json) =>
+            (ResponseSchema.fromSchema(schema), json, Some(s"${techniqueName}/${techniqueVersion}/${resourceName}"))
+        }
+      )
+    }
+  }
+
+  object DeleteResource extends LiftApiModule {
+
+    val schema: TwoParam = API.DeleteResource
+
+    override def process(
+        version:      ApiVersion,
+        path:         ApiPath,
+        resourceInfo: (String, String),
+        req:          Req,
+        params:       DefaultParams,
+        authzToken:   AuthzToken
+    ): LiftResponse = {
+      val cc                                = authzToken.qc.newCC()
+      val (techniqueName, techniqueVersion) = resourceInfo
+      import zio.json.*
+      val content                           = {
+        for {
+          rawResourceName <-
+            ZIO
+              .fromOption(req.param("resourceName").toOption)
+              .orElseFail(Unexpected("Missing 'resourceName' parameter"))
+              .map(ResourceName(_))
+          // technique and resource name come from the user: they are checked before any access to the file
+          resource        <- techniquePathSanitizer.resourceFile(techniqueName, techniqueVersion, rawResourceName)
+          // Delete the resource on the file system
+          _               <- techniqueWriter.deleteResource(resource)(using cc)
+          // Update technique :
+          // - compile the technique to generate a new metadata without the deleted resource
+          // - commit
+          // - generate a ModifyEditorTechnique event log
+          // - update the technique lib
+          // The technique was read before the deletion: its resources still list the deleted one.
+          _               <- techniqueWriter.writeTechniqueAndUpdateLib(
+                               resource.technique.modify(_.resources).using(_.filterNot(_.path == resource.id.name.value))
+                             )(using cc)
+          json            <- ResourceInformation.from(resource.id).toJsonAST.toIO
+        } yield {
+          (resource.id.name.value, Json.Obj(("resources", Json.Arr(Chunk(json)))))
+        }
+      }
+      content.toLiftResponseOneMap(
+        params,
+        ResponseSchema.fromSchema(schema),
+        {
+          case (resourceName, json) =>
+            (ResponseSchema.fromSchema(schema), json, Some(s"${techniqueName}/${techniqueVersion}/${resourceName}"))
+        }
+      )
+
     }
   }
 
@@ -841,8 +985,8 @@ class TechniqueAPIService14(
   }
 
   def getTechniqueJson(editorTechnique: EditorTechnique): IOResult[Json] = {
-    import zio.json.*
     import com.normation.rudder.ncf.TechniqueCompilationIO.codecTechniqueCompilationOutput
+    import zio.json.*
 
     techniqueCompiler
       .getCompilationOutput(editorTechnique)
@@ -933,5 +1077,4 @@ class TechniqueAPIService14(
       json ++ parsingErrors
     }
   }
-
 }

@@ -1,0 +1,1 @@
+curl --header "X-API-Token: yourToken" --request PUT --header "Content-Type: application/octet-stream" --data-binary @plop.txt 'https://rudder.example.com/rudder/api/latest/techniques/plip/1.0/resources?resourceName=a/b/c/plop.txt'

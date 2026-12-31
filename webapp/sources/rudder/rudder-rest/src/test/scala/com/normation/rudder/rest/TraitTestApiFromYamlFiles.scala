@@ -93,6 +93,38 @@ final case class TestRequest(
     responseContent: String
 )
 
+/*
+ * A mock request built in one go from its method and URL.
+ * Lift's QueryParamPreservingMockHttpServletRequest only exposes a query string (i.e. query parameter) for GET requests, and setting
+ * one through `queryString_=` silently resets the method to GET. Real HTTP allows a query
+ * string on any method (e.g. `DELETE .../resources?resourceName=x`), so the query string is
+ * an immutable value given at construction, returned as is whatever the method.
+ */
+final class QueryParamPreservingMockHttpServletRequest private (
+    httpMethod:     String,
+    urlPath:        String,
+    rawQueryString: Option[String]
+) extends MockHttpServletRequest("http://localhost:8080") {
+  method = httpMethod
+  path = urlPath
+
+  override def queryString: String = rawQueryString.getOrElse(super.queryString)
+
+  // Lift's constructor calls this setter with `null` (no query in its base url); any other
+  // call would reset the method to GET, so fail loudly instead.
+  override def queryString_=(q: String): Unit = {
+    if (q != null) throw new UnsupportedOperationException("query string is immutable: give it to the constructor")
+  }
+}
+
+object QueryParamPreservingMockHttpServletRequest {
+  // split "path?query" on the first '?' only, as HTTP does
+  def apply(method: String, url: String): QueryParamPreservingMockHttpServletRequest = {
+    val (path, query) = url.span(_ != '?')
+    new QueryParamPreservingMockHttpServletRequest(method, path, Option.when(query.nonEmpty)(query.drop(1)))
+  }
+}
+
 object TraitTestApiFromYamlFiles {
 
   def buildLiftRules[A <: GenericLiftApiModuleProvider[? <: EndpointSchema]](
@@ -360,20 +392,16 @@ object TraitTestApiFromYamlFiles {
 
                 case (Full(test), i) =>
                   zio.test.test(s"[${i}] ${test.description}") {
-                    val mockReq = new MockHttpServletRequest("http://localhost:8080")
-                    mockReq.method = test.method
-                    val p       = test.url.split('?')
-                    mockReq.path = p.head // exists, split always returns at least one element
-                    mockReq.queryString = if (p.size > 1) p(1) else ""
+
+                    val mockReq = QueryParamPreservingMockHttpServletRequest(test.method, test.url)
                     mockReq.body = test.queryBody.getBytes(StandardCharsets.UTF_8)
                     mockReq.headers = test.headers.map { h =>
                       val parts = h.split(":")
                       (parts(0), List(parts.tail.mkString(":").trim))
                     }.toMap
-                    // query string may have already set some params
+                    // params from the yaml `params:` key (the query string is kept apart, see RudderMockHttpServletRequest)
                     mockReq.parameters = mockReq.parameters ++ test.params
                     mockReq.contentType = mockReq.headers.get("Content-Type").flatMap(_.headOption).getOrElse("text/plain")
-
                     restTest.execRequestResponseZioTest(mockReq) { response =>
                       (for {
                         clean           <- response.map(cleanResponse).toPureResult.left.map(_.fullMsg)

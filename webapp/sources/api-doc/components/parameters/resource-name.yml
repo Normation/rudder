@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: CC-BY-SA-2.0
+# SPDX-FileCopyrightText: 2013-2020 Normation SAS
+name: resourceName
+in: query
+description: Path of the resource file, relative to the technique's resources directory
+required: true
+schema:
+  type: string
+  example: "a/b/c/plop.txt"
