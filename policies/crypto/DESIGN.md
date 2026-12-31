@@ -5,8 +5,9 @@ Keys and certificates of the agent: reading, creating and repairing them. For th
 implementation: two implementations of the same check can disagree, and any disagreement
 can be used to bypass authentication.
 
-**Nothing uses this crate yet.** The agents still do all this with shell and PowerShell
-scripts calling `openssl` and `cf-key`.
+**Only `rudder agent crypto` uses this crate** (`policies/agent`), on Linux. `setup` calls
+`identity::ensure`, `info` displays what the files contain. Everything else, `rudder agent
+check` included, still uses shell and PowerShell scripts calling `openssl` and `cf-key`.
 
 ## Modules
 
@@ -39,7 +40,7 @@ from it:
   certificate path: it may be the only copy of another key pair.
 - **Files are matched by `PublicKeyHash`**, so a public key in another format for the right
   key is kept. Certificates are not renewed on expiry: under pinning, expiry is not a
-  control.
+  control. `CertificateInfo` has the validity dates for display only.
 - **Left to the caller:** backups (`agent-check` keeps the old certificate, and restores
   missing files from backups), and sending an inventory after `PrivateKeyOutcome::Created`.
 

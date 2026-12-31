@@ -65,8 +65,17 @@ to the 10.0 branches unless stated otherwise.
 
 [rudder] `policies/crypto` creates, checks and repairs the agent private key, public key
 and certificate listed above, with the algorithms, sizes and formats of the Linux agent.
-**No component uses it yet**: the tables above describe the agent scripts. It is stricter
-than they are:
+Only `rudder agent crypto` uses it (`[rudder] policies/agent`): the tables above describe
+the agent scripts.
+
+- `rudder agent crypto setup` creates and repairs these files. It changes nothing in
+  HTTPS + CA mode, like `agent check`. Unlike `agent check`, it does not restore a missing
+  file from the backups, and does not back up the certificate it replaces. It is not
+  supported on Windows.
+- `rudder agent crypto info` displays them and how the agent and its server authenticate
+  each other, for humans or as JSON (`--json`). It displays no secret.
+
+It is stricter than the agent scripts:
 
 - RSA keys below 2048 bits are refused;
 - encrypted private keys are refused: a separate operation removes the legacy constant

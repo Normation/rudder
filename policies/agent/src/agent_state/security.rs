@@ -6,6 +6,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use secrecy::SecretString;
+use serde::Serialize;
 use std::{fs, path::PathBuf};
 
 /// How the communication between the agent and its policy server is secured
@@ -17,7 +18,8 @@ pub struct SecuritySettings {
 }
 
 /// How policies reach the agent
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Transport {
     /// Policies are copied with the CFEngine protocol, everything else uses HTTPS
     HttpsAndCfengine,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2025 Normation SAS
+pub mod agent_crypto;
 pub mod agent_disable;
 pub mod agent_enable;
 pub mod agent_info;

@@ -54,6 +54,12 @@ pub enum AgentAction {
     #[command(disable_help_flag = true)]
     Check(legacy::LegacyArgs),
 
+    /// Manage the keys and certificates of the agent
+    Crypto {
+        #[command(subcommand)]
+        action: agent_crypto::CryptoAction,
+    },
+
     /// Show diff between current file and the one before agent modification
     #[command(disable_help_flag = true)]
     Diff(legacy::LegacyArgs),
@@ -177,6 +183,7 @@ pub fn run() -> Result<ExitCode> {
             }
         }
         Commands::Agent { action } => match action {
+            AgentAction::Crypto { action } => agent_crypto::run(&state, &action),
             AgentAction::Disable(x) => agent_disable::run(&state, &x),
             AgentAction::Enable(x) => agent_enable::run(&state, &x),
             AgentAction::Info(x) => agent_info::run(&state, &x),
