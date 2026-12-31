@@ -56,7 +56,6 @@ import com.normation.rudder.batch.AsyncWorkflowInfo
 import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.appconfig.RudderWebProperty
 import com.normation.rudder.domain.archives.RuleArchiveId
-import com.normation.rudder.domain.eventlog
 import com.normation.rudder.domain.nodes.NodeGroup
 import com.normation.rudder.domain.nodes.NodeGroupCategory
 import com.normation.rudder.domain.nodes.NodeGroupCategoryId
@@ -132,8 +131,6 @@ class MockSettings(wfservice: WorkflowLevelService, asyncWF: AsyncWorkflowInfo) 
 
     override def getPolicyServers(): IOResult[PolicyServers] = repo.get
 
-    override def savePolicyServers(policyServers: PolicyServers): IOResult[PolicyServers] = ???
-
     override def updatePolicyServers(
         commands: List[PolicyServersUpdateCommand],
         modId:    ModificationId,
@@ -146,11 +143,13 @@ class MockSettings(wfservice: WorkflowLevelService, asyncWF: AsyncWorkflowInfo) 
       } yield updated
     }
 
-    override def deleteRelaySystemObjects(policyServerId: NodeId): IOResult[Unit] = {
+    override def deleteRelaySystemObjects(
+        policyServerId: NodeId
+    )(implicit cc: ChangeContext): IOResult[Unit] = {
       updatePolicyServers(
         PolicyServersUpdateCommand.Delete(policyServerId) :: Nil,
-        ModificationId(s"clean-${policyServerId.value}"),
-        eventlog.RudderEventActor
+        cc.modId,
+        cc.actor
       ).unit
     }
   }

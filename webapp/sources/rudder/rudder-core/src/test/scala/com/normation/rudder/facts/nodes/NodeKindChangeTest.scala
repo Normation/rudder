@@ -42,6 +42,7 @@ import com.normation.inventory.domain.*
 import com.normation.inventory.ldap.core.FullInventoryRepositoryImpl
 import com.normation.rudder.domain.Constants
 import com.normation.rudder.domain.nodes.NodeKind
+import com.normation.rudder.domain.nodes.NodeState
 import com.normation.rudder.repository.ldap.ZioTReentrantLock
 import com.normation.rudder.tenants.*
 import com.normation.utils.StringUuidGeneratorImpl
@@ -72,15 +73,17 @@ class NodeKindChangeTest extends Specification {
     val steps:  Ref[List[String]]            = Ref.make(List.empty[String]).runNow
     val events: Queue[NodeFactChangeEventCC] = Queue.unbounded[NodeFactChangeEventCC].runNow
 
+    val zone:    TenantId              = TenantId("zoneA")
+    val tenants: InMemoryTenantService = InMemoryTenantService.make(List(zone)).runNow
+
     val repo: CoreNodeFactRepository = (for {
-      tenants <- InMemoryTenantService.make(Nil)
-      repo    <- CoreNodeFactRepository.make(
-                   mock.nodeFactStorage,
-                   NoopGetNodesBySoftwareName,
-                   tenants,
-                   new DefaultTenantCheckLogic(tenants),
-                   Chunk(CoreNodeFactChangeEventCallback("test", e => steps.update(_ :+ "event") *> events.offer(e).unit))
-                 )
+      repo <- CoreNodeFactRepository.make(
+                mock.nodeFactStorage,
+                NoopGetNodesBySoftwareName,
+                tenants,
+                new DefaultTenantCheckLogic(tenants),
+                Chunk(CoreNodeFactChangeEventCallback("test", e => steps.update(_ :+ "event") *> events.offer(e).unit))
+              )
     } yield repo).runNow
 
     def storedNode(): NodeFact = mock.nodeFactStorage.getAccepted(nodeId).notOptional("node must be in LDAP").runNow
@@ -192,12 +195,14 @@ class NodeKindChangeTest extends Specification {
       (rudder.steps.get.runNow must beEqualTo(List("relay:true", "event", "node:false", "event")))
     }
 
-    "do nothing when the node already has it" in {
+    "run the other changes and send the event when the node already has it, to complete a change that failed" in {
       val rudder = new Rudder
-      val change = rudder.repo.changeKind(nodeId, NodeKind.Node)(rudder.recordStep).runNow
+      rudder.repo.changeKind(nodeId, NodeKind.Node)(rudder.recordStep).runNow
+      val event  = rudder.waitForEvent().event
 
-      (change.event must beEqualTo(NodeFactChangeEvent.Noop(nodeId, SelectFacts.none))) and
-      (rudder.steps.get.runNow must beEqualTo(Nil))
+      // policy generation starts on that kind of event only
+      (event must beAnInstanceOf[NodeFactChangeEvent.Updated]) and
+      (rudder.steps.get.runNow must beEqualTo(List("node:false", "event")))
     }
 
     "keep the new kind, send the event and return the error when the other changes fail" in {
@@ -207,6 +212,26 @@ class NodeKindChangeTest extends Specification {
 
       (res.left.map(_.fullMsg) must beLeft(contain("groups failed"))) and
       (rudder.kinds() must beEqualTo((NodeKind.Relay, NodeKind.Relay)))
+    }
+
+    // it can write the node, but not the system objects that go with a kind
+    "be refused to an actor limited to the tenant of the node, before any change" in {
+      val rudder = new Rudder
+      val tag    = SecurityTag.ByTenants(Chunk(rudder.zone))
+      val actor  = cc.modify(_.accessGrant).setTo(TenantAccessGrant.ByTenants(Chunk(TenantAccess(rudder.zone))))
+      (rudder.tenants.setTenantEnabled(true) *> rudder.repo.setSecurityTag(nodeId, Some(tag))).runNow
+      rudder.steps.set(Nil).runNow
+
+      val saved = {
+        val updated = rudder.knownNode().modify(_.rudderSettings.state).setTo(NodeState.PreparingEOL)
+        rudder.repo.save(NodeFact.fromMinimal(updated))(using actor, attrs).either.runNow
+      }
+      val res   = rudder.repo.changeKind(nodeId, NodeKind.Relay)(rudder.recordStep)(using actor).either.runNow
+
+      (saved must beRight) and
+      (res.left.map(_.fullMsg) must beLeft(contain("only allowed to an administrator"))) and
+      (rudder.kinds() must beEqualTo((NodeKind.Node, NodeKind.Node))) and
+      (rudder.steps.get.runNow.filter(_.startsWith("relay")) must beEqualTo(Nil))
     }
 
     "be refused for a pending node" in {
