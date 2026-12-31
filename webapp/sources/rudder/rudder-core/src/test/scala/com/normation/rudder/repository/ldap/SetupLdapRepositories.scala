@@ -160,7 +160,7 @@ trait SetupLdapRepositories {
   lazy val ldapDiffMapper = new LDAPDiffMapper(ldapMapper, cmdbQueryParser)
 
   lazy val ldapFullInventoryRepository = new FullInventoryRepositoryImpl(inventoryDitService, inventoryMapper, rwLdap, 100)
-  lazy val softwareGet                 = new ReadOnlySoftwareDAOImpl(inventoryDitService, roLdap, inventoryMapper)
+  lazy val softwareGet                 = new ReadOnlySoftwareDAOImpl(inventoryDitService, roLdap, inventoryMapper, 50)
   lazy val softwareSave                = new NameAndVersionIdFinder("check_name_and_version", roLdap, inventoryMapper, acceptedDIT)
 
   lazy val lockNode = new ZioTReentrantLock("node-lock")

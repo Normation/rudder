@@ -679,6 +679,8 @@ object RudderParsedProperties {
     if (x <= 0) default else x
   }
 
+  val LDAP_SOFTWARE_BY_NODE_BATCH_SIZE: Int = positiveIntProp("ldap.softwareByNode.batch.size", 50)
+
   val RUDDER_DIRECTIVE_SCHEDULE_HORIZON_DAYS: Int = positiveIntProp("rudder.directive.schedule.event.horizon.days", 30)
   val RUDDER_DIRECTIVE_SCHEDULE_MIN_EVENTS:   Int = positiveIntProp("rudder.directive.schedule.event.min", 3)
   val RUDDER_DIRECTIVE_SCHEDULE_MAX_EVENTS:   Int = positiveIntProp("rudder.directive.schedule.event.max", 100)
@@ -4177,7 +4179,7 @@ object RudderConfigInit {
       }
 
       lazy val softwareInventoryDAO: ReadOnlySoftwareDAO =
-        new ReadOnlySoftwareDAOImpl(inventoryDitService, roLdap, inventoryMapper)
+        new ReadOnlySoftwareDAOImpl(inventoryDitService, roLdap, inventoryMapper, LDAP_SOFTWARE_BY_NODE_BATCH_SIZE)
 
       lazy val softwareInventoryRWDAO: WriteOnlySoftwareDAO = new WriteOnlySoftwareDAOImpl(
         acceptedNodesDitImpl,
