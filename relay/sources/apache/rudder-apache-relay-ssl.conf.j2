@@ -81,6 +81,9 @@ SSLCADNRequestFile     /var/rudder/lib/ssl/policy_server.pem
 #   -> final path is generated from the rule pattern
 RewriteEngine On
 
+# Only accept verified certificates.
+# Keep it first: an [OR] at the end of the included file below must not make it optional.
+RewriteCond "%{SSL:SSL_CLIENT_VERIFY}" "=SUCCESS"
 {% if cert_validation %}
 # Allow customization of the node certificate ACL depending on the used certificate.
 # If the file exist it must contain the rewrite cond to apply, after having optionally set the SSLUserName.
@@ -104,7 +107,7 @@ RewriteCond "%{SSL:SSL_CLIENT_S_DN_UID}=$1" "^(.+)=\1$"
 {% else %}
 RewriteCond "%{SSL:SSL_CLIENT_S_DN_UID}=$1" "^(.+)=\1$"
 {% endif %}
-RewriteRule /policies/([a-zA-Z0-9-_]+)/(.*) /var/rudder/share/$1/$2
+RewriteRule ^/policies/([a-zA-Z0-9-_]+)/(.*) /var/rudder/share/$1/$2
 
 # This is the basic configuration for sub-directories of /var/rudder/share
 <Directory /var/rudder/share>
