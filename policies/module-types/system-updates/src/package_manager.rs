@@ -21,11 +21,16 @@ use std::str::FromStr;
 
 #[cfg(any(feature = "apt", feature = "apt-compat"))]
 mod apt;
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+mod chocolatey;
 mod rpm;
 #[cfg(windows)]
 mod windows_update_agent;
 mod yum;
 mod zypper;
+#[cfg(windows)]
+use crate::package_manager::chocolatey::ChocolateyPackageManager;
 #[cfg(windows)]
 use crate::package_manager::windows_update_agent::WindowsUpdateAgent as WUAPackageManager;
 use crate::systemd::{systemd_reboot, systemd_restart_services};
@@ -192,6 +197,7 @@ pub enum PackageManager {
     Zypper,
     Rpm,
     WindowsUpdateAgent,
+    Chocolatey,
 }
 
 impl FromStr for PackageManager {
@@ -204,6 +210,7 @@ impl FromStr for PackageManager {
             "zypper" => PackageManager::Zypper,
             "rpm" => PackageManager::Rpm,
             "windows_update_agent" | "windows-update-agent" => PackageManager::WindowsUpdateAgent,
+            "chocolatey" => PackageManager::Chocolatey,
             _ => bail!("Unknown package manager: {}", s),
         })
     }
@@ -229,6 +236,16 @@ impl PackageManager {
                 #[cfg(target_os = "windows")]
                 {
                     Box::new(WUAPackageManager::new()?)
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    bail!("This module was not build with windows support")
+                }
+            }
+            PackageManager::Chocolatey => {
+                #[cfg(target_os = "windows")]
+                {
+                    Box::new(ChocolateyPackageManager::new()?)
                 }
                 #[cfg(not(target_os = "windows"))]
                 {
