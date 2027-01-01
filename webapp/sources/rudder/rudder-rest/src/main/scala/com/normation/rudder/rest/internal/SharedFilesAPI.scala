@@ -41,6 +41,7 @@ import better.files.*
 import cats.syntax.apply.*
 import com.normation.box.*
 import com.normation.errors.*
+import com.normation.rudder.ncf.EditorTechnique
 import com.normation.rudder.rest.OldInternalApiAuthz
 import com.normation.rudder.rest.RudderJsonRequest.*
 import com.normation.rudder.rest.RudderJsonResponse
@@ -121,6 +122,23 @@ class SharedFilesAPI(
     RudderJsonResponse.LiftJsonResponse(JStatusResponse(false, Some(message)), false, code)
   }
 
+  // `basePath` must only be created once the user is known to be authorized to write
+  private def withWriteAccessAndDirectory(basePath: File)(
+      resp: => LiftResponse
+  )(implicit action: String, prettify: Boolean): LiftResponse = {
+    OldInternalApiAuthz.withWriteConfig(userService.getCurrentUser) {
+      IOResult
+        .attempt(s"Error when creating directory '${basePath.name}'")(basePath.createDirectoryIfNotExists(createParents = true))
+        .either
+        .runNow match {
+        case Right(_)  => resp
+        case Left(err) =>
+          logger.error(err.fullMsg)
+          errorResponse("An error occurred while accessing directory")
+      }
+    }
+  }
+
   def requestDispatch(basePath: File): PartialFunction[Req, () => Box[LiftResponse]] = {
 
     case Get(Nil, req) => {
@@ -158,7 +176,7 @@ class SharedFilesAPI(
       given prettify: Boolean = false
       given action:   String  = "readFileResource"
 
-      OldInternalApiAuthz.withWriteConfig(userService.getCurrentUser) {
+      withWriteAccessAndDirectory(basePath) {
         // Accessing any of params, body and uploadedFiles on request may cause an Exception : Lift initializes
         // these as lazy val at the same time
         // ZIO introduced mapN since 2.1.7, we will likely want ZIO.attempt instead of cats in 8.3
@@ -301,43 +319,43 @@ class SharedFilesAPI(
     }
   }
 
+  // `techniquePath` is the path of a technique or draft in the configuration repository. Its elements come from the URL.
+  private def dispatchInResourcesDir(techniquePath: List[String], req: Req): () => Box[LiftResponse] = {
+    sanitizePath(File(configRepoPath), techniquePath :+ "resources").either.runNow match {
+      case Right(path)              => requestDispatch(path).apply(req)
+      case Left(err: SecurityError) =>
+        logger.error(err.fullMsg)
+        () => Full(errorResponse("Unauthorized access to technique resources", code = 403))
+      case Left(err)                =>
+        logger.error(err.fullMsg)
+        () => Full(errorResponse("An error occurred while accessing technique resources"))
+    }
+  }
+
   private def ncfRequestDispatch: PartialFunction[Req, () => Box[LiftResponse]] = {
     new PartialFunction[Req, () => Box[LiftResponse]] {
-      override def isDefinedAt(req: Req): Boolean = {
+      private val dispatch = requestDispatch(File(configRepoPath))
+
+      def isDefinedAt(req: Req): Boolean = {
         req.path.partPath match {
-          case "draft" :: techniqueId :: techniqueVersion :: _ =>
-            val path = File(s"${configRepoPath}/workspace/${techniqueId}/${techniqueVersion}/resources")
-            val pf   = requestDispatch(path)
-            pf.isDefinedAt(req.withNewPath(req.path.drop(3)))
-          case techniqueId :: techniqueVersion :: categories   =>
-            val path = File(
-              s"${configRepoPath}/techniques/${categories.mkString("/")}/${techniqueId}/${techniqueVersion}/resources"
-            )
-            val pf   = requestDispatch(path)
-            pf.isDefinedAt(req.withNewPath(req.path.drop(req.path.partPath.size)))
-          case _                                               =>
-            false
+          case "draft" :: _ :: _ :: _ => dispatch.isDefinedAt(req.withNewPath(req.path.drop(3)))
+          case _ :: _ :: _            => dispatch.isDefinedAt(req.withNewPath(req.path.drop(req.path.partPath.size)))
+          case _                      => false
         }
       }
 
       override def apply(req: Req): () => Box[LiftResponse] = {
         req.path.partPath match {
           case "draft" :: techniqueId :: techniqueVersion :: _ =>
-            val path = {
-              val base = File(configRepoPath)
-              checkSanitizedIsIn(base, base / "workspace" / techniqueId / techniqueVersion / "resources").runNow
-            }
-            path.createIfNotExists(asDirectory = true, createParents = true)
-            val pf   = requestDispatch(path)
-            pf.apply(req.withNewPath(req.path.drop(3)))
+            dispatchInResourcesDir(
+              List("workspace", techniqueId, techniqueVersion),
+              req.withNewPath(req.path.drop(3))
+            )
           case techniqueId :: techniqueVersion :: categories   =>
-            val path = sanitizePath(
-              File(configRepoPath),
-              ("techniques" :: categories) :+ techniqueId :+ techniqueVersion :+ "resources"
-            ).runNow
-            path.createIfNotExists(true, true)
-            val pf   = requestDispatch(path)
-            pf.apply(req.withNewPath(req.path.drop(req.path.partPath.size)))
+            dispatchInResourcesDir(
+              "techniques" :: EditorTechnique.categoryElements(categories.mkString("/")) ::: List(techniqueId, techniqueVersion),
+              req.withNewPath(req.path.drop(req.path.partPath.size))
+            )
           case _                                               =>
             (() => Failure("invalid request on shared file api"))
         }

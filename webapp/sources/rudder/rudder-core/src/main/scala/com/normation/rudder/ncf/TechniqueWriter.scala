@@ -183,9 +183,9 @@ class TechniqueWriterImpl(
   }
 
   override def writeTechniqueFiles(technique: TechniqueVersionFiles)(implicit cc: ChangeContext): IOResult[Unit] = {
-    val name = technique.id.serialize
+    val name = technique.id.serialize.split("/").toList
     for {
-      dir  <- FileUtils.sanitizePath(File(baseConfigRepoPath) / "techniques", (technique.category :+ name).toList)
+      dir  <- FileUtils.sanitizePath(File(baseConfigRepoPath) / "techniques", technique.category.toList ::: name)
       diff <- TechniqueWriterImpl.buildDiff(technique, dir)
       _    <- TechniqueWriterLoggerPure.trace(
                 s"Deleting technique files for technique '${name}': ${diff.collect {

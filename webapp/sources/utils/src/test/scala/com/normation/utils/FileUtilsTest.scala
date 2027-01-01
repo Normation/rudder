@@ -87,9 +87,9 @@ class FileUtilsTest extends Specification {
   }
 
   "sanitize a split path" >> {
-    val tail = "/dir" :: ".." :: "file2" :: Nil
+    val tail = "folder1" :: "new..dir" :: "file" :: Nil
     val res  = ZioRuntime.unsafeRun(sanitizePath(tmp, tail).either)
-    res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString() + "/file2"))
+    res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString() + "/folder1/new..dir/file"))
   }
 
   "sanitize non-existing valid path" >> {
@@ -104,10 +104,15 @@ class FileUtilsTest extends Specification {
     (res must beLeft(beAnInstanceOf[SecurityError])) and (res must beLeft(OutsideBaseDir(None, root)))
   }
 
-  "sanitize also prevents a split path" >> {
-    val tail = ".." :: ".." :: ".." :: Nil
-    val res  = ZioRuntime.unsafeRun(sanitizePath(tmp, tail).either)
-    (res must beLeft(beAnInstanceOf[SecurityError])) and (res must beLeft(OutsideBaseDir(None, root)))
+  "sanitize a split path rejects an element which is not one name, even when the path stays in the jail dir" >> {
+    List("", ".", "..", "../file2", "a/b", "/a", "a/", "a\\b", "a\u0000")
+      .map(e => ZioRuntime.unsafeRun(sanitizePath(tmp, List("folder1", e)).either) must beLeft(beEqualTo(InvalidPathElement(e))))
+      .reduce(_ and _)
+  }
+
+  "sanitize a split path does not follow symlinks out of the jail dir" >> {
+    val res = ZioRuntime.unsafeRun(sanitizePath(tmp, List("linkToEtc", "passwd_new")).either)
+    res must beLeft(OutsideBaseDir(Some("passwd_new"), root / "etc" / "passwd_new"))
   }
 
   "sanitize does not follow symlinks in the target" >> {
