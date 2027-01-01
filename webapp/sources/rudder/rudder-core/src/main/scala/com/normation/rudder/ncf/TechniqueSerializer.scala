@@ -89,7 +89,8 @@ class TechniqueSerializer(parameterTypeService: ParameterTypeService) {
   implicit val decoderResourceFileState:  JsonDecoder[ResourceFileState]           =
     JsonDecoder[String].mapOrFail(ResourceFileState.parse(_).left.map(_.msg))
   implicit val decoderResourceFile:       JsonDecoder[ResourceFile]                = DeriveJsonDecoder.gen
-  implicit val decoderTechnique:          JsonDecoder[EditorTechnique]             = DeriveJsonDecoder.gen
+  implicit val decoderTechnique:          JsonDecoder[EditorTechnique]             =
+    DeriveJsonDecoder.gen[EditorTechnique].mapOrFail(t => EditorTechnique.checkPathSafety(t).left.map(_.msg).map(_ => t))
 
   def serializeTechniqueMetadata(technique: ncf.EditorTechnique): String = {
     technique.toJson
