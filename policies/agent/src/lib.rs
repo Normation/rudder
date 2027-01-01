@@ -138,6 +138,12 @@ pub enum AgentAction {
     /// Get the agent version
     #[command(disable_help_flag = true)]
     Version(OutputArgs),
+
+    /// List modified files
+    Modified(agent_modified::ModifiedArgs),
+
+    /// Restore a file as it was before Rudder modification
+    Restore(agent_restore::RestoreArgs),
 }
 
 // List of actions that require the agent to be enabled
@@ -214,6 +220,8 @@ pub fn run() -> Result<ExitCode> {
             AgentAction::UnsetForceAudit(args) => agent_unset_force_audit::run(&state, &args),
             AgentAction::Update(args) => legacy::run_agent(&state.paths.legacy_cli, "update", args),
             AgentAction::Version(args) => agent_version::run(&state, &args),
+            AgentAction::Modified(x) => agent_modified::run(&state, &x),
+            AgentAction::Restore(x) => agent_restore::run(&state, &x),
         },
         Commands::Legacy(args) => legacy::run(&state.paths.legacy_cli, &args),
     }
