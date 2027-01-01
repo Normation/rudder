@@ -136,7 +136,6 @@ import com.normation.rudder.tenants.*
 import com.normation.rudder.users.*
 import com.normation.rudder.web.StaticResourceRewrite
 import com.normation.rudder.web.components.administration.PolicyBackup
-import com.normation.rudder.web.components.administration.RudderCompanyAccount
 import com.normation.rudder.web.model.*
 import com.normation.rudder.web.services.*
 import com.normation.templates.FastparsePolicyTemplateService
@@ -4091,7 +4090,6 @@ object RudderConfigInit {
 
     ////////////////////// Snippet plugins & extension register //////////////////////
     lazy val snippetExtensionRegister: SnippetExtensionRegister = new SnippetExtensionRegisterImpl()
-    snippetExtensionRegister.register(new RudderCompanyAccount())
     snippetExtensionRegister.register(new PolicyBackup())
 
     lazy val cachedNodeConfigurationService: CachedNodeConfigurationService = {

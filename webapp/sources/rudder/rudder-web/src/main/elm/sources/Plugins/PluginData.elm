@@ -112,8 +112,9 @@ type PluginStatus
 
 type alias LicenseInfo =
     { licensee : String
-    , allowedNodesNumber : Int
-    , supportedVersions : String
+    , maxNodes : Maybe Int
+    , minVersion : String
+    , maxVersion : String
     , startDate : Posix
     , endDate : Posix
     }

@@ -1,55 +1,74 @@
 module Onboarding.DataTypes exposing (..)
 
-import Http exposing (Error)
-import List exposing (..)
-
-
-type Section
-    = Welcome
-    | Account SectionState AccountSettings {- | Metrics SectionState MetricsState -}
-    | GettingStarted SectionState
-
-
-type SectionState
-    = Default
-    | Visited
-    | Completed
-    | Warning
-
-
-type MetricsState
-    = NotDefined
-
-
-
-{- | NoMetrics
-   | Minimal
-   | Complete
--}
-
-
-type alias AccountSettings =
-    { username : Maybe String --- username == License ID
-    , password : Maybe String
-    }
+import Http
+import Plugins.PluginData exposing (LicenseGlobal, Plugin, PluginLicense, PluginMetadata)
+import Time exposing (Zone)
 
 
 type alias Model =
-    { contextPath : String
-    , sections : List Section
-    , activeSection : Int
-    , animation : Bool
-    , saveAccountFlag : Bool
-    , saveMetricsFlag : Bool
+    { contextPath : ContextPath
+    , currentTab : Tab
+    , zone : Zone
     }
 
 
+type ContextPath
+    = ContextPath String
+
+
+canSubmitAccountForm : AccountForm -> Bool
+canSubmitAccountForm accountForm =
+    case accountForm of
+        AccountFormValid _ ->
+            True
+
+        _ ->
+            False
+
+
+type LicenseInfo
+    = PluginLicense PluginLicense
+    | NearExpiration String
+
+
+type alias PluginWithLicense =
+    { plugin : Plugin
+    , licenseInfo : LicenseInfo
+    }
+
+
+type Tab
+    = Welcome
+    | ConfigureLicense AccountForm
+    | NoLicense
+    | Success (List PluginWithLicense)
+
+
+type alias AccountSettings =
+    { username : String --- username == License ID
+    , password : String
+    }
+
+
+type AccountForm
+    = AccountFormEmpty -- init
+    | AccountFormInvalid AccountSettings -- either field is blank
+    | AccountFormValid AccountSettings -- ready to be submitted
+    | AccountFormSaving AccountSettings -- submitting
+
+
+type PluginsWithLicense
+    = NoGlobalLicense
+    | PluginList (List Plugin)
+
+
 type Msg
-    = ChangeActiveSection Int
-    | GoToLast
-    | UpdateSection Int Section
-    | GetAccountSettings (Result Error AccountSettings) {- | GetMetricsSettings  (Result Error MetricsState   ) -}
-    | PostAccountSettings (Result Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
-    | SetupDone (Result Error Bool)
-    | SaveAction
-    | Redirect
+    = ApiCall (Cmd Msg)
+    | SkipLicenseConfiguration
+    | SetupDoneNoLicense (Result Http.Error Bool)
+    | ChooseOnlineConfiguration
+    | UpdateAccountSettingsLicenseId String
+    | UpdateAccountSettingsPassword String
+    | SubmitLicenseCredentials
+    | PostAccountSettings (Result Http.Error AccountSettings)
+    | GetPlugins (Result Http.Error PluginsWithLicense)

@@ -1,9 +1,11 @@
-module Onboarding.JsonDecoder exposing (..)
+module Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetPluginsWithLicense, decodeSetupDone)
 
-import Json.Decode as D exposing (Decoder, andThen, at, fail, string, succeed)
+import Json.Decode exposing (Decoder, andThen, at, bool, fail, int, list, map, maybe, string, succeed)
+import Json.Decode.Extra exposing (datetime)
 import Json.Decode.Pipeline exposing (optional, required)
-import Onboarding.DataTypes exposing (..)
-import String exposing (toLower)
+import Onboarding.DataTypes exposing (AccountSettings, PluginsWithLicense(..))
+import Plugins.JsonDecoder exposing (decodeGetPluginsInfo)
+import Plugins.PluginData exposing (DateCount, LicenseGlobal, LicenseInfo, PluginInfo, PluginInfoError, PluginMetadata, PluginStatus(..), PluginType(..), PluginsInfo, toPlugin)
 
 
 decodeGetAccountSettings : Decoder AccountSettings
@@ -13,40 +15,42 @@ decodeGetAccountSettings =
 
 decodeAccountSettings : Decoder AccountSettings
 decodeAccountSettings =
-    D.succeed AccountSettings
-        |> optional "username" (D.map Just string) Nothing
-        |> optional "password" (D.map Just string) Nothing
-
-
-decodeGetMetricsSettings : Decoder MetricsState
-decodeGetMetricsSettings =
-    at [ "data" ] decodeMetricsSettings
+    succeed AccountSettings
+        |> optional "username" string ""
+        |> optional "password" string ""
 
 
 decodeSetupDone : Decoder Bool
 decodeSetupDone =
-    at [ "data", "settings", "rudder_setup_done" ] D.bool
+    at [ "data", "settings", "rudder_setup_done" ] bool
 
 
-decodeMetricsSettings : Decoder MetricsState
-decodeMetricsSettings =
-    at [ "settings" ]
-        (at [ "send_metrics" ] D.string
-            |> D.andThen
-                (\str ->
-                    case str of
-                        _ ->
-                            D.succeed NotDefined
-                 {- "not_defined" ->
-                      D.succeed NotDefined
-                    "no" ->
-                      D.succeed NoMetrics
-                    "minimal" ->
-                      D.succeed Minimal
-                    "complete" ->
-                      D.succeed Complete
-                    incorrectValue ->
-                      D.fail <| "Incorrect value: " ++ incorrectValue
-                 -}
-                )
+
+-- GET /pluginsinternal
+
+
+noGlobalLicense : LicenseGlobal
+noGlobalLicense =
+    { licensees = Nothing
+    , startDate = Nothing
+    , endDates = Nothing
+    , maxNodes = Nothing
+    }
+
+
+decodeGetPluginsWithLicense : Decoder PluginsWithLicense
+decodeGetPluginsWithLicense =
+    map
+        (\{ license, plugins } ->
+            case license of
+                Nothing ->
+                    NoGlobalLicense
+
+                Just l ->
+                    if l == noGlobalLicense then
+                        NoGlobalLicense
+
+                    else
+                        PluginList (List.map toPlugin plugins)
         )
+        decodeGetPluginsInfo

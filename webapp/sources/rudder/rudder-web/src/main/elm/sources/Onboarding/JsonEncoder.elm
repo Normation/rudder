@@ -1,8 +1,8 @@
-module Onboarding.JsonEncoder exposing (..)
+module Onboarding.JsonEncoder exposing (encodeAccountSettings)
 
 import Json.Encode exposing (Value, object, string)
 import Json.Encode.Extra exposing (maybe)
-import Onboarding.DataTypes exposing (AccountSettings, MetricsState(..))
+import Onboarding.DataTypes exposing (AccountSettings)
 
 
 encodeAccountSettings : AccountSettings -> Value
@@ -10,26 +10,8 @@ encodeAccountSettings accountSettings =
     let
         data =
             object
-                [ ( "username", maybe string accountSettings.username )
-                , ( "password", maybe string accountSettings.password )
+                [ ( "username", string accountSettings.username )
+                , ( "password", string accountSettings.password )
                 ]
     in
     data
-
-
-encodeMetricsSettings : MetricsState -> Value
-encodeMetricsSettings metrics =
-    let
-        metricsValue =
-            case metrics of
-                NotDefined ->
-                    "not_defined"
-
-        {- NoMetrics  -> "no"
-           Minimal    -> "minimal"
-           Complete   -> "complete"
-        -}
-    in
-    object
-        [ ( "value", string metricsValue )
-        ]
