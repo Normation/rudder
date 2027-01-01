@@ -45,7 +45,9 @@ import com.normation.rudder.facts.nodes.NodeFactRepository
 import com.normation.rudder.repository.RoNodeGroupRepository
 import com.normation.rudder.repository.RoParameterRepository
 import com.normation.rudder.tenants.QueryContext
+import com.normation.zio.*
 import com.typesafe.config.ConfigRenderOptions
+import zio.Semaphore
 
 /*
  * This file contains a cache/in-memory repository for inherited node properties, ie the result
@@ -55,7 +57,8 @@ import com.typesafe.config.ConfigRenderOptions
 trait NodePropertiesService {
 
   /*
-   * Update all property hierarchy
+   * Update all property hierarchy.
+   * When it returns, the repository holds a result computed from data at least as recent as at the time of the call.
    */
   def updateAll(): IOResult[Unit]
 
@@ -67,7 +70,11 @@ class NodePropertiesServiceImpl(
     nodeFactRepository:    NodeFactRepository,
     propertiesRepository:  PropertiesRepository
 ) extends NodePropertiesService {
-  override def updateAll(): IOResult[Unit] = {
+  // An update reads everything, then replaces the whole content of the repository. So updates run one at a time, otherwise
+  // one that read older data could finish last and overwrite a more recent result.
+  private val updateLock: Semaphore = Semaphore.make(1).runNow
+
+  override def updateAll(): IOResult[Unit] = updateLock.withPermit {
     for {
       params      <- globalPropsRepo.getAllGlobalParameters().map(_.map(x => (x.name, x)).toMap)
       groups      <- roNodeGroupRepository.getFullGroupLibrary()(using QueryContext.systemQC)
