@@ -74,6 +74,10 @@ trait TechniqueWriter {
       deleteDirective:  Boolean
   )(implicit cc: ChangeContext): IOResult[Unit]
 
+  def deleteResource(
+      resource: SanitizedTechniqueResource
+  )(implicit cc: ChangeContext): IOResult[Unit]
+
   def writeTechniqueAndUpdateLib(
       technique: EditorTechnique
   )(implicit cc: ChangeContext): IOResult[EditorTechnique]
@@ -97,6 +101,7 @@ class TechniqueWriterImpl(
     archiver:                 TechniqueArchiver,
     techLibUpdate:            UpdateTechniqueLibrary,
     deleteService:            DeleteEditorTechnique,
+    deleteResourceService:    DeleteTechniqueResource,
     compiler:                 TechniqueCompiler,
     compilationStatusService: TechniqueCompilationSyncService,
     techniqueReader:          EditorTechniqueReader,
@@ -112,7 +117,13 @@ class TechniqueWriterImpl(
     deleteService.deleteTechnique(techniqueName, techniqueVersion, deleteDirective)
   }
 
-  def writeTechniqueAndUpdateLib(
+  override def deleteResource(
+      resource: SanitizedTechniqueResource
+  )(implicit cc: ChangeContext): IOResult[Unit] = {
+    deleteResourceService.deleteResource(resource)
+  }
+
+  override def writeTechniqueAndUpdateLib(
       technique: EditorTechnique
   )(implicit cc: ChangeContext): IOResult[EditorTechnique] = {
     for {
