@@ -65,11 +65,7 @@ class EditorTechniqueSerialisationTest extends Specification with JsonSpecMatche
       else Nil.succeed
     }
 
-    override def getResourcesFromDir(
-        resourcesPath:    String,
-        techniqueName:    String,
-        techniqueVersion: String
-    ): IOResult[List[ResourceFile]] = ???
+    override def getDraftResources(draftId: String, version: String): IOResult[List[ResourceFile]] = ???
 
     override def cloneResourcesFromTechnique(
         draftId:          String,

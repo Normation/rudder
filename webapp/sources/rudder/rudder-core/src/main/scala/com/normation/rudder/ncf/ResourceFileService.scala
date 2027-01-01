@@ -38,26 +38,17 @@
 package com.normation.rudder.ncf
 
 import better.files.File
-import com.normation.errors
 import com.normation.errors.IOResult
 import com.normation.rudder.git.GitFindUtils
 import com.normation.rudder.git.GitRepositoryProvider
-import zio.ZIO
 
 /* Provide a Service to handle resource files of a Technique
  * And implementation based on file system and git is provided here
  */
 
-object ResourceFileService {
-  object Paths {
-    val TECHNIQUEDIR = "techniques"
-    val RESOURCESDIR = "resources"
-    val WORKSPACEDIR = "workspace"
-  }
-}
-trait ResourceFileService  {
-  def getResources(technique:            EditorTechnique): IOResult[List[ResourceFile]]
-  def getResourcesFromDir(resourcesPath: String, techniqueName: String, techniqueVersion: String): IOResult[List[ResourceFile]]
+trait ResourceFileService {
+  def getResources(technique:    EditorTechnique): IOResult[List[ResourceFile]]
+  def getDraftResources(draftId: String, version: String): IOResult[List[ResourceFile]]
   def cloneResourcesFromTechnique(
       draftId:          String,
       techniqueId:      String,
@@ -66,26 +57,27 @@ trait ResourceFileService  {
   ): IOResult[Unit]
 }
 class GitResourceFileService(gitReposProvider: GitRepositoryProvider) extends ResourceFileService {
-  import ResourceFileService.Paths.*
-  def getResources(technique: EditorTechnique): ZIO[Any, errors.RudderError, List[ResourceFile]] = {
-    getResourcesFromDir(
-      s"${TECHNIQUEDIR}/${technique.category}/${technique.id.value}/${technique.version.value}/${RESOURCESDIR}",
-      technique.id.value,
-      technique.version.value
-    )
+  private val paths = new EditorTechniquePaths(gitReposProvider.rootDirectory)
 
+  override def getResources(technique: EditorTechnique): IOResult[List[ResourceFile]] = {
+    paths.technique(technique).flatMap(getResourcesFromDir(_, technique.id.value, technique.version.value))
   }
 
-  def getResourcesFromDir(
-      resourcesPath:    String,
+  override def getDraftResources(draftId: String, version: String): IOResult[List[ResourceFile]] = {
+    paths.draft(draftId, version).flatMap(getResourcesFromDir(_, draftId, version))
+  }
+
+  private def getResourcesFromDir(
+      techniqueDir:     File,
       techniqueName:    String,
       techniqueVersion: String
-  ): ZIO[Any, errors.RudderError, List[ResourceFile]] = {
+  ): IOResult[List[ResourceFile]] = {
+    val resourceDir = techniqueDir / EditorTechniquePaths.resources
 
     def getAllFiles(file: File): List[String] = {
       if (file.exists) {
         if (file.isRegularFile) {
-          (gitReposProvider.rootDirectory / resourcesPath).relativize(file).toString :: Nil
+          resourceDir.relativize(file).toString :: Nil
         } else {
           file.children.toList.flatMap(getAllFiles)
         }
@@ -105,16 +97,18 @@ class GitResourceFileService(gitReposProvider: GitRepositoryProvider) extends Re
       else Some(ResourceFile(relativePath, state))
     }
     for {
-
-      status     <- GitFindUtils
-                      .getStatus(gitReposProvider.git, List(resourcesPath))
-                      .chainError(
-                        s"Error when getting status of resource files of technique ${techniqueName}/${techniqueVersion}"
-                      )
-      resourceDir = File(gitReposProvider.db.getDirectory.getParent, resourcesPath)
-      allFiles   <- IOResult.attempt(s"Error when getting all resource files of technique ${techniqueName}/${techniqueVersion} ") {
-                      getAllFiles(resourceDir)
-                    }
+      // `techniqueDir` has its symlinks resolved, so the root must have them resolved too
+      resourcesPath <- IOResult.attempt(s"Error when resolving path '${resourceDir}'") {
+                         gitReposProvider.rootDirectory.path.toRealPath().relativize(resourceDir.path).toString
+                       }
+      status        <- GitFindUtils
+                         .getStatus(gitReposProvider.git, List(resourcesPath))
+                         .chainError(
+                           s"Error when getting status of resource files of technique ${techniqueName}/${techniqueVersion}"
+                         )
+      allFiles      <- IOResult.attempt(s"Error when getting all resource files of technique ${techniqueName}/${techniqueVersion} ") {
+                         getAllFiles(resourceDir)
+                       }
     } yield {
 
       val toResourceFixed = toResource(resourcesPath)
@@ -143,23 +137,20 @@ class GitResourceFileService(gitReposProvider: GitRepositoryProvider) extends Re
       category:         String
   ): IOResult[Unit] = {
 
-    IOResult.attempt(
-      s"An error occurred while copying resources of technique ${techniqueId}/${techniqueVersion} to a new draft technique ${draftId}"
-    ) {
-      val resourceDir = gitReposProvider.rootDirectory / TECHNIQUEDIR / category / techniqueId / techniqueVersion / RESOURCESDIR
-      val workspace   = gitReposProvider.rootDirectory / WORKSPACEDIR / draftId / techniqueVersion
-      if (resourceDir.exists) {
-        workspace.createDirectoryIfNotExists(true)
-        resourceDir.copyToDirectory(workspace)
-      } else {
-        // Maybe we are cloning resources of a draft
-        val resourceDraftDir = gitReposProvider.rootDirectory / WORKSPACEDIR / techniqueId / techniqueVersion / RESOURCESDIR
-        if (resourceDraftDir.exists) {
-          workspace.createDirectoryIfNotExists(true)
-          resourceDraftDir.copyToDirectory(workspace)
+    for {
+      techniqueDir <- paths.technique(category, techniqueId, techniqueVersion)
+      // the source can also be a draft
+      sourceDraft  <- paths.draft(techniqueId, techniqueVersion)
+      target       <- paths.draft(draftId, techniqueVersion)
+      _            <-
+        IOResult.attempt(
+          s"An error occurred while copying resources of technique ${techniqueId}/${techniqueVersion} to a new draft technique ${draftId}"
+        ) {
+          List(techniqueDir, sourceDraft).map(_ / EditorTechniquePaths.resources).find(_.exists).foreach { source =>
+            target.createDirectoryIfNotExists(createParents = true)
+            source.copyToDirectory(target)
+          }
         }
-      }
-    }
-
+    } yield ()
   }
 }

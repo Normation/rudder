@@ -52,7 +52,6 @@ import com.normation.rudder.repository.EventLogRepository
 import com.normation.rudder.repository.xml.TechniqueArchiver
 import com.normation.rudder.repository.xml.TechniqueFiles
 import com.normation.rudder.tenants.ChangeContext
-import com.normation.utils.FileUtils
 import com.normation.zio.currentTimeMillis
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
@@ -231,7 +230,7 @@ object TechniqueWriterImpl {
     val res          = Paths.get(metadataPath.head, metadataPath.tail*).toString
 
     for {
-      path    <- FileUtils.sanitizePath(File(basePath), metadataPath.toList)
+      path    <- new EditorTechniquePaths(File(basePath)).technique(technique).map(_ / TechniqueFiles.yaml)
       content <- technique.toYaml().toIO
       _       <- IOResult.attempt(s"An error occurred while creating yaml file for Technique '${technique.name}'") {
                    given Charset = StandardCharsets.UTF_8

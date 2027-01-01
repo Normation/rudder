@@ -61,6 +61,13 @@ object FileUtils {
       override def msg: String = s"Unauthorized access to file ${filename.getOrElse("without name")} (real path: ${realPath})"
     }
 
+    /**
+      * A value used as the name of one file or directory is not one: it is empty, it is `.` or `..`, or it contains a separator.
+      */
+    case class InvalidPathElement(value: String) extends FileError with SecurityError {
+      override def msg: String = s"'${value}' is not a valid file or directory name"
+    }
+
   }
 
   import FileError.*
@@ -98,13 +105,12 @@ object FileUtils {
   def checkSanitizedIsIn(baseFolder: File, file: File): IOResult[File] = {
     // We also want to resolve symlinks before checking, let's resort to Java's `toRealPath`
     for {
-      baseExists   <- IOResult.attempt(baseFolder.exists())
-      realBasePath  = if (baseExists) File(baseFolder.path.toRealPath()) else baseFolder
+      realBasePath <- IOResult.attempt(resolveDeepestExisting(baseFolder))
       // resolve symlinks even when the target does not exist yet, so a symlinked ancestor cannot
       // escape the jail on the create/write path (see `resolveDeepestExisting`).
       realFilePath <- IOResult.attempt(resolveDeepestExisting(file))
-      // `false` means we allow access to the base directory itself
-      withinBase   <- IOResult.attempt(realBasePath.contains(realFilePath, strict = false))
+      // element-wise comparison, which allows the base directory itself. `File#contains` is false when the base does not exist yet
+      withinBase    = realFilePath.path.startsWith(realBasePath.path)
       _            <- ZIO.when(!withinBase)(OutsideBaseDir(file.nameOption, realFilePath).fail)
     } yield {
       realFilePath
@@ -135,5 +141,18 @@ object FileUtils {
 
     val filePath = recPath(baseFolder, path)
     checkSanitizedIsIn(baseFolder, filePath)
+  }
+
+  /**
+   * Same as `sanitizePath`, and each element must be the name of one file or directory.
+   * `sanitizePath(base, List("a", "../b"))` is `base/b`: it is in `base`, but it is not a child of `a`.
+   */
+  def sanitizeElements(baseFolder: File, elements: List[String]): IOResult[File] = {
+    ZIO.foreachDiscard(elements)(e => InvalidPathElement(e).fail.unless(isPathElement(e))) *>
+    sanitizePath(baseFolder, elements)
+  }
+
+  private def isPathElement(s: String): Boolean = {
+    s.nonEmpty && s != "." && s != ".." && !s.exists(c => c == '/' || c == '\u0000')
   }
 }

@@ -41,6 +41,8 @@ import better.files.*
 import cats.syntax.apply.*
 import com.normation.box.*
 import com.normation.errors.*
+import com.normation.rudder.domain.logger.ApplicationLoggerPure
+import com.normation.rudder.ncf.EditorTechniquePaths
 import com.normation.rudder.rest.OldInternalApiAuthz
 import com.normation.rudder.users.UserService
 import com.normation.utils.DateFormaterService.toJodaDateTime
@@ -476,48 +478,44 @@ class SharedFilesAPI(
     }
   }
 
-  def ncfRequestDispatch: PartialFunction[Req, () => Box[LiftResponse]] = {
-    new PartialFunction[Req, () => Box[LiftResponse]] {
-      def isDefinedAt(req: Req): Boolean                 = {
-        req.path.partPath match {
-          case "draft" :: techniqueId :: techniqueVersion :: _ =>
-            val path = File(s"${configRepoPath}/workspace/${techniqueId}/${techniqueVersion}/resources")
-            val pf   = requestDispatch(path)
-            pf.isDefinedAt(req.withNewPath(req.path.drop(3)))
-          case techniqueId :: techniqueVersion :: categories   =>
-            val path = File(
-              s"${configRepoPath}/techniques/${categories.mkString("/")}/${techniqueId}/${techniqueVersion}/resources"
-            )
-            val pf   = requestDispatch(path)
-            pf.isDefinedAt(req.withNewPath(req.path.drop(req.path.partPath.size)))
-          case _                                               =>
-            false
-        }
-      }
-      def apply(req: Req):       () => Box[LiftResponse] = {
-        req.path.partPath match {
-          case "draft" :: techniqueId :: techniqueVersion :: _ =>
-            val path = {
-              val base = File(configRepoPath)
-              checkSanitizedIsIn(base, base / "workspace" / techniqueId / techniqueVersion / "resources").runNow
-            }
-            path.createIfNotExists(asDirectory = true, createParents = true)
-            val pf   = requestDispatch(path)
-            pf.apply(req.withNewPath(req.path.drop(3)))
-          case techniqueId :: techniqueVersion :: categories   =>
-            val path = sanitizePath(
-              File(configRepoPath),
-              ("techniques" :: categories) :+ techniqueId :+ techniqueVersion :+ "resources"
-            ).runNow
-            path.createIfNotExists(true, true)
-            val pf   = requestDispatch(path)
-            pf.apply(req.withNewPath(req.path.drop(req.path.partPath.size)))
-          case _                                               =>
-            (() => Failure("invalid request on shared file api"))
-        }
-      }
-    }
+  private val techniquePaths = new EditorTechniquePaths(File(configRepoPath))
 
+  // The directory which contains the resources designated by the URL, and the request relative to it
+  private def resourcesRequest(req: Req): Option[(IOResult[File], Req)] = {
+    req.path.partPath match {
+      case "draft" :: draftId :: version :: _   => Some((techniquePaths.draft(draftId, version), req.withNewPath(req.path.drop(3))))
+      case techniqueId :: version :: categories =>
+        Some(
+          (
+            techniquePaths.technique(categories.mkString("/"), techniqueId, version),
+            req.withNewPath(req.path.drop(req.path.partPath.size))
+          )
+        )
+      case _                                    => None
+    }
+  }
+
+  private def dispatchResources(techniqueDir: IOResult[File], req: Req): () => Box[LiftResponse] = {
+    (for {
+      dir      <- techniqueDir
+      resources = dir / EditorTechniquePaths.resources
+      _        <- IOResult.attempt(resources.createDirectoryIfNotExists(createParents = true))
+    } yield requestDispatch(resources)(req)).catchAll { err =>
+      val code = err match {
+        case _: SecurityError => 403
+        case _ => 500
+      }
+      ApplicationLoggerPure.error(err.fullMsg).as(() => Full(errorResponse("Can not access technique resources", code)))
+    }.runNow
+  }
+
+  def ncfRequestDispatch: PartialFunction[Req, () => Box[LiftResponse]] = {
+    // only the shape of the request matters to know if it is handled, not the directory
+    val handled = requestDispatch(File(configRepoPath))
+
+    Function.unlift((req: Req) => {
+      resourcesRequest(req).collect { case (dir, r) if handled.isDefinedAt(r) => dispatchResources(dir, r) }
+    })
   }
   serve("secure" :: "api" :: "sharedfile" :: Nil prefix requestDispatch(File(sharedFolderPath)))
 
