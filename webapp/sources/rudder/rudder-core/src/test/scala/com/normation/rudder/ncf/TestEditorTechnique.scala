@@ -39,9 +39,11 @@ package com.normation.rudder.ncf
 import better.files.File
 import com.normation.inventory.domain.AgentType
 import com.normation.inventory.domain.Version
+import com.normation.rudder.ncf.yaml.YamlTechniqueSerializer
 import org.junit.runner.RunWith
 import org.specs2.mutable.Specification
 import org.specs2.runner.JUnitRunner
+import zio.json.yaml.*
 
 @RunWith(classOf[JUnitRunner])
 class TestEditorTechnique extends Specification {
@@ -231,14 +233,20 @@ class TestEditorTechnique extends Specification {
       }
 
       // legitimate values pass, including a nested category
-      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, category, Some("draft-123"))) must beRight(())
-      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "ncf_techniques/sub", None)) must beRight(())
+      val simple = mk(techniqueId, techniqueVersion, category, Some("draft-123"))
+      val nested = mk(techniqueId, techniqueVersion, "ncf_techniques/sub", None)
+      EditorTechnique.checkPathSafety(simple) must beRight(simple)
+      EditorTechnique.checkPathSafety(nested) must beRight(nested)
 
-      // the root category and extra separators are rejected
+      // extra separators in category are removed
+      List("/ncf_techniques/sub", "ncf_techniques/sub/", "//ncf_techniques//sub//").map { c =>
+        EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, c, None)) must beRight(nested)
+      }.reduce(_ and _)
+
+      // the root category is rejected
       EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "", None)) must beLeft
       EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "/", None)) must beLeft
-      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "/ncf_techniques", None)) must beLeft
-      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "ncf_techniques/", None)) must beLeft
+      EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "ncf_techniques/..", None)) must beLeft
 
       // traversal on each path component is rejected
       EditorTechnique.checkPathSafety(mk("../../shared-files/test", techniqueVersion, category, None)) must beLeft
@@ -248,6 +256,22 @@ class TestEditorTechnique extends Specification {
       EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, "ncf/../../shared-files", None)) must beLeft
       EditorTechnique.checkPathSafety(mk(techniqueId, techniqueVersion, category, Some("../escape"))) must beLeft
       EditorTechnique.checkPathSafety(mk("", techniqueVersion, category, None)) must beLeft
+    }
+
+    "have a normalized category when read from YAML" in {
+      def read(category: String): Either[String, String] = {
+        s"""id: foo
+           |name: foo
+           |version: "1.0"
+           |category: "${category}"
+           |items: []
+           |""".stripMargin.fromYaml[EditorTechnique](using YamlTechniqueSerializer.decoderEditorTechnique).map(_.category)
+      }
+
+      read("ncf_techniques") must beRight("ncf_techniques")
+      read("/ncf_techniques/") must beRight("ncf_techniques")
+      read("/") must beLeft
+      read("../shared-files") must beLeft
     }
   }
 }

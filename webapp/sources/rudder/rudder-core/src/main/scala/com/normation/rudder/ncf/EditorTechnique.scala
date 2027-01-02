@@ -57,6 +57,7 @@ import com.normation.rudder.services.policies.PropertyParserTokens.RudderEngine
 import com.normation.rudder.services.policies.PropertyParserTokens.Token
 import com.normation.rudder.services.policies.PropertyParserTokens.UnsafeRudderVar
 import com.normation.utils.FileUtils
+import com.softwaremill.quicklens.*
 import java.nio.file.Paths
 import java.util.regex.Pattern
 import zio.json.SnakeCase
@@ -152,23 +153,32 @@ object EditorTechnique {
 
   case class UnsafeTechniquePath(msg: String) extends SecurityError
 
-  // names of the directories of a category. Empty elements are kept, so that root and extra `/` are not valid path elements
-  def categoryElements(category: String): List[String] = {
-    category.split("/", -1).toList
+  /*
+   * Return the category without extra `/`. The root category is refused, as well as path traversal.
+   */
+  def normalizeCategory(category: String): PureResult[String] = {
+    FileUtils.splitPath(category) match {
+      case Right(names) if names.nonEmpty => Right(names.mkString("/"))
+      case _                              => Left(UnsafeTechniquePath(s"Invalid technique category '${category}'"))
+    }
   }
 
-  // id, version, category and internalId may be used to do some path traversal in configuration repository
-  def checkPathSafety(t: EditorTechnique): PureResult[Unit] = {
+  /*
+   * Check that id, version, category and internalId can't be used for path traversal in the configuration repository.
+   * Return the technique with a normalized category.
+   */
+  def checkPathSafety(t: EditorTechnique): PureResult[EditorTechnique] = {
+    val category      = normalizeCategory(t.category).toOption
     val invalidChecks = List(
       Option.unless(FileUtils.isPathElement(t.id.value))(s"id '${t.id.value}'"),
       Option.unless(FileUtils.isPathElement(t.version.value))(s"version '${t.version.value}'"),
-      Option.unless(categoryElements(t.category).forall(FileUtils.isPathElement))(s"category '${t.category}'"),
+      Option.when(category.isEmpty)(s"category '${t.category}'"),
       t.internalId.flatMap(i => Option.unless(FileUtils.isPathElement(i))(s"internalId '${i}'"))
     ).flatten
     val error         = UnsafeTechniquePath(
       s"Invalid technique ${invalidChecks.mkString(", ")}: empty value, '.', '..' and path separators are forbidden"
     )
-    Either.cond(invalidChecks.isEmpty, (), error)
+    category.filter(_ => invalidChecks.isEmpty).map(c => t.modify(_.category).setTo(c)).toRight(error)
   }
 
   /*

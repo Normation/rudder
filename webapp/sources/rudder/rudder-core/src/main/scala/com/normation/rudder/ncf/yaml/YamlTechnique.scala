@@ -37,6 +37,7 @@
 
 package com.normation.rudder.ncf.yaml
 
+import cats.syntax.either.*
 import com.normation.cfclerk.domain.LoadTechniqueError.Consistancy
 import com.normation.cfclerk.domain.ReportingLogic
 import com.normation.cfclerk.domain.ReportingLogic.WeightedReport
@@ -136,22 +137,23 @@ object YamlTechniqueSerializer {
 
   private def toEditorTechnique(technique: Technique): Either[String, EditorTechnique] = {
     (for {
-      items <- technique.items.accumulatePure(toMethodElem)
-    } yield {
-      EditorTechnique(
-        technique.id,
-        technique.version,
-        technique.name,
-        technique.category.getOrElse(UserTechniqueCategory.path),
-        items,
-        technique.description.getOrElse(""),
-        technique.documentation.getOrElse(""),
-        technique.params.getOrElse(Nil).map(toTechniqueParameter),
-        Seq(),
-        technique.tags.getOrElse(Map()),
-        None
-      )
-    }).left.map(acc => acc.fullMsg).flatMap(t => EditorTechnique.checkPathSafety(t).left.map(_.msg).map(_ => t))
+      items           <- technique.items.accumulatePure(toMethodElem)
+      editorTechnique <- EditorTechnique.checkPathSafety(
+                           EditorTechnique(
+                             technique.id,
+                             technique.version,
+                             technique.name,
+                             technique.category.getOrElse(UserTechniqueCategory.path),
+                             items,
+                             technique.description.getOrElse(""),
+                             technique.documentation.getOrElse(""),
+                             technique.params.getOrElse(Nil).map(toTechniqueParameter),
+                             Seq(),
+                             technique.tags.getOrElse(Map()),
+                             None
+                           )
+                         )
+    } yield editorTechnique).leftMap(_.fullMsg)
   }
 
   private def toMethodElem(item: MethodItem): PureResult[MethodElem] = {
