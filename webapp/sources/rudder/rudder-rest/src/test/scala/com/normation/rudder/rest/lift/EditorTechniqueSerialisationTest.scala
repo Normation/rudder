@@ -40,6 +40,7 @@ package com.normation.rudder.rest.lift
 import better.files.Resource
 import com.normation.JsonSpecMatcher
 import com.normation.errors.IOResult
+import com.normation.inventory.domain.Version
 import com.normation.rudder.ncf.EditorTechnique
 import com.normation.rudder.ncf.ParameterType.BasicParameterTypeService
 import com.normation.rudder.ncf.ResourceFile
@@ -65,11 +66,7 @@ class EditorTechniqueSerialisationTest extends Specification with JsonSpecMatche
       else Nil.succeed
     }
 
-    override def getResourcesFromDir(
-        resourcesPath:    List[String],
-        techniqueName:    String,
-        techniqueVersion: String
-    ): IOResult[List[ResourceFile]] = ???
+    override def getDraftResources(draftId: String, version: Version): IOResult[List[ResourceFile]] = ???
 
     override def cloneResourcesFromTechnique(
         draftId:          String,

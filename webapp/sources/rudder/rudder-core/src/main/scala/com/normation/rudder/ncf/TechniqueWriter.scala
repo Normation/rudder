@@ -38,7 +38,6 @@
 package com.normation.rudder.ncf
 
 import better.files.File
-import cats.data.NonEmptyList
 import com.normation.cfclerk.domain.TechniqueId
 import com.normation.cfclerk.domain.TechniqueName
 import com.normation.cfclerk.domain.TechniqueVersion
@@ -56,8 +55,6 @@ import com.normation.utils.FileUtils
 import com.normation.zio.currentTimeMillis
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
-import java.nio.file.Paths
-import scala.jdk.CollectionConverters.*
 import zio.*
 import zio.json.yaml.*
 
@@ -224,14 +221,14 @@ object TechniqueWriterImpl {
     * Returns the relative path to the technique YAML file from the baseConfigRepo
     */
   private[ncf] def writeYaml(technique: EditorTechnique)(basePath: String): IOResult[String] = {
+    import com.normation.rudder.ncf.TechniqueDirs.*
     import com.normation.rudder.ncf.yaml.YamlTechniqueSerializer.*
 
-    // response path needs a NEL, the path is not empty
-    val metadataPath = NonEmptyList.ofInitLast(technique.path.iterator.asScala.toList.map(_.toString), TechniqueFiles.yaml)
-    val res          = Paths.get(metadataPath.head, metadataPath.tail*).toString
+    val metadataPath = technique.path.resolve(TechniqueFiles.yaml).toString
 
     for {
-      path    <- FileUtils.sanitizePath(File(basePath), metadataPath.toList)
+      dir     <- File(basePath).techniqueDir(technique.category, technique.id, technique.version)
+      path    <- FileUtils.sanitizePath(dir, TechniqueFiles.yaml)
       content <- technique.toYaml().toIO
       _       <- IOResult.attempt(s"An error occurred while creating yaml file for Technique '${technique.name}'") {
                    given Charset = StandardCharsets.UTF_8
@@ -239,7 +236,7 @@ object TechniqueWriterImpl {
                    file.write(content)
                  }
     } yield {
-      res
+      metadataPath
     }
   }
 }
