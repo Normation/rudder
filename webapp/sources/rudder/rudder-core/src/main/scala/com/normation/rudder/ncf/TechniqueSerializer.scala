@@ -37,6 +37,7 @@
 
 package com.normation.rudder.ncf
 
+import cats.syntax.either.*
 import com.normation.cfclerk.domain.ReportingLogic
 import com.normation.inventory.domain.AgentType
 import com.normation.inventory.domain.Version
@@ -90,7 +91,7 @@ class TechniqueSerializer(parameterTypeService: ParameterTypeService) {
     JsonDecoder[String].mapOrFail(ResourceFileState.parse(_).left.map(_.msg))
   implicit val decoderResourceFile:       JsonDecoder[ResourceFile]                = DeriveJsonDecoder.gen
   implicit val decoderTechnique:          JsonDecoder[EditorTechnique]             =
-    DeriveJsonDecoder.gen[EditorTechnique].mapOrFail(t => EditorTechnique.checkPathSafety(t).left.map(_.msg).map(_ => t))
+    DeriveJsonDecoder.gen[EditorTechnique].mapOrFail(EditorTechnique.checkPathSafety(_).leftMap(_.msg))
 
   def serializeTechniqueMetadata(technique: ncf.EditorTechnique): String = {
     technique.toJson

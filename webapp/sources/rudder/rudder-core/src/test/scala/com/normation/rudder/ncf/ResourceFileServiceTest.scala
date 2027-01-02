@@ -37,9 +37,13 @@
 
 package com.normation.rudder.ncf
 
+import com.normation.cfclerk.domain.TechniqueId
+import com.normation.cfclerk.domain.TechniqueName
+import com.normation.cfclerk.domain.TechniqueVersion
 import com.normation.errors.*
 import com.normation.inventory.domain.Version
 import com.normation.rudder.MockGitConfigRepo
+import com.normation.utils.FileUtils
 import com.normation.zio.*
 import org.junit.runner.RunWith
 import org.specs2.mutable.Specification
@@ -64,26 +68,47 @@ class ResourceFileServiceTest extends Specification {
     service.getResources(technique("ncf_techniques")).runNow must beEqualTo(List(ResourceFile("in_ncf", ResourceFileState.New)))
   }
 
+  // a serialized technique ID is a path of two directories: it must stay usable as is to build a path
+  "a category path and a serialized technique ID give the directory of the technique" >> {
+    val id = TechniqueId(TechniqueName("foo"), TechniqueVersion.parse("1.0").getOrElse(throw new Exception("bad test version")))
+    FileUtils.sanitizePath(root / "techniques", "ncf_techniques", id.serialize, "resources", "in_ncf").runNow.contentAsString must
+    beEqualTo("content")
+  }
+
+  "resources are listed with extra / in the category" >> {
+    service.getResources(technique("/ncf_techniques/")).runNow must beEqualTo(
+      List(ResourceFile("in_ncf", ResourceFileState.New))
+    )
+  }
+
   "the root category is rejected" >> {
     service.getResources(technique("")).either.runNow must beLeft(beAnInstanceOf[SecurityError])
     service.cloneResourcesFromTechnique("from_root", "foo", "1.0", "").either.runNow must beLeft(beAnInstanceOf[SecurityError])
+    service.cloneResourcesFromTechnique("from_root", "foo", "1.0", "/").either.runNow must beLeft(beAnInstanceOf[SecurityError])
     (root / "workspace" / "from_root").exists must beFalse
   }
 
   "resources out of the directory of the technique are not listed" >> {
     service.getResources(technique("../shared-files")).either.runNow must beLeft(beAnInstanceOf[SecurityError])
     service
-      .getResourcesFromDir(List("workspace", "..", "techniques", "foo", "1.0", "resources"), "foo", "1.0")
+      .getDraftResources("../techniques/foo", Version("1.0"))
       .either
       .runNow must beLeft(
       beAnInstanceOf[SecurityError]
     )
   }
 
+  "resources reached with a link to another directory of the repository are not listed" >> {
+    (root / "shared-files" / "foo" / "1.0" / "resources").createDirectories() / "secret" write "content"
+    (root / "techniques" / "linked").symbolicLinkTo(root / "shared-files")
+    service.getResources(technique("linked")).either.runNow must beLeft(beAnInstanceOf[SecurityError])
+  }
+
   "clone copies the resources of a technique, then of a draft" >> {
     service.cloneResourcesFromTechnique("draft1", "foo", "1.0", "ncf_techniques").runNow
     service.cloneResourcesFromTechnique("draft2", "draft1", "1.0", "ncf_techniques").runNow
     (root / "workspace" / "draft2" / "1.0" / "resources" / "in_ncf").contentAsString must beEqualTo("content")
+    service.getDraftResources("draft2", Version("1.0")).runNow must beEqualTo(List(ResourceFile("in_ncf", ResourceFileState.New)))
   }
 
   "clone rejects path traversal and writes nothing" >> {

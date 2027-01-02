@@ -149,7 +149,7 @@ class TechniqueCategoryWriterImpl(
       _       <- checkDirNameFree(dirName.value)
       id       = SubTechniqueCategoryId(TechniqueCategoryName(dirName.value), parent)
       segments = pathSegments(id)
-      _       <- FileUtils.sanitizePath(techniquesDir, segments).chainError(s"'${name}' is not a valid category name")
+      _       <- FileUtils.sanitizePath(techniquesDir, segments*).chainError(s"'${name}' is not a valid category name")
       _       <- ZIO.whenZIO(IOResult.attempt((techniquesDir / segments.mkString("/")).exists)) {
                    Inconsistency(
                      s"Directory '${segments.mkString("/")}' already exists in the technique library: " +

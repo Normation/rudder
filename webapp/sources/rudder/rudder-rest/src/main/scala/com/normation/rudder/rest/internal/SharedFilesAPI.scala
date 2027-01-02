@@ -41,7 +41,8 @@ import better.files.*
 import cats.syntax.apply.*
 import com.normation.box.*
 import com.normation.errors.*
-import com.normation.rudder.ncf.EditorTechnique
+import com.normation.inventory.domain.Version
+import com.normation.rudder.ncf.BundleName
 import com.normation.rudder.rest.OldInternalApiAuthz
 import com.normation.rudder.users.UserService
 import com.normation.utils.DateFormaterService.toJodaDateTime
@@ -319,7 +320,7 @@ class SharedFilesAPI(
                 uploadedFiles match {
                   case Nil         => errorResponse(s"Missing file to copy to ${dest}")
                   case file :: Nil =>
-                    sanitizePath(basePath, dest.replaceFirst("/", "") + '/' + file.fileName).flatMap { path =>
+                    sanitizePath(basePath, dest, file.fileName).flatMap { path =>
                       IOResult
                         .attempt(s"Could not copy uploaded file to destination ${dest}")(for {
                           in  <- file.fileStream.autoClosed
@@ -494,9 +495,8 @@ class SharedFilesAPI(
     }
   }
 
-  // `techniquePath` is the path of a technique or draft in the configuration repository. Its elements come from the URL.
-  private def dispatchInResourcesDir(techniquePath: List[String], req: Req): () => Box[LiftResponse] = {
-    sanitizePath(File(configRepoPath), techniquePath :+ "resources").either.runNow match {
+  private def dispatchInResourcesDir(resourcesDir: IOResult[File], req: Req): () => Box[LiftResponse] = {
+    resourcesDir.either.runNow match {
       case Right(path)              => requestDispatch(path).apply(req)
       case Left(err: SecurityError) =>
         logger.error(err.fullMsg)
@@ -509,7 +509,10 @@ class SharedFilesAPI(
 
   def ncfRequestDispatch: PartialFunction[Req, () => Box[LiftResponse]] = {
     new PartialFunction[Req, () => Box[LiftResponse]] {
-      private val dispatch = requestDispatch(File(configRepoPath))
+      import com.normation.rudder.ncf.TechniqueDirs.*
+
+      private val configRepository = File(configRepoPath)
+      private val dispatch         = requestDispatch(configRepository)
 
       def isDefinedAt(req: Req): Boolean                 = {
         req.path.partPath match {
@@ -520,17 +523,17 @@ class SharedFilesAPI(
       }
       def apply(req: Req):       () => Box[LiftResponse] = {
         req.path.partPath match {
-          case "draft" :: techniqueId :: techniqueVersion :: _ =>
+          case "draft" :: draftId :: version :: _   =>
             dispatchInResourcesDir(
-              List("workspace", techniqueId, techniqueVersion),
+              configRepository.draftResourcesDir(draftId, Version(version)),
               req.withNewPath(req.path.drop(3))
             )
-          case techniqueId :: techniqueVersion :: categories   =>
+          case techniqueId :: version :: categories =>
             dispatchInResourcesDir(
-              "techniques" :: EditorTechnique.categoryElements(categories.mkString("/")) ::: List(techniqueId, techniqueVersion),
+              configRepository.techniqueResourcesDir(categories.mkString("/"), BundleName(techniqueId), Version(version)),
               req.withNewPath(req.path.drop(req.path.partPath.size))
             )
-          case _                                               =>
+          case _                                    =>
             (() => Failure("invalid request on shared file api"))
         }
       }

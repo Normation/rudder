@@ -175,7 +175,8 @@ class FsCampaignHooksService(
     val loggerName = FsCampaignHooksRepository.CampaignDirName + "." + c.info.id.serialize + "." + hookType.entryName
     val hookDir    = FileUtils.sanitizePath(
       File(rootDir) / FsCampaignHooksRepository.CampaignDirName,
-      List(c.info.id.serialize, hookType.entryName)
+      c.info.id.serialize,
+      hookType.entryName
     )
 
     (
