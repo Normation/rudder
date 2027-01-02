@@ -21,10 +21,14 @@ askama = "0.16"
 tracing = "0.1.41"
 colored = "3.1.1"
 rudder_cli = { path = "../rudder-cli" }
+rudder_crypto = { path = "../crypto" }
 secrecy = "0.10.3"
 
 [dev-dependencies]
+openssl = "0.10"
+pretty_assertions = "1"
 rstest = "0.28.0"
+rudder_commons = { path = "../rudder-commons" }
 tempfile = "3.27.0"
 
 [features]

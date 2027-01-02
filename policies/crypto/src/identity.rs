@@ -239,13 +239,9 @@ mod tests {
     /// `ensure`, which is under test.
     fn assert_aligned(files: &IdentityFiles) {
         let key = stored_key(files);
-        assert_eq!(
-            CertificateInfo::read(&files.certificate).unwrap(),
-            CertificateInfo {
-                subject_uid: Some(NODE.to_string()),
-                public_key_hash: key.public_key_hash,
-            }
-        );
+        let certificate = CertificateInfo::read(&files.certificate).unwrap();
+        assert_eq!(certificate.subject_uid.as_deref(), Some(NODE));
+        assert_eq!(certificate.public_key_hash, key.public_key_hash);
         assert_eq!(
             RsaPublicKey::read(files.public_key.as_ref().unwrap())
                 .unwrap()

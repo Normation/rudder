@@ -165,6 +165,13 @@ impl AgentState {
         Ok((network, security))
     }
 
+    /// Same as in [`Self::client_settings`], but works without a policy server.
+    pub fn security_settings(&self) -> Result<SecuritySettings> {
+        let conf = self.agent_conf().load()?.unwrap_or_default();
+        let params = self.policy_params().load()?;
+        SecuritySettings::resolve(&self.paths, &conf, params.as_ref())
+    }
+
     /// The certificate to use when it is explicitly requested, whatever the security settings
     pub fn client_cert(&self) -> ClientCert {
         ClientCert::find(&self.paths)

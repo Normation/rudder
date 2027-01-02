@@ -4,11 +4,14 @@
 //! X.509 certificates. The agent certificate binds a node id (the `UID` of its subject)
 //! to the agent key; under pinning, that binding is all it carries.
 
-use std::path::Path;
+use std::{
+    path::Path,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use anyhow::{Context, Result, bail};
 use openssl::{
-    asn1::Asn1Time,
+    asn1::{Asn1Time, Asn1TimeRef},
     bn::{BigNum, MsbOption},
     hash::MessageDigest,
     nid::Nid,
@@ -32,9 +35,6 @@ use crate::{
 const VALIDITY_DAYS: u32 = 3650;
 
 /// What Rudder reads from a certificate.
-///
-/// Validity dates are left out: under pinning, expiry is not a security control (see
-/// `cryptography.md`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CertificateInfo {
     /// The `UID` attribute of the subject, where Rudder puts the node id. `None` for a
@@ -42,6 +42,10 @@ pub struct CertificateInfo {
     pub subject_uid: Option<String>,
     /// Equal to the `public_key_hash` of the key the certificate was made for.
     pub public_key_hash: PublicKeyHash,
+    /// The validity dates are for display only: under pinning, expiry is not a security
+    /// control (see `cryptography.md`).
+    pub not_before: SystemTime,
+    pub not_after: SystemTime,
 }
 
 impl CertificateInfo {
@@ -161,6 +165,8 @@ impl AgentCertificate {
         Ok(CertificateInfo {
             subject_uid: self.subject_uid()?,
             public_key_hash: PublicKeyHash::of_spki(&key.public_key_to_der()?),
+            not_before: system_time(self.0.not_before())?,
+            not_after: system_time(self.0.not_after())?,
         })
     }
 
@@ -184,6 +190,18 @@ impl AgentCertificate {
         atomic_write_strict(path, &self.to_pem()?, file::PUBLIC_MODE)
             .with_context(|| format!("writing certificate file '{}'", path.display()))
     }
+}
+
+fn system_time(time: &Asn1TimeRef) -> Result<SystemTime> {
+    let since_epoch = Asn1Time::from_unix(0)?.diff(time)?;
+    // Both have the same sign, negative before 1970
+    let days = Duration::from_secs(u64::from(since_epoch.days.unsigned_abs()) * 24 * 3600);
+    let duration = days + Duration::from_secs(since_epoch.secs.unsigned_abs().into());
+    Ok(if since_epoch.days < 0 || since_epoch.secs < 0 {
+        UNIX_EPOCH - duration
+    } else {
+        UNIX_EPOCH + duration
+    })
 }
 
 /// The node id is an opaque name here: its format is checked where it is read.
@@ -267,18 +285,36 @@ mod tests {
             info.public_key_hash.to_string(),
             "sha256//hT8Eme1WclKhxW2J9npkysfIZJhyW+xLcYdpDDTZHCo="
         );
+        // 2023-03-21T10:00:25Z and 2033-03-18T10:00:25Z
+        assert_eq!(
+            info.not_before,
+            UNIX_EPOCH + Duration::from_secs(1679392825)
+        );
+        assert_eq!(info.not_after, UNIX_EPOCH + Duration::from_secs(1994752825));
     }
 
     #[test]
     fn reads_the_node_id_and_the_key_hash() {
         let pem = certificate(&[(Nid::USERID, "root")]);
+        let info = CertificateInfo::from_pem(&pem).unwrap();
+        assert_eq!(info.subject_uid.as_deref(), Some("root"));
         assert_eq!(
-            CertificateInfo::from_pem(&pem).unwrap(),
-            CertificateInfo {
-                subject_uid: Some("root".to_string()),
-                public_key_hash: PublicKeyHash::of_spki(&KEY.public_key_to_der().unwrap()),
-            }
+            info.public_key_hash,
+            PublicKeyHash::of_spki(&KEY.public_key_to_der().unwrap())
         );
+    }
+
+    #[test]
+    fn converts_dates() {
+        for (asn1, expected) in [
+            ("19700101000000Z", UNIX_EPOCH),
+            ("19691231235959Z", UNIX_EPOCH - Duration::from_secs(1)),
+            ("19691230235959Z", UNIX_EPOCH - Duration::from_secs(86_401)),
+            ("20380119031408Z", UNIX_EPOCH + Duration::from_secs(1 << 31)),
+        ] {
+            let time = Asn1Time::from_str(asn1).unwrap();
+            assert_eq!(system_time(&time).unwrap(), expected, "{asn1}");
+        }
     }
 
     #[test]
@@ -320,14 +356,12 @@ mod tests {
     fn creates_agent_certificates() {
         let key = agent_key();
         let certificate = AgentCertificate::create(&key, "root").unwrap();
-        let expected = CertificateInfo {
-            subject_uid: Some("root".to_string()),
-            public_key_hash: key.info().unwrap().public_key_hash,
-        };
-        assert_eq!(certificate.info().unwrap(), expected);
+        let info = certificate.info().unwrap();
+        assert_eq!(info.subject_uid.as_deref(), Some("root"));
+        assert_eq!(info.public_key_hash, key.info().unwrap().public_key_hash);
         assert_eq!(
             CertificateInfo::from_pem(&certificate.to_pem().unwrap()).unwrap(),
-            expected
+            info
         );
 
         let x509 = X509::from_pem(&certificate.to_pem().unwrap()).unwrap();
