@@ -3,7 +3,7 @@ module Onboarding.ApiCalls exposing (..)
 import Http exposing (emptyBody, expectJson, header, jsonBody, request)
 import Json.Encode
 import Onboarding.DataTypes exposing (AccountSettings, MetricsState, Model, Msg(..))
-import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetMetricsSettings, decodeSetupDone)
+import Onboarding.JsonDecoder exposing (decodeGetAccountSettings, decodeGetLicenseStatus, decodeGetMetricsSettings, decodeSetupDone)
 import Onboarding.JsonEncoder exposing (encodeAccountSettings, encodeMetricsSettings)
 
 
@@ -86,6 +86,19 @@ setupDone model res =
         , url = getUrl model "/settings/rudder_setup_done"
         , body = jsonBody (Json.Encode.object [ ( "value", Json.Encode.bool res ) ])
         , expect = expectJson SetupDone decodeSetupDone
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+getLicenseStatus : Model -> Cmd Msg
+getLicenseStatus model =
+    request
+        { method = "GET"
+        , headers = [ header "X-Requested-With" "XMLHttpRequest" ]
+        , url = getUrl model "/pluginsinternal"
+        , body = emptyBody
+        , expect = expectJson GetLicenseStatus decodeGetLicenseStatus
         , timeout = Nothing
         , tracker = Nothing
         }

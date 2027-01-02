@@ -135,17 +135,28 @@ update msg model =
                Err _ ->
                  (model, (errorNotification "Error while fetching metrics"))
         -}
-        PostAccountSettings res ->
+        SubmitLicenseCredentials ->
             let
-                flag =
-                    case res of
-                        Ok _ ->
-                            True
+                postSettingsCmd =
+                    case List.Extra.getAt 1 model.sections of
+                        Just s ->
+                            case s of
+                                Account _ settings ->
+                                    Cmd.batch [ postAccountSettings model settings ]
 
-                        Err _ ->
-                            False
+                                _ ->
+                                    Cmd.none
+
+                        Nothing ->
+                            Cmd.none
             in
-            ( { model | saveAccountFlag = flag }, setupDone model True )
+            ( model, postSettingsCmd )
+
+        PostAccountSettings (Ok _) ->
+            ( model, getLicenseStatus model )
+
+        PostAccountSettings (Err _) ->
+            ( model, errorNotification "Error while saving account credentials" )
 
         {-
            PostMetricsSettings res ->
@@ -156,51 +167,30 @@ update msg model =
              in
                ({ model | saveMetricsFlag = flag}, setupDone model True)
         -}
-        SetupDone _ ->
-            ( model, Cmd.batch [ actionsAfterSaving model, Task.perform (always Redirect) (Process.sleep 3000) ] )
+        GetLicenseStatus (Ok license) ->
+            case license of
+                GlobalLicense ->
+                    update (ChangeActiveSection (model.activeSection + 1)) model
+
+                NoGlobalLicense ->
+                    ( model, errorNotification "Incorrect license credentials" )
+
+        GetLicenseStatus (Err _) ->
+            ( model, errorNotification "Error while fetching global license" )
+
+        FinishSetup ->
+            ( model, setupDone model True )
+
+        SetupDone (Ok _) ->
+            ( model
+            , Cmd.batch
+                [ successNotification "Your changes have been saved. Redirecting to dashboard in a few seconds ..."
+                , Task.perform (always Redirect) (Process.sleep 3000)
+                ]
+            )
+
+        SetupDone (Err _) ->
+            ( model, errorNotification "Error while setting rudder_setup_done setting" )
 
         Redirect ->
             ( model, Browser.Navigation.load (model.contextPath ++ "/secure/index.html") )
-
-        SaveAction ->
-            let
-                accountSettings =
-                    case List.Extra.getAt 1 model.sections of
-                        Just s ->
-                            case s of
-                                Account _ settings ->
-                                    settings
-
-                                _ ->
-                                    AccountSettings Nothing Nothing
-
-                        Nothing ->
-                            AccountSettings Nothing Nothing
-
-                listActions =
-                    [ postAccountSettings model accountSettings ]
-            in
-            ( model, Cmd.batch listActions )
-
-
-actionsAfterSaving : Model -> Cmd Msg
-actionsAfterSaving model =
-    if model.saveAccountFlag == True && model.saveMetricsFlag == True then
-        -- SAVING SUCCESS
-        successNotification "Your changes have been saved. Redirecting to dashboard in a few seconds ..."
-
-    else
-        -- ERROR WHILE SAVING
-        let
-            errMessage =
-                case ( model.saveAccountFlag, model.saveMetricsFlag ) of
-                    ( False, True ) ->
-                        "Error while saving account credentials"
-
-                    ( True, False ) ->
-                        "Error while saving metrics"
-
-                    _ ->
-                        "Error while saving your changes"
-        in
-        errorNotification errMessage

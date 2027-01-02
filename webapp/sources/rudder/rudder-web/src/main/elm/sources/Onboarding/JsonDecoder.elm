@@ -1,8 +1,10 @@
 module Onboarding.JsonDecoder exposing (..)
 
-import Json.Decode as D exposing (Decoder, andThen, at, fail, string, succeed)
+import Json.Decode as D exposing (Decoder, andThen, at, fail, map, string, succeed)
 import Json.Decode.Pipeline exposing (optional, required)
 import Onboarding.DataTypes exposing (..)
+import Plugins.DataTypes exposing (noGlobalLicense)
+import Plugins.JsonDecoder exposing (decodeGetPluginsInfo)
 import String exposing (toLower)
 
 
@@ -50,3 +52,21 @@ decodeMetricsSettings =
                  -}
                 )
         )
+
+
+decodeGetLicenseStatus : Decoder LicenseStatus
+decodeGetLicenseStatus =
+    map
+        (\{ license } ->
+            case license of
+                Nothing ->
+                    NoGlobalLicense
+
+                Just l ->
+                    if l == noGlobalLicense then
+                        NoGlobalLicense
+
+                    else
+                        GlobalLicense
+        )
+        decodeGetPluginsInfo

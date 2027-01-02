@@ -1,4 +1,4 @@
-module Plugins.JsonDecoder exposing (decodeGetPluginMetadata)
+module Plugins.JsonDecoder exposing (decodeGetPluginMetadata, decodeGetPluginsInfo)
 
 import Json.Decode as D exposing (..)
 import Json.Decode.Pipeline exposing (optional, required)

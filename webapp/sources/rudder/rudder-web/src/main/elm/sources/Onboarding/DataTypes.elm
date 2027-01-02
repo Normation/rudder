@@ -21,6 +21,11 @@ type MetricsState
     = NotDefined
 
 
+type LicenseStatus
+    = GlobalLicense
+    | NoGlobalLicense
+
+
 
 {- | NoMetrics
    | Minimal
@@ -49,7 +54,9 @@ type Msg
     | GoToLast
     | UpdateSection Int Section
     | GetAccountSettings (Result Error AccountSettings) {- | GetMetricsSettings  (Result Error MetricsState   ) -}
+    | SubmitLicenseCredentials
     | PostAccountSettings (Result Error AccountSettings) {- | PostMetricsSettings (Result Error MetricsState   ) -}
+    | GetLicenseStatus (Result Error LicenseStatus)
+    | FinishSetup
     | SetupDone (Result Error Bool)
-    | SaveAction
     | Redirect
