@@ -10,7 +10,7 @@ use chrono::prelude::*;
 use nom::{
     branch::alt,
     bytes::complete::{tag, take_till, take_until},
-    combinator::{map, map_res, not, opt},
+    combinator::{map, map_res, not, opt, verify},
     multi::{many0, many1},
     IResult, Parser,
 };
@@ -22,7 +22,7 @@ type AgentLogLevel = &'static str;
 
 // A detail log entry
 #[derive(Debug, PartialEq, Eq)]
-struct LogEntry {
+pub(super) struct LogEntry {
     event_type: AgentLogLevel,
     msg: String,
     datetime: DateTime<FixedOffset>,
@@ -179,7 +179,8 @@ pub fn report(i: &str) -> IResult<&str, ParsedReport> {
     })
     .parse(i)?;
     let (i, _) = tag("##")(i)?;
-    let (i, node_id) = take_until("@#")(i)?;
+    // Must stay on one line, a truncated report must not include the next one
+    let (i, node_id) = verify(take_until("@#"), |id: &str| !id.contains(['\n', '\r'])).parse(i)?;
     let (i, _) = tag("@#")(i)?;
     let (i, msg) = multilines(i)?;
 
@@ -254,8 +255,9 @@ pub type ParsedReport = Result<RawReport, String>;
 // We could make RawReport insertable to avoid copying context to simple logs
 #[derive(Debug, PartialEq, Eq)]
 pub struct RawReport {
-    report: Report,
-    logs: Vec<LogEntry>,
+    pub(super) report: Report,
+    /// Log lines found before the report
+    pub(super) logs: Vec<LogEntry>,
 }
 
 impl RawReport {
