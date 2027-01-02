@@ -46,14 +46,12 @@ import com.normation.rudder.domain.appconfig.FeatureSwitch
 import com.normation.rudder.services.policies.JsEngine.SandboxedJsEngine
 import com.normation.rudder.services.policies.JsEngine.SandboxedJsEngine.DEFAULT_MAX_EVAL_DURATION
 import com.normation.zio.*
-import java.util.concurrent.TimeUnit
 import org.junit.runner.*
 import org.specs2.matcher.Matcher
 import org.specs2.matcher.MatchResult
 import org.specs2.mutable.*
 import org.specs2.runner.*
 import scala.annotation.nowarn
-import scala.concurrent.duration.FiniteDuration
 import scala.util.matching.Regex
 import zio.*
 import zio.syntax.*
@@ -288,7 +286,7 @@ class TestJsEngine extends Specification {
      */
     def evalAfterTimeout(looping: String): (Either[RudderError, String], Either[RudderError, String]) = {
       JsEngine.SandboxedJsEngine
-        .sandboxed(1, FiniteDuration(2, TimeUnit.SECONDS)) { box =>
+        .sandboxed(1, 2.seconds) { box =>
           for {
             looped <- box.singleEval(looping, lib).either
             after  <- box.singleEval("'after'", lib).either
@@ -324,7 +322,7 @@ class TestJsEngine extends Specification {
       val n = java.lang.Runtime.getRuntime.availableProcessors() * 2
 
       val worstLatenessMs = JsEngine.SandboxedJsEngine
-        .sandboxed(n, FiniteDuration(5, TimeUnit.SECONDS)) { box =>
+        .sandboxed(n, 5.seconds) { box =>
           for {
             engine <- JsEngine.SandboxedJsEngine.getJsEngine(1)
             ticker <- ZIO

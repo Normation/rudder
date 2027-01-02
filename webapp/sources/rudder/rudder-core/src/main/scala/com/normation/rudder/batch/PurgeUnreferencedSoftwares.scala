@@ -40,7 +40,6 @@ package com.normation.rudder.batch
 import com.normation.inventory.ldap.core.SoftwareService
 import com.normation.rudder.domain.logger.ScheduledJobLogger
 import com.normation.zio.*
-import scala.concurrent.duration.FiniteDuration
 import zio.*
 
 /**
@@ -48,21 +47,20 @@ import zio.*
  */
 class PurgeUnreferencedSoftwares(
     softwareService: SoftwareService,
-    updateInterval:  FiniteDuration
+    updateInterval:  Duration
 ) {
 
   val logger = ScheduledJobLogger
 
-  if (updateInterval < 1.hour.asScala) {
+  if (updateInterval < 1.hour) {
     logger.info(
       s"[purge unreferenced software] Disable automatic purge of unreferenced softwares (update interval cannot be less than 1 hour)"
     )
   } else {
     logger.debug(
-      s"[purge unreferenced software] starting batch that purge unreferenced softwares, every ${updateInterval.toString()}"
+      s"[purge unreferenced software] starting batch that purge unreferenced softwares, every ${updateInterval.render}"
     )
     val prog: UIO[Unit] = softwareService.deleteUnreferencedSoftware().unit
-    import zio.Duration.fromScala as zduration
     ZioRuntime.unsafeRun(
       // Effect should be running forever and every defect caught into the UIO
       prog
@@ -70,7 +68,7 @@ class PurgeUnreferencedSoftwares(
           ZIO.succeed(logger.error(s"[purge unreferenced software] Error in process of purging unreferenced software", err))
         )
         .delay(1.hour)
-        .repeat(Schedule.spaced(zduration(updateInterval)): Schedule[Any, Any, Long])
+        .repeat(Schedule.spaced(updateInterval): Schedule[Any, Any, Long])
         .forkDaemon
     )
   }
