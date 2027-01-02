@@ -29,7 +29,8 @@ archive: build
 	rm -rf target/$(ARCHIVE)
 	mkdir -p target/$(ARCHIVE)
 	cp $(CARGO_TARGET_DIR)/release/rudder-mcp config/main.conf config/logging.conf systemd/rudder-mcp.service \
-	   apache/rudder-apache-mcp.conf README.md packaging/INSTALL.sh packaging/UNINSTALL.sh target/$(ARCHIVE)/
+	   systemd/10-rudder-mcp-loopback.conf apache/rudder-apache-mcp.conf README.md \
+	   packaging/INSTALL.sh packaging/UNINSTALL.sh target/$(ARCHIVE)/
 	printf 'version: %s\ncommit: %s\n' "$(VERSION)" "$(COMMIT)" > target/$(ARCHIVE)/VERSION
 	tar cJf target/$(ARCHIVE).tar.xz -C target $(ARCHIVE)
 

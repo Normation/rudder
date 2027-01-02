@@ -31,9 +31,10 @@ Rudder API.
 ## Use
 
 **1. Get an API token.** In Rudder, *Administration > API accounts*, create an account for the
-MCP client and copy its token. A read-only (`ro`) account is enough for every tool. With the
-api-authorization plugin, an `acl` account or a user token also works, limited to what it is
-allowed to read: see the rights each tool needs in [DESIGN.md](DESIGN.md#rudder-rights).
+MCP client and copy its token. Use a dedicated read-only (`ro`) account per client.
+With the api-authorization plugin, you can limit an `acl` account to the endpoints the
+client needs, or use a user token with the corresponding read rights. See the
+[rights each tool needs](DESIGN.md#rudder-rights).
 
 The token is the only credential: each tool call is checked with Rudder and runs with that
 account's rights, the MCP server adds none of its own. Rudder's system token is refused.
@@ -81,11 +82,16 @@ It installs:
 | `rudder-mcp` | `/opt/rudder/bin/` |
 | `main.conf`, `logging.conf` | `/opt/rudder/etc/rudder-mcp/` (kept if they already exist) |
 | `rudder-mcp.service` | `/etc/systemd/system/` |
+| `10-rudder-mcp-loopback.conf` | `/etc/systemd/system/rudder-mcp.service.d/` for a new default configuration or an install with `--loopback-only` |
 | `rudder-apache-mcp.conf` | `/opt/rudder/etc/`, included by the Rudder webapp Apache configuration |
 
 adds an `IncludeOptional` of `rudder-apache-mcp.conf` to
 `/opt/rudder/etc/rudder-apache-webapp-ssl.conf` if missing, then enables and restarts the
 `rudder-mcp` service, and reloads Apache. Running it again upgrades.
+
+When the installer creates `main.conf`, it enables the loopback-only IP filter. Upgrades
+keep the existing network policy. To enable the filter on an existing installation with
+local Apache and a local Rudder API, run `./INSTALL.sh --loopback-only`.
 
 On RPM-based systems, upgrading `rudder-server` replaces `rudder-apache-webapp-ssl.conf` and drops
 the include: run `INSTALL.sh` again afterwards.
@@ -99,7 +105,8 @@ On the Rudder server, as root, from the extracted archive:
 ```
 
 It removes the files above, stops and disables the service, and reloads Apache. The
-configuration in `/opt/rudder/etc/rudder-mcp/` is kept, unless called with `--purge`.
+configuration in `/opt/rudder/etc/rudder-mcp/` and the loopback drop-in are kept, unless
+called with `--purge`.
 
 ## Configure
 
@@ -111,5 +118,19 @@ systemctl restart rudder-mcp
 ```
 
 Logs are in the journal: `journalctl -u rudder-mcp`.
+
+The loopback drop-in allows incoming and outgoing IP traffic on loopback addresses, on
+any port. Enforcement requires kernel and systemd support for cgroup BPF. For a remote
+HTTPS API or reverse proxy, use `systemctl edit rudder-mcp.service` to allow the peer's
+IP address alongside loopback, then restart the service. An override for a single IPv4
+peer looks like this.
+
+```ini
+[Service]
+IPAddressAllow=192.0.2.10/32
+```
+
+Allow each address the peer can use, including IPv6 where applicable. If the service
+uses a DNS resolver over IP, its address must also be allowed.
 
 `VERSION` gives the version and the commit the archive was built from.

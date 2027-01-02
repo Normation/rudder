@@ -13,11 +13,16 @@ RestartPreventExitStatus=2 3
 # Stateless, only reads its configuration: run as a throwaway user with a read-only system
 DynamicUser=yes
 ProtectSystem=strict
+# Inventory and policy data must come through the caller's authenticated API requests.
+InaccessiblePaths=-/var/rudder
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
 CapabilityBoundingSet=
+RestrictNamespaces=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
 # AF_UNIX for name resolution (systemd-resolved, nscd)
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 

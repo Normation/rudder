@@ -28,6 +28,9 @@ echo "Stopping and disabling the rudder-mcp service"
 systemctl disable --now rudder-mcp 2>/dev/null || true
 echo "Removing /etc/systemd/system/rudder-mcp.service"
 rm -f /etc/systemd/system/rudder-mcp.service
+if [ "${purge}" = true ]; then
+  rm -f /etc/systemd/system/rudder-mcp.service.d/10-rudder-mcp-loopback.conf
+fi
 systemctl daemon-reload
 systemctl reset-failed rudder-mcp 2>/dev/null || true
 
