@@ -73,6 +73,8 @@ server() {
   # cargo (Rust)
   cargo cyclonedx --all --format json --manifest-path rudder/policies/rudderc/Cargo.toml
   mv rudder/policies/rudderc/rudderc.cdx.json target/tmp_server-rudderc.json
+  cargo cyclonedx --all --format json --manifest-path rudder/mcp/Cargo.toml
+  mv rudder/mcp/rudder-mcp.cdx.json target/tmp_server-mcp.json
 
   # Aggregate everything
   cyclonedx merge --input-files target/tmp_server-*.json --output-file "target/rudder-server-${VERSION}.cdx.json"

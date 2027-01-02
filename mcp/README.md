@@ -68,6 +68,26 @@ missing or rejected token is reported with the reason.
 
 ## Install
 
+The MCP server is part of the `rudder-server` package since Rudder 10.0. It is installed but not
+enabled. To turn it on:
+
+```sh
+systemctl enable --now rudder-mcp
+```
+
+Upgrades keep it enabled or disabled, as it was.
+
+Apache only exposes it when `/opt/rudder/etc/rudder-apache-relay-ssl.conf` is generated with the
+`enable_mcp` template variable. Nothing sets it yet: until the system techniques do, the MCP
+server is only reachable locally, at `http://127.0.0.1:3031/mcp`.
+
+### From the archive, before Rudder 10.0
+
+Not to be used on Rudder 10.0 and later: its unit, in `/etc/systemd/system/`, would take precedence
+over the packaged one. Upgrading to 10.0 replaces an installation made this way, and keeps its
+configuration and whether the service is enabled, but Apache no longer exposes it without
+`enable_mcp`.
+
 On the Rudder server, as root, from the extracted archive:
 
 ```sh
@@ -92,7 +112,7 @@ the include: run `INSTALL.sh` again afterwards.
 
 ## Uninstall
 
-On the Rudder server, as root, from the extracted archive:
+When installed from the archive, on the Rudder server, as root, from the extracted archive:
 
 ```sh
 ./UNINSTALL.sh
