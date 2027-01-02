@@ -178,6 +178,12 @@ class CampaignRepositoryImpl(
                    .validate(c.info.schedule)
                    .toIO
                    .chainError(s"Campaign '${c.info.id.value}' does not have a valid schedule")
+      _       <- ZIO.foreach(c.info.delay.toList)(
+                   DelayUnit
+                     .validate(_)
+                     .toIO
+                     .chainError(s"Campaign '${c.info.id.value}' does not have a valid delay")
+                 )
       _       <- hooksRepository
                    .initHooks(c.info.id)
                    .chainError(

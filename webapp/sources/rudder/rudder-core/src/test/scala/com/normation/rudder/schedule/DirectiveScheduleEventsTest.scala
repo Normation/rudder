@@ -75,7 +75,7 @@ class DirectiveScheduleEventsTest extends Specification {
 
   "occurrence windows generation" should {
     "include the currently open window" in {
-      DirectiveScheduleEvents.occurrencesFrom(daily, now, 3) must beRight(
+      DirectiveScheduleEvents.occurrencesFrom(daily, now, 3, None) must beRight(
         List(
           ScheduleWindow(date(10, 4), date(10, 6)),
           ScheduleWindow(date(11, 4), date(11, 6)),
@@ -85,19 +85,19 @@ class DirectiveScheduleEventsTest extends Specification {
     }
 
     "cover the full horizon for a daily schedule" in {
-      val target = DirectiveScheduleEvents.targetWindows(daily, now, bounds)
+      val target = DirectiveScheduleEvents.targetWindows(daily, now, bounds, None)
       // from june 10 to july 10 included: 31 daily windows
       target.map(_.size) must beRight(31)
     }
 
     "be capped by max events" in {
-      val target = DirectiveScheduleEvents.targetWindows(daily, now, bounds.copy(maxEvents = 10))
+      val target = DirectiveScheduleEvents.targetWindows(daily, now, bounds.copy(maxEvents = 10), None)
       target.map(_.size) must beRight(10)
     }
 
     "generate at least min events for infrequent schedules" in {
       // a monthly schedule has at most 2 occurrences in a 30 days horizon
-      val target = DirectiveScheduleEvents.targetWindows(monthly, now, bounds)
+      val target = DirectiveScheduleEvents.targetWindows(monthly, now, bounds, None)
       target.map(_.size) must beRight(3)
     }
 
@@ -106,7 +106,7 @@ class DirectiveScheduleEventsTest extends Specification {
         import com.normation.utils.DateFormaterService.toJodaDateTime
         OneShot(date(20, 4).toJodaDateTime, date(20, 6).toJodaDateTime)
       }
-      DirectiveScheduleEvents.targetWindows(oneShot, now, bounds) must beRight(
+      DirectiveScheduleEvents.targetWindows(oneShot, now, bounds, None) must beRight(
         List(ScheduleWindow(date(20, 4), date(20, 6)))
       )
     }
@@ -129,7 +129,7 @@ class DirectiveScheduleEventsTest extends Specification {
   }
 
   "horizon renewal" should {
-    val target = DirectiveScheduleEvents.targetWindows(daily, now, bounds).getOrElse(throw new Exception("test data"))
+    val target = DirectiveScheduleEvents.targetWindows(daily, now, bounds, None).getOrElse(throw new Exception("test data"))
 
     "be needed when no horizon was generated yet" in {
       DirectiveScheduleEvents.needsRenewal(None, target, now, bounds) must beTrue

@@ -59,7 +59,7 @@ class ScheduleOccurrencesTest extends Specification {
   }
 
   def schedule(enabled: Boolean, maxDate: Option[Instant], os: List[DirectiveScheduleOneShot]): JsonDirectiveSchedule = {
-    JsonDirectiveSchedule(id, enabled, maxDate, Daily(Time(4, 0), Time(6, 0), Some(ScheduleTimeZone("UTC"))), os)
+    JsonDirectiveSchedule(id, enabled, maxDate, Daily(Time(4, 0), Time(6, 0), Some(ScheduleTimeZone("UTC"))), os, None)
   }
 
   def recurrent(day: Int): ScheduleOccurrence = {

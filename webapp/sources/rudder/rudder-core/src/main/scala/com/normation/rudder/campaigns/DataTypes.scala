@@ -97,6 +97,27 @@ object Campaign {
   }
 }
 
+@jsonDiscriminator("unit")
+enum DelayUnit derives JsonCodec {
+  @jsonHint("days") case Days(value: Int)
+  @jsonHint("hourMinutes") case HourMinutes(hours: Int, minutes: Int)
+}
+
+object DelayUnit {
+
+  def validate(delay: DelayUnit): PureResult[Unit] = {
+    val (negative, totalMinutes) = delay match {
+      case Days(value)       => (value < 0, value.toLong * 24 * 60)
+      case HourMinutes(h, m) => (h < 0 || m < 0, h.toLong * 60 + m)
+    }
+    if (negative) {
+      Left(Inconsistency(s"A campaign delay can not have a negative component, but '${delay}' does"))
+    } else if (totalMinutes < 1) {
+      Left(Inconsistency(s"A campaign delay must be at least 1 minute, but '${delay}' is shorter"))
+    } else Right(())
+  }
+}
+
 case class CampaignInfo(
     id:          CampaignId,
     name:        String,
@@ -107,7 +128,8 @@ case class CampaignInfo(
     // change the campaign, and it is carried onto the rule/directive the campaign generates, so a campaign
     // only applies to the nodes of its tenants. Absent (the value a campaign written before this field
     // decodes to) means admin-only, as for every other untagged object.
-    security:    Option[SecurityTag] = None
+    security:    Option[SecurityTag] = None,
+    delay:       Option[DelayUnit] = None
 )
 
 case class CampaignId(value: String, rev: Revision = GitVersion.DEFAULT_REV) {
