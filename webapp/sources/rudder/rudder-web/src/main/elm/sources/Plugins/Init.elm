@@ -24,7 +24,7 @@ init flags =
 
         initUI : UI
         initUI =
-            { loading = True, view = { viewModel = initPluginsViewModel, error = Nothing, modalState = NoModal } }
+            { loading = True, view = { viewModel = initPluginsViewModel, error = Nothing, modalState = NoModal }, sidePaneView = SidePaneEmpty }
 
         initModel : Model
         initModel =

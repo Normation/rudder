@@ -32,6 +32,8 @@ type alias Plugin =
     , licenseStatus : LicenseStatus
     , noLicense : Bool
     , errors : List PluginCalloutError
+    , category : PluginCategoryName
+    , friendlyName : String
     }
 
 
@@ -54,6 +56,15 @@ type alias PluginLicense =
     { startDate : Posix
     , endDate : Posix
     }
+
+
+type PluginCategoryName
+    = PatchManagement
+    | SecurityBenchmarks
+    | CISBenchmarks
+    | Enterprise
+    | ThirdPartyIntegrations
+    | UnknownCategory
 
 
 {-| The license determines the view of a plugin, and the logic of action and selection.
@@ -112,8 +123,9 @@ type PluginStatus
 
 type alias LicenseInfo =
     { licensee : String
-    , allowedNodesNumber : Int
-    , supportedVersions : String
+    , maxNodes : Maybe Int
+    , minVersion : String
+    , maxVersion : String
     , startDate : Posix
     , endDate : Posix
     }
@@ -165,7 +177,173 @@ toPlugin { id, name, abiVersion, pluginType, description, status, statusMessage,
         )
             -- the reason for disabling the plugin does not replace the license errors, it is displayed after them
             ++ (statusDisabledReason |> Maybe.map CalloutError |> Maybe.Extra.toList)
+    , category = id |> pluginCategoryTmp
+    , friendlyName = id |> pluginFriendlyNameTmp
     }
+
+
+pluginCategoryTmp : String -> PluginCategoryName
+pluginCategoryTmp pluginId =
+    case pluginId of
+        "api-authorizations" ->
+            Enterprise
+
+        "auth-backends" ->
+            Enterprise
+
+        "benchmark-cis-debian-11" ->
+            CISBenchmarks
+
+        "benchmark-cis-rhel-8" ->
+            CISBenchmarks
+
+        "benchmark-cis-rhel-9" ->
+            CISBenchmarks
+
+        "benchmark-cis-ubuntu-22-04" ->
+            CISBenchmarks
+
+        "branding" ->
+            Enterprise
+
+        "centreon" ->
+            ThirdPartyIntegrations
+
+        "change-validation" ->
+            Enterprise
+
+        "consul" ->
+            ThirdPartyIntegrations
+
+        "cve" ->
+            PatchManagement
+
+        "datasources" ->
+            Enterprise
+
+        "dsc" ->
+            Enterprise
+
+        "glpi" ->
+            ThirdPartyIntegrations
+
+        "multi-tenants" ->
+            Enterprise
+
+        "node-external-reports" ->
+            Enterprise
+
+        "notify" ->
+            Enterprise
+
+        "openscap" ->
+            ThirdPartyIntegrations
+
+        "scale-out-relay" ->
+            Enterprise
+
+        "secret-management" ->
+            Enterprise
+
+        "security-benchmarks" ->
+            SecurityBenchmarks
+
+        "system-updates" ->
+            PatchManagement
+
+        "vault" ->
+            ThirdPartyIntegrations
+
+        "zabbix" ->
+            ThirdPartyIntegrations
+
+        _ ->
+            UnknownCategory
+
+
+pluginFriendlyNameTmp : String -> String
+pluginFriendlyNameTmp pluginId =
+    case pluginId of
+        "api-authorizations" ->
+            "Fine-grained API ACLs"
+
+        "auth-backends" ->
+            "External authentication (OIDC/AD/LDAP)"
+
+        "benchmark-cis-debian-11" ->
+            "CIS Debian 11 benchmark"
+
+        "benchmark-cis-debian-12" ->
+            "CIS Debian 12 benchmark"
+
+        "benchmark-cis-rhel-8" ->
+            "CIS RHEL 8 benchmark"
+
+        "benchmark-cis-rhel-9" ->
+            "CIS RHEL 9 benchmark"
+
+        "benchmark-cis-ubuntu-20-04" ->
+            "CIS Ubuntu 20.04 LTS benchmark"
+
+        "benchmark-cis-ubuntu-22-04" ->
+            "CIS Ubuntu 22.04 LTS benchmark"
+
+        "branding" ->
+            "Web UI customization"
+
+        "centreon" ->
+            "Centreon integration"
+
+        "change-validation" ->
+            "Change request workflow"
+
+        "consul" ->
+            "Hashicorp Consul integration"
+
+        "cve" ->
+            "CVE vulnerability assessment"
+
+        "datasources" ->
+            "Data synchronization from APIs"
+
+        "dsc" ->
+            "Windows support"
+
+        "glpi" ->
+            "GLPI integration"
+
+        "multi-tenants" ->
+            "Multi-tenants"
+
+        "node-external-reports" ->
+            "External reports in node details (HTML/PDF)"
+
+        "notify" ->
+            "Non-compliance notifications (Email & Slack)"
+
+        "openscap" ->
+            "OpenSCAP integration"
+
+        "scale-out-relay" ->
+            "Rudder relays"
+
+        "secret-management" ->
+            "Variables with hidden values"
+
+        "security-benchmarks" ->
+            "Security benchmarks"
+
+        "system-updates" ->
+            "Patch and updates management"
+
+        "vault" ->
+            "Vault integration"
+
+        "zabbix" ->
+            "Zabbix integration"
+
+        _ ->
+            pluginId
 
 
 findAbiVersionError : List PluginInfoError -> Maybe PluginCalloutError
@@ -291,3 +469,25 @@ pluginCalloutErrorOrdering =
                     2
         )
         (\_ _ -> Ordering.noConflicts)
+
+
+pluginCategoryNameText : PluginCategoryName -> String
+pluginCategoryNameText category =
+    case category of
+        PatchManagement ->
+            "Patch management"
+
+        SecurityBenchmarks ->
+            "Security benchmarks"
+
+        CISBenchmarks ->
+            "CIS benchmarks"
+
+        Enterprise ->
+            "Enterprise"
+
+        ThirdPartyIntegrations ->
+            "Third-party integrations"
+
+        UnknownCategory ->
+            "Unknown"

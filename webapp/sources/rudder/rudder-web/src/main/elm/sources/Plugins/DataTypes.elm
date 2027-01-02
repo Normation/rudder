@@ -21,6 +21,7 @@ type alias ContextPath =
 type alias UI =
     { loading : Bool
     , view : PluginsView
+    , sidePaneView : SidePaneView
     }
 
 
@@ -40,6 +41,11 @@ type alias PluginsView =
     , modalState : ModalState
     , error : Maybe ViewError
     }
+
+
+type SidePaneView
+    = SidePaneEmpty
+    | SidePanePluginInfo Plugin
 
 
 type ViewError
@@ -112,6 +118,8 @@ type Msg
     | CheckSelection Select
     | UpdateFilters Filters
     | Now Posix
+    | OpenSidePanePluginInfo Plugin
+    | CloseSidePane
 
 
 initFilters : Filters
