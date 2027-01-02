@@ -128,7 +128,7 @@ trait SecureDispatchSnippet extends DispatchSnippet {
 Migrate snippets that need a `QueryContext` to this trait; don't reach for
 `CurrentUser#queryContext` elsewhere.
 
-## Path traversal: always enforce a root scope
+## Path traversal: always enforce a root scope (ADR 30524)
 
 Path traversal (a.k.a. directory traversal / "zip slip") is ubiquitous and almost
 always catastrophic — a `../../etc/...` or an absolute path lets an attacker read or
@@ -139,12 +139,22 @@ cannot escape it.
 
 Don't hand-roll the check — use the helpers:
 
-- `com.normation.utils.FileUtils.sanitizePath(baseFolder, subpath)` /
-  `sanitizePath(baseFolder, path: List[String])` → `IOResult[File]`, fails if the
-  resolved path escapes `baseFolder`. Use it whenever you turn an untrusted name into a
-  file under a known root.
+- `com.normation.utils.FileUtils.sanitizePath(baseFolder, paths*)` → `IOResult[File]`,
+  fails if the resolved path escapes `baseFolder` or if a path is empty or has a `..`.
+  Use it whenever you turn an untrusted name into a file under a known root. It splits
+  each path on `/`, so give it what you have, without joining nor splitting:
+  `sanitizePath(techniquesDir, categoryPath, techniqueId.serialize)`.
+  The base has all the directories that don't come from an input: `repo / "techniques"`,
+  not `repo`, else a symlink can lead to another directory of `repo`. For editor
+  techniques and drafts, use the extension methods of `TechniqueDirs`. The rules for
+  callers and the limits (races, hard links, `/` is the base) are in ADR
+  [`30524-build-paths-from-input-with-sanitize-path`](../../../adr/webapp/30524-build-paths-from-input-with-sanitize-path.md).
+- `com.normation.utils.FileUtils.isPathElement(value)` → `Boolean`, for a value that must
+  be the name of one file or directory, like a technique ID or version. Check it when the
+  value is parsed: `sanitizePath` accepts `a/b` for any argument.
 - `com.normation.rudder.git.ZipUtils.checkForZipSlip(entry)` → `IOResult[Unit]`, call it
-  for every entry before extracting an archive.
+  for every entry before extracting an archive. It only checks the name of the entry:
+  writing it to the disk still needs `sanitizePath`, which also checks symlinks.
 
 Rules:
 
