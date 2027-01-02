@@ -39,6 +39,7 @@ package com.normation.utils
 import better.files.File
 import better.files.File.root
 import com.normation.errors.SecurityError
+import com.normation.errors.SystemError
 import com.normation.utils.FileUtils.*
 import com.normation.zio.ZioRuntime
 import org.joda.time.DateTime
@@ -80,16 +81,23 @@ class FileUtilsTest extends Specification {
     res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString() + "/file2"))
   }
 
-  "sanitize valid path with .." >> {
-    val tail = "/dir/../file2"
-    val res  = ZioRuntime.unsafeRun(sanitizePath(tmp, tail).either)
-    res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString() + "/file2"))
+  "sanitize splits each path on /" >> {
+    List(
+      List("folder1", "new..dir", "1.0", "file"),
+      List("folder1/new..dir/1.0/file"),
+      List("folder1/new..dir", "1.0/file"),
+      List("/folder1/", "//new..dir//1.0/", "/file"),
+      List("/", "folder1", "new..dir/1.0", "file")
+    ).map { paths =>
+      val res = ZioRuntime.unsafeRun(sanitizePath(tmp, paths*).either)
+      res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString() + "/folder1/new..dir/1.0/file"))
+    }.reduce(_ and _)
   }
 
-  "sanitize a split path" >> {
-    val tail = "folder1" :: "new..dir" :: "file" :: Nil
-    val res  = ZioRuntime.unsafeRun(sanitizePath(tmp, tail).either)
-    res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString() + "/folder1/new..dir/file"))
+  "sanitize accepts the base directory" >> {
+    List(List(), List("/")).map { paths =>
+      ZioRuntime.unsafeRun(sanitizePath(tmp, paths*).either).map(_.pathAsString) must beRight(beEqualTo(tmp.toString()))
+    }.reduce(_ and _)
   }
 
   "sanitize non-existing valid path" >> {
@@ -101,17 +109,28 @@ class FileUtilsTest extends Specification {
   "sanitize does prevent for traversal" >> {
     val tail = "/../../.."
     val res  = ZioRuntime.unsafeRun(sanitizePath(tmp, tail).either)
-    (res must beLeft(beAnInstanceOf[SecurityError])) and (res must beLeft(OutsideBaseDir(None, root)))
+    (res must beLeft(beAnInstanceOf[SecurityError])) and (res must beLeft(InvalidPathElement("..")))
   }
 
-  "sanitize a split path rejects an element which is not one name, even when the path stays in the jail dir" >> {
-    List("", ".", "..", "../file2", "a/b", "/a", "a/", "a\\b", "a\u0000")
-      .map(e => ZioRuntime.unsafeRun(sanitizePath(tmp, List("folder1", e)).either) must beLeft(beEqualTo(InvalidPathElement(e))))
-      .reduce(_ and _)
+  "sanitize rejects a part which is not a name, even when the path stays in the jail dir" >> {
+    List(
+      ""           -> "",
+      "."          -> ".",
+      ".."         -> "..",
+      "../file2"   -> "..",
+      "a/../file2" -> "..",
+      "a/.."       -> "..",
+      "a/./b"      -> ".",
+      "a/b\\c"     -> "b\\c",
+      "a/b\u0000"  -> "b\u0000"
+    ).map {
+      case (path, invalid) =>
+        ZioRuntime.unsafeRun(sanitizePath(tmp, "folder1", path).either) must beLeft(beEqualTo(InvalidPathElement(invalid)))
+    }.reduce(_ and _)
   }
 
-  "sanitize a split path does not follow symlinks out of the jail dir" >> {
-    val res = ZioRuntime.unsafeRun(sanitizePath(tmp, List("linkToEtc", "passwd_new")).either)
+  "sanitize several paths does not follow symlinks out of the jail dir" >> {
+    val res = ZioRuntime.unsafeRun(sanitizePath(tmp, "linkToEtc", "passwd_new").either)
     res must beLeft(OutsideBaseDir(Some("passwd_new"), root / "etc" / "passwd_new"))
   }
 
@@ -119,6 +138,11 @@ class FileUtilsTest extends Specification {
     val tail = "/symlink1"
     val res  = ZioRuntime.unsafeRun(sanitizePath(tmp, tail).either)
     (res must beLeft(beAnInstanceOf[SecurityError])) and (res must beLeft(OutsideBaseDir(Some("symlink1"), root / "etc")))
+  }
+
+  "the error for a file outside of the jail dir does not tell where it is" >> {
+    val res = ZioRuntime.unsafeRun(sanitizePath(tmp, "linkToEtc/passwd_new").either)
+    res.left.map(_.fullMsg) must beLeft(contain("passwd_new") and not(contain("/etc")))
   }
 
   "sanitize does not follow a symlinked ancestor on the create/write path" >> {
@@ -133,6 +157,33 @@ class FileUtilsTest extends Specification {
     val tail = "/file1"
     val res  = ZioRuntime.unsafeRun(sanitizePath(folder2, tail).either)
     res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString + "/folder1/file1"))
+  }
+
+  "sanitize resolve jail dir when it does not exist yet" >> {
+    val res = ZioRuntime.unsafeRun(sanitizePath(folder2 / "new_dir", "file").either)
+    res.map(_.pathAsString) must beRight(beEqualTo(tmp.toString + "/folder1/new_dir/file"))
+  }
+
+  "sanitize does not accept a directory whose name starts like the jail dir" >> {
+    (tmp / "jail").createDirectoryIfNotExists()
+    (tmp / "jail-other").createDirectoryIfNotExists()
+    (tmp / "jail" / "link").symbolicLinkTo(tmp / "jail-other")
+    val res = ZioRuntime.unsafeRun(sanitizePath(tmp / "jail", "link").either)
+    res must beLeft(OutsideBaseDir(Some("link"), tmp / "jail-other"))
+  }
+
+  "sanitize rejects a link which can't be resolved, because writing to it would create its target" >> {
+    val dir = (tmp / "links").createDirectoryIfNotExists()
+    (dir / "dangling").symbolicLinkTo(tmp / "not-created")
+    (dir / "loop").symbolicLinkTo(dir / "loop")
+    List(List("dangling"), List("dangling", "file"), List("loop"), List("loop", "file")).map { paths =>
+      ZioRuntime.unsafeRun(sanitizePath(dir, paths*).either) must beLeft(beAnInstanceOf[SystemError])
+    }.reduce(_ and _)
+  }
+
+  "sanitize returns an error for a name that the file system can't encode" >> {
+    val loneSurrogate = 0xd800.toChar.toString
+    ZioRuntime.unsafeRun(sanitizePath(tmp, loneSurrogate).either) must beLeft(beAnInstanceOf[SystemError])
   }
 
   "sanitize resolve jail dir and correctly allow a file in created in it" >> {

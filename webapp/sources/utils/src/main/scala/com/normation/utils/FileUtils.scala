@@ -38,8 +38,8 @@
 package com.normation.utils
 
 import better.files.File
-import com.normation.errors.IOResult
-import com.normation.errors.SecurityError
+import cats.syntax.traverse.*
+import com.normation.errors.*
 import scala.annotation.tailrec
 import zio.ZIO
 import zio.syntax.*
@@ -56,9 +56,10 @@ object FileUtils {
     /**
       * Subcase of error for the logic of handling a file, which should be within a contained path to avoid path traversal.
       * It is an important security error.
+      * The message is displayed to API users, so it does not have `realPath`, which can be the target of a symlink.
       */
     case class OutsideBaseDir(filename: Option[String], realPath: File) extends FileError with SecurityError {
-      override def msg: String = s"Unauthorized access to file ${filename.getOrElse("without name")} (real path: ${realPath})"
+      override def msg: String = s"Unauthorized access to file ${filename.getOrElse("without name")}"
     }
 
     /**
@@ -81,11 +82,15 @@ object FileUtils {
    * `<base>/link -> /etc`, then `<base>/link/newfile`) unresolved and the containment check becomes a
    * purely lexical `startsWith` that a symlink defeats. Resolving the deepest existing ancestor closes
    * that hole while still returning the real, symlink-free path for the containment test below.
+   *
+   * A link whose target does not exist does exist itself, so links are not followed to look for the deepest existing
+   * ancestor. `toRealPath` then throws on a dangling link or on a loop: writing to a dangling link would create its target,
+   * which can be anywhere.
    */
   private def resolveDeepestExisting(file: File): File = {
     @tailrec
     def rec(current: File, tail: List[String]): File = {
-      if (current.exists) {
+      if (current.exists(using File.LinkOptions.noFollow)) {
         // symlinks in the existing prefix are resolved by `toRealPath`; the non-existing tail is
         // re-appended and `/` normalizes away any remaining `.`/`..` lexically.
         File(tail.foldLeft(File(current.path.toRealPath()).path)((p, c) => p.resolve(c)).normalize())
@@ -102,27 +107,20 @@ object FileUtils {
   /**
    * Check that `file` is contained into `baseFolder` after normalization. Return the normalized File.
    */
-  def checkSanitizedIsIn(baseFolder: File, file: File): IOResult[File] = {
+  private def checkSanitizedIsIn(baseFolder: File, file: File): IOResult[File] = {
     // We also want to resolve symlinks before checking, let's resort to Java's `toRealPath`
     for {
-      baseExists   <- IOResult.attempt(baseFolder.exists())
-      realBasePath  = if (baseExists) File(baseFolder.path.toRealPath()) else baseFolder
-      // resolve symlinks even when the target does not exist yet, so a symlinked ancestor cannot
+      // resolve symlinks even when the base or the target does not exist yet, so a symlinked ancestor cannot
       // escape the jail on the create/write path (see `resolveDeepestExisting`).
+      realBasePath <- IOResult.attempt(resolveDeepestExisting(baseFolder))
       realFilePath <- IOResult.attempt(resolveDeepestExisting(file))
-      // `false` means we allow access to the base directory itself
-      withinBase   <- IOResult.attempt(realBasePath.contains(realFilePath, strict = false))
+      // compare path elements, so the base directory itself is accepted. `File#contains` would refuse a base that does not
+      // exist yet.
+      withinBase    = realFilePath.path.startsWith(realBasePath.path)
       _            <- ZIO.when(!withinBase)(OutsideBaseDir(file.nameOption, realFilePath).fail)
     } yield {
       realFilePath
     }
-  }
-
-  /**
-   * Returned a normalized-path file and also check that it's in given `baseFolder` after path normalization
-   */
-  def sanitizePath(baseFolder: File, subpath: String): IOResult[File] = {
-    checkSanitizedIsIn(baseFolder, baseFolder / subpath.dropWhile(_.equals('/')))
   }
 
   /**
@@ -133,11 +131,28 @@ object FileUtils {
   }
 
   /**
-   * Same as `sanitizePath(baseFolder, subpath)`, but each element of `path` must also be the name of one file or directory.
-   * Without that, `List("a", "../b")` would be accepted: it is in `baseFolder`, even if it is not in `a`.
+   * Split a path on `/` into names of files or directories. Leading, trailing and repeated `/` are ignored, so `/` has no
+   * name. Fail on an empty path (a missing value) and on a part that is not a name, `..` included.
    */
-  def sanitizePath(baseFolder: File, path: List[String]): IOResult[File] = {
-    ZIO.foreachDiscard(path)(e => ZIO.unless(isPathElement(e))(InvalidPathElement(e).fail)) *>
-    checkSanitizedIsIn(baseFolder, path.foldLeft(baseFolder)(_ / _))
+  private[normation] def splitPath(path: String): PureResult[List[String]] = {
+    if (path.isEmpty) Left(InvalidPathElement(path))
+    else path.split('/').toList.filter(_.nonEmpty).traverse(e => Either.cond(isPathElement(e), e, InvalidPathElement(e)))
+  }
+
+  /**
+   * Return the real path of the file found by following `paths`, one after the other, from `baseFolder`.
+   * Each one can be a name or a path, for example a category and a serialized technique ID:
+   *   sanitizePath(techniques, "ncf_techniques/web", "my_technique/1.0")
+   * They are split with `splitPath`, and the result is in `baseFolder` even when there are symlinks. So `baseFolder` must
+   * have all the directories that don't come from an input: `repository / "techniques"`, not `repository`.
+   * Fail on a link that can't be resolved (dangling link, loop). See ADR 30524 for the rules and the limits.
+   */
+  def sanitizePath(baseFolder: File, paths: String*): IOResult[File] = {
+    for {
+      names <- paths.toList.flatTraverse(splitPath).toIO
+      // throws on a name that the file system can't encode
+      file  <- IOResult.attempt(names.foldLeft(baseFolder)(_ / _))
+      safe  <- checkSanitizedIsIn(baseFolder, file)
+    } yield safe
   }
 }

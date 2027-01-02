@@ -319,7 +319,7 @@ class SharedFilesAPI(
                 uploadedFiles match {
                   case Nil         => errorResponse(s"Missing file to copy to ${dest}")
                   case file :: Nil =>
-                    sanitizePath(basePath, dest.replaceFirst("/", "") + '/' + file.fileName).flatMap { path =>
+                    sanitizePath(basePath, dest, file.fileName).flatMap { path =>
                       IOResult
                         .attempt(s"Could not copy uploaded file to destination ${dest}")(for {
                           in  <- file.fileStream.autoClosed
