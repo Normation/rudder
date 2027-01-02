@@ -58,6 +58,7 @@ import com.normation.rudder.services.policies.PropertyParserTokens.UnsafeRudderV
 import com.normation.rudder.tenants.HasSecurityTag
 import com.normation.rudder.tenants.SecurityTag
 import com.normation.rudder.tenants.TenantTagLifecycle
+import com.normation.utils.FileUtils
 import com.softwaremill.quicklens.*
 import java.nio.file.Paths
 import java.util.regex.Pattern
@@ -168,6 +169,27 @@ object EditorTechnique {
       override def updateSecurityContext(security: Option[SecurityTag]): EditorTechnique     =
         a.modify(_.security).setTo(security)
     }
+  }
+
+  case class UnsafeTechniquePath(msg: String) extends SecurityError
+
+  // names of the directories of a category. Empty elements are kept, so that root and extra `/` are not valid path elements
+  def categoryElements(category: String): List[String] = {
+    category.split("/", -1).toList
+  }
+
+  // id, version, category and internalId may be used to do some path traversal in configuration repository
+  def checkPathSafety(t: EditorTechnique): PureResult[Unit] = {
+    val invalidChecks = List(
+      Option.unless(FileUtils.isPathElement(t.id.value))(s"id '${t.id.value}'"),
+      Option.unless(FileUtils.isPathElement(t.version.value))(s"version '${t.version.value}'"),
+      Option.unless(categoryElements(t.category).forall(FileUtils.isPathElement))(s"category '${t.category}'"),
+      t.internalId.flatMap(i => Option.unless(FileUtils.isPathElement(i))(s"internalId '${i}'"))
+    ).flatten
+    val error         = UnsafeTechniquePath(
+      s"Invalid technique ${invalidChecks.mkString(", ")}: empty value, '.', '..' and path separators are forbidden"
+    )
+    Either.cond(invalidChecks.isEmpty, (), error)
   }
 
   /*

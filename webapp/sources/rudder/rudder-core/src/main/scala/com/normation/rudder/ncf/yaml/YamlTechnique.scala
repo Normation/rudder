@@ -160,7 +160,7 @@ object YamlTechniqueSerializer {
         None,
         technique.security
       )
-    }).left.map(acc => acc.fullMsg)
+    }).left.map(acc => acc.fullMsg).flatMap(t => EditorTechnique.checkPathSafety(t).left.map(_.msg).map(_ => t))
   }
 
   private def toMethodElem(item: MethodItem, stringUuidGenerator: StringUuidGenerator): PureResult[MethodElem] = {
